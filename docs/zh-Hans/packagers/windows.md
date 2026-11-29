@@ -13,7 +13,7 @@ Fastforge 支持把 Flutter 和原生 .NET Windows 应用打包为 [EXE](#exe)�
 | Flutter Builder | EXE、MSIX、ZIP、direct 已通过 CLI/action 接入 |
 | .NET Builder    | EXE、MSIX、ZIP、direct 已通过 CLI/action 接入 |
 
-Windows 打包需要 Flutter 项目（含 `pubspec.yaml`）或原生 .NET 项目（通过 `project` 传入 `.csproj`，见 [.NET Builder](../builders/dotnet.md)）。构建只能在 Windows 宿主上执行；在其他宿主上，`fastforge package` 对 Flutter target 输出警告并跳过，对原生项目则直接报错。打包器使用 Flutter runner 目录 `build/windows/<arch>/runner/<Mode>/`（Flutter 3.15 以前为 `build/windows/runner/<Mode>/`）或 `dotnet publish` 目录，产物写入 `dist/<version>/`。
+Windows 打包需要 Flutter 项目（含 `pubspec.yaml`）或原生 .NET 项目（通过 `project` 传入 `.csproj`，见 [.NET Builder](../builders/dotnet.md)）。构建只能在 Windows 宿主上执行；在其他宿主上，`fastforge package` 对 Flutter target 输出警告并跳过，对原生项目则直接报错。打包器使用 Flutter runner 目录 `build/windows/<arch>[/<flavor>]/runner/<Mode>/`（Flutter 3.15 以前为 `build/windows/runner/<Mode>/`；Windows flavor 需要 Flutter 3.47+）或 `dotnet publish` 目录，产物写入 `dist/<version>/`。
 
 ```bash
 fastforge package --targets exe,zip

@@ -102,8 +102,8 @@ Read it in Dart with `const String.fromEnvironment('BUILD_TIME')`.
 | Android AAB     | `build/app/outputs/bundle/<mode>/` or `<flavor><Mode>/`          |
 | iOS             | `build/ios/ipa/` (newest `.ipa`); with `no-codesign`, the `.app` in `build/ios/archive/*.xcarchive/Products/Applications/` |
 | macOS           | `build/macos/Build/Products/<Mode>[-<flavor>]/`                  |
-| Windows         | `build/windows/<arch>/runner/<Mode>/` (Flutter < 3.15: `build/windows/runner/<Mode>/`) |
-| Linux           | `build/linux/<arch>/<mode>/bundle/`                              |
+| Windows         | `build/windows/<arch>[/<flavor>]/runner/<Mode>/` (Flutter < 3.15: `build/windows/runner/<Mode>/`) |
+| Linux           | `build/linux/<arch>[/<flavor>]/<mode>/bundle/`                   |
 | Web             | `build/web/`                                                     |
 | OpenHarmony HAP | `ohos/entry/build/<flavor>/outputs/<flavor>/` (`*-<flavor>-signed.hap`) |
 | OpenHarmony APP | `ohos/build/outputs/<flavor>/` (`*-<flavor>-signed.app`)         |

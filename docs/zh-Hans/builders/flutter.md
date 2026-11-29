@@ -102,8 +102,8 @@ steps:
 | Android AAB     | `build/app/outputs/bundle/<mode>/` 或 `<flavor><Mode>/`              |
 | iOS             | `build/ios/ipa/`（最新的 `.ipa`）；使用 `no-codesign` 时为 `build/ios/archive/*.xcarchive/Products/Applications/` 中的 `.app` |
 | macOS           | `build/macos/Build/Products/<Mode>[-<flavor>]/`                      |
-| Windows         | `build/windows/<arch>/runner/<Mode>/`（Flutter 3.15 以前为 `build/windows/runner/<Mode>/`） |
-| Linux           | `build/linux/<arch>/<mode>/bundle/`                                  |
+| Windows         | `build/windows/<arch>[/<flavor>]/runner/<Mode>/`（Flutter 3.15 以前为 `build/windows/runner/<Mode>/`） |
+| Linux           | `build/linux/<arch>[/<flavor>]/<mode>/bundle/`                       |
 | Web             | `build/web/`                                                         |
 | OpenHarmony HAP | `ohos/entry/build/<flavor>/outputs/<flavor>/`（`*-<flavor>-signed.hap`） |
 | OpenHarmony APP | `ohos/build/outputs/<flavor>/`（`*-<flavor>-signed.app`）            |

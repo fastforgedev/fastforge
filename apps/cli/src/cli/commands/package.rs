@@ -819,7 +819,8 @@ fn package_with_hooks(
     // when there is a hook to run, so a broken config cannot fail packaging
     // formats that never use it.
     if !pre_hooks.is_empty() || !post_hooks.is_empty() {
-        let settings = ProjectSettings::load().map_err(|e| anyhow!("{}", e))?;
+        let settings = ProjectSettings::load_for_flavor(package_config.flavor.as_deref())
+            .map_err(|e| anyhow!("{}", e))?;
         let variables = package_config.package_variables(&settings);
         hook_env
             .extend(environment_variables(&variables).map(|(k, v)| (k.to_string(), v.to_string())));

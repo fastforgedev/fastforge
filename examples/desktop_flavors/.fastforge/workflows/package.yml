@@ -1,0 +1,36 @@
+name: Package Desktop Flavors
+
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: Build flavor (dev or prod)
+        required: true
+        default: dev
+
+jobs:
+  windows:
+    name: Package Windows (${{ inputs.flavor }})
+    steps:
+      - name: Package Windows ZIP
+        uses: fastforge/package@v1
+        with:
+          platform: windows
+          target: zip
+          build-args: '{"flavor":"${{ inputs.flavor }}","dart-define":{"APP_ENV":"${{ inputs.flavor }}"}}'
+
+  linux:
+    name: Package Linux (${{ inputs.flavor }})
+    steps:
+      - name: Package Linux DEB
+        uses: fastforge/package@v1
+        with:
+          platform: linux
+          target: deb
+          build-args: '{"flavor":"${{ inputs.flavor }}","dart-define":{"APP_ENV":"${{ inputs.flavor }}"}}'
+      - name: Package Linux ZIP
+        uses: fastforge/package@v1
+        with:
+          platform: linux
+          target: zip
+          build-args: '{"flavor":"${{ inputs.flavor }}","dart-define":{"APP_ENV":"${{ inputs.flavor }}"}}'

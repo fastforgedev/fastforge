@@ -166,7 +166,7 @@ impl RawPackaging {
     ) -> Result<Self, PackageError> {
         Self::load_from(
             Path::new(RAW_PACKAGING_DIR).join(format),
-            ProjectSettings::load()?,
+            ProjectSettings::load_for_flavor(config.flavor.as_deref())?,
             config,
             facts,
         )

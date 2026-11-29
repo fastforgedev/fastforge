@@ -432,17 +432,26 @@ impl AppBuilder for WindowsBuilder {
             "x64"
         };
 
-        // Flutter < 3.15 had no arch segment in the Windows output path.
-        let legacy_layout = current_platform() == Some(Platform::Windows)
-            && command::FlutterCommand::new(environment)
-                .version()
-                .is_ok_and(|version| {
-                    version.flutter_version.is_some() && !version.is_greater_or_equal("3.15.0")
-                });
-        let output_directory = if legacy_layout {
-            PathBuf::from(format!("build/windows/runner/{}", build_mode))
+        let output_directory = if let Some(flavor) = config.flavor() {
+            // Flutter 3.47+ isolates Windows flavor builds under
+            // `build/windows/<arch>/<flavor>/runner/<Mode>`.
+            PathBuf::from(format!(
+                "build/windows/{}/{}/runner/{}",
+                arch, flavor, build_mode
+            ))
         } else {
-            PathBuf::from(format!("build/windows/{}/runner/{}", arch, build_mode))
+            // Flutter < 3.15 had no arch segment in the Windows output path.
+            let legacy_layout = current_platform() == Some(Platform::Windows)
+                && command::FlutterCommand::new(environment)
+                    .version()
+                    .is_ok_and(|version| {
+                        version.flutter_version.is_some() && !version.is_greater_or_equal("3.15.0")
+                    });
+            if legacy_layout {
+                PathBuf::from(format!("build/windows/runner/{}", build_mode))
+            } else {
+                PathBuf::from(format!("build/windows/{}/runner/{}", arch, build_mode))
+            }
         };
         Ok((output_directory, Vec::new()))
     }
@@ -488,11 +497,20 @@ impl AppBuilder for LinuxBuilder {
         config: &BuildConfig,
         _environment: Option<&HashMap<String, String>>,
     ) -> Result<(PathBuf, Vec<PathBuf>), BuildError> {
-        let output_directory = PathBuf::from(format!(
-            "build/linux/{}/{}/bundle",
-            linux_arch(),
-            config.mode().as_str()
-        ));
+        let output_directory = if let Some(flavor) = config.flavor() {
+            PathBuf::from(format!(
+                "build/linux/{}/{}/{}/bundle",
+                linux_arch(),
+                flavor,
+                config.mode().as_str()
+            ))
+        } else {
+            PathBuf::from(format!(
+                "build/linux/{}/{}/bundle",
+                linux_arch(),
+                config.mode().as_str()
+            ))
+        };
         Ok((output_directory, Vec::new()))
     }
     fn build_result(
@@ -778,6 +796,82 @@ mod tests {
             .resolve_output_files(&config, None)
             .expect("resolve path");
         assert_eq!(path.to_string_lossy(), "build/windows/x64/runner/Release");
+    }
+
+    #[test]
+    fn windows_flavor_path_resolution() {
+        let mut args = Map::new();
+        args.insert("flavor".to_string(), Value::String("Staging".to_string()));
+        let (path, _) = WindowsBuilder
+            .resolve_output_files(&BuildConfig::new(args.clone()), None)
+            .expect("resolve release flavor path");
+        assert_eq!(
+            path.to_string_lossy(),
+            "build/windows/x64/Staging/runner/Release"
+        );
+
+        let mut env = HashMap::new();
+        env.insert("PROCESSOR_ARCHITECTURE".to_string(), "ARM64".to_string());
+        args.insert("profile".to_string(), Value::Bool(true));
+        let (arm_path, _) = WindowsBuilder
+            .resolve_output_files(&BuildConfig::new(args), Some(&env))
+            .expect("resolve arm64 profile flavor path");
+        assert_eq!(
+            arm_path.to_string_lossy(),
+            "build/windows/arm64/Staging/runner/Profile"
+        );
+
+        let mut blank_args = Map::new();
+        blank_args.insert("flavor".to_string(), Value::String(String::new()));
+        let (blank_path, _) = WindowsBuilder
+            .resolve_output_files(&BuildConfig::new(blank_args), None)
+            .expect("resolve blank flavor path");
+        assert_eq!(
+            blank_path.to_string_lossy(),
+            "build/windows/x64/runner/Release"
+        );
+    }
+
+    #[test]
+    fn linux_flavor_path_resolution() {
+        let arch = linux_arch();
+
+        let (plain, _) = LinuxBuilder
+            .resolve_output_files(&BuildConfig::new(Map::new()), None)
+            .expect("resolve plain path");
+        assert_eq!(
+            plain.to_string_lossy(),
+            format!("build/linux/{arch}/release/bundle")
+        );
+
+        let mut args = Map::new();
+        args.insert("flavor".to_string(), Value::String("Staging".to_string()));
+        let (flavored, _) = LinuxBuilder
+            .resolve_output_files(&BuildConfig::new(args.clone()), None)
+            .expect("resolve flavored release path");
+        assert_eq!(
+            flavored.to_string_lossy(),
+            format!("build/linux/{arch}/Staging/release/bundle")
+        );
+
+        args.insert("profile".to_string(), Value::Bool(true));
+        let (profile, _) = LinuxBuilder
+            .resolve_output_files(&BuildConfig::new(args), None)
+            .expect("resolve flavored profile path");
+        assert_eq!(
+            profile.to_string_lossy(),
+            format!("build/linux/{arch}/Staging/profile/bundle")
+        );
+
+        let mut blank_args = Map::new();
+        blank_args.insert("flavor".to_string(), Value::String("  ".to_string()));
+        let (blank, _) = LinuxBuilder
+            .resolve_output_files(&BuildConfig::new(blank_args), None)
+            .expect("resolve blank flavor path");
+        assert_eq!(
+            blank.to_string_lossy(),
+            format!("build/linux/{arch}/release/bundle")
+        );
     }
 
     #[test]

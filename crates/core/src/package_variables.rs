@@ -132,18 +132,32 @@ impl ProjectSettings {
     /// valid YAML, or an `env:` entry that redefines a built-in variable,
     /// is an error.
     pub fn load() -> Result<Self, PackageError> {
-        Self::load_from(Path::new(Self::PATH), Path::new("pubspec.yaml"))
-            .map(|settings| settings.with_linux_application_id(Path::new("linux/CMakeLists.txt")))
+        Self::load_for_flavor(None)
+    }
+
+    /// Like [`Self::load`], resolving flavor-conditional `APPLICATION_ID`
+    /// blocks in `linux/CMakeLists.txt` for `flavor`.
+    pub fn load_for_flavor(flavor: Option<&str>) -> Result<Self, PackageError> {
+        Self::load_from(Path::new(Self::PATH), Path::new("pubspec.yaml")).map(|settings| {
+            settings.with_linux_application_id_for_flavor(Path::new("linux/CMakeLists.txt"), flavor)
+        })
     }
 
     /// Reads `set(APPLICATION_ID "...")` from `cmake` (`linux/CMakeLists.txt`).
-    pub fn with_linux_application_id(mut self, cmake: &Path) -> Self {
-        self.linux_application_id = std::fs::read_to_string(cmake).ok().and_then(|content| {
-            let start = content.find("set(APPLICATION_ID \"")? + "set(APPLICATION_ID \"".len();
-            let rest = &content[start..];
-            let id = &rest[..rest.find('"')?];
-            (!id.is_empty()).then(|| id.to_string())
-        });
+    pub fn with_linux_application_id(self, cmake: &Path) -> Self {
+        self.with_linux_application_id_for_flavor(cmake, None)
+    }
+
+    /// Reads `APPLICATION_ID` from `cmake` (`linux/CMakeLists.txt`), evaluating
+    /// `FLUTTER_APP_FLAVOR` conditionals for `flavor`.
+    pub fn with_linux_application_id_for_flavor(
+        mut self,
+        cmake: &Path,
+        flavor: Option<&str>,
+    ) -> Self {
+        self.linux_application_id = std::fs::read_to_string(cmake)
+            .ok()
+            .and_then(|content| parse_linux_application_id(&content, flavor));
         self
     }
 
@@ -298,6 +312,274 @@ fn string_at(value: &Value, key: &str) -> Option<String> {
 fn env_reference(value: &str) -> Option<&str> {
     let name = value.trim().strip_prefix("${")?.strip_suffix('}')?;
     (!name.is_empty()).then_some(name)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CmakeToken {
+    text: String,
+    quoted: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CmakeCond {
+    True,
+    False,
+    Unknown,
+}
+
+impl CmakeCond {
+    fn from_bool(value: bool) -> Self {
+        if value { Self::True } else { Self::False }
+    }
+
+    fn not(self) -> Self {
+        match self {
+            Self::True => Self::False,
+            Self::False => Self::True,
+            Self::Unknown => Self::Unknown,
+        }
+    }
+
+    fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::False, _) | (_, Self::False) => Self::False,
+            (Self::True, Self::True) => Self::True,
+            _ => Self::Unknown,
+        }
+    }
+
+    fn or(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::True, _) | (_, Self::True) => Self::True,
+            (Self::False, Self::False) => Self::False,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+struct CmakeIfFrame {
+    parent_active: bool,
+    branch_taken: bool,
+    current_active: bool,
+    unknown: bool,
+}
+
+/// Parses `APPLICATION_ID` from a Flutter `linux/CMakeLists.txt` file,
+/// evaluating `FLUTTER_APP_FLAVOR` conditionals (`if`/`elseif`/`else`/`endif`)
+/// and `${FLUTTER_APP_FLAVOR}` / `${APPLICATION_ID}` substitutions for `flavor`.
+pub fn parse_linux_application_id(cmake: &str, flavor: Option<&str>) -> Option<String> {
+    let flavor = flavor.filter(|s| !s.trim().is_empty());
+    let mut stack: Vec<CmakeIfFrame> = Vec::new();
+    let mut current_id: Option<String> = None;
+
+    for raw_line in cmake.lines() {
+        let line = strip_cmake_comment(raw_line).trim();
+        let Some((cmd, args)) = split_cmake_command(line) else {
+            continue;
+        };
+        let tokens = tokenize_cmake_args(args);
+        if cmd.eq_ignore_ascii_case("if") {
+            let parent_active = stack.last().is_none_or(|f| f.current_active);
+            let cond = eval_flavor_condition(&tokens, flavor);
+            stack.push(CmakeIfFrame {
+                parent_active,
+                branch_taken: cond == CmakeCond::True,
+                current_active: parent_active && cond == CmakeCond::True,
+                unknown: cond == CmakeCond::Unknown,
+            });
+        } else if cmd.eq_ignore_ascii_case("elseif") {
+            if let Some(top) = stack.last_mut() {
+                if top.branch_taken {
+                    top.current_active = false;
+                } else {
+                    let cond = eval_flavor_condition(&tokens, flavor);
+                    if cond == CmakeCond::Unknown {
+                        top.unknown = true;
+                    }
+                    top.current_active = top.parent_active && cond == CmakeCond::True;
+                    if cond == CmakeCond::True {
+                        top.branch_taken = true;
+                    }
+                }
+            }
+        } else if cmd.eq_ignore_ascii_case("else") {
+            if let Some(top) = stack.last_mut() {
+                top.current_active = top.parent_active && !top.branch_taken && !top.unknown;
+                top.branch_taken = true;
+            }
+        } else if cmd.eq_ignore_ascii_case("endif") {
+            stack.pop();
+        } else if cmd.eq_ignore_ascii_case("set")
+            && stack.last().is_none_or(|f| f.current_active)
+            && tokens.len() >= 2
+            && !tokens[0].quoted
+            && tokens[0].text == "APPLICATION_ID"
+        {
+            let mut value = tokens[1].text.clone();
+            if let Some(existing) = &current_id {
+                value = value.replace("${APPLICATION_ID}", existing);
+            }
+            if let Some(flavor) = flavor {
+                value = value.replace("${FLUTTER_APP_FLAVOR}", flavor);
+            }
+            if !value.is_empty() && !value.contains("${") {
+                current_id = Some(value);
+            }
+        }
+    }
+
+    current_id
+}
+
+fn strip_cmake_comment(line: &str) -> &str {
+    let mut in_quotes = false;
+    let mut escaped = false;
+    for (idx, ch) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' if in_quotes => escaped = true,
+            '"' => in_quotes = !in_quotes,
+            '#' if !in_quotes => return &line[..idx],
+            _ => {}
+        }
+    }
+    line
+}
+
+fn split_cmake_command(line: &str) -> Option<(&str, &str)> {
+    let open = line.find('(')?;
+    let cmd = line[..open].trim();
+    if cmd.is_empty() || !cmd.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    let rest = &line[open + 1..];
+    let mut in_quotes = false;
+    let mut escaped = false;
+    let mut depth = 1usize;
+    for (idx, ch) in rest.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' if in_quotes => escaped = true,
+            '"' => in_quotes = !in_quotes,
+            '(' if !in_quotes => depth += 1,
+            ')' if !in_quotes => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((cmd, &rest[..idx]));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn tokenize_cmake_args(args: &str) -> Vec<CmakeToken> {
+    let mut tokens = Vec::new();
+    let mut chars = args.chars().peekable();
+    while let Some(&ch) = chars.peek() {
+        if ch.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        if ch == '"' {
+            chars.next();
+            let mut text = String::new();
+            while let Some(c) = chars.next() {
+                if c == '\\' {
+                    if let Some(next) = chars.next() {
+                        text.push(next);
+                    }
+                } else if c == '"' {
+                    break;
+                } else {
+                    text.push(c);
+                }
+            }
+            tokens.push(CmakeToken { text, quoted: true });
+        } else {
+            let mut text = String::new();
+            while let Some(&c) = chars.peek() {
+                if c.is_whitespace() {
+                    break;
+                }
+                text.push(c);
+                chars.next();
+            }
+            tokens.push(CmakeToken {
+                text,
+                quoted: false,
+            });
+        }
+    }
+    tokens
+}
+
+fn eval_flavor_condition(tokens: &[CmakeToken], flavor: Option<&str>) -> CmakeCond {
+    if tokens.is_empty() {
+        return CmakeCond::Unknown;
+    }
+    // Lowest precedence: OR.
+    if let Some(pos) = tokens.iter().position(|t| !t.quoted && t.text == "OR") {
+        let lhs = eval_flavor_condition(&tokens[..pos], flavor);
+        let rhs = eval_flavor_condition(&tokens[pos + 1..], flavor);
+        return lhs.or(rhs);
+    }
+    // Next precedence: AND.
+    if let Some(pos) = tokens.iter().position(|t| !t.quoted && t.text == "AND") {
+        let lhs = eval_flavor_condition(&tokens[..pos], flavor);
+        let rhs = eval_flavor_condition(&tokens[pos + 1..], flavor);
+        return lhs.and(rhs);
+    }
+    // Unary NOT.
+    if !tokens[0].quoted && tokens[0].text == "NOT" {
+        return eval_flavor_condition(&tokens[1..], flavor).not();
+    }
+    // DEFINED FLUTTER_APP_FLAVOR
+    if tokens.len() == 2
+        && !tokens[0].quoted
+        && tokens[0].text == "DEFINED"
+        && tokens[1].text == "FLUTTER_APP_FLAVOR"
+    {
+        return CmakeCond::from_bool(flavor.is_some());
+    }
+    // FLUTTER_APP_FLAVOR / "${FLUTTER_APP_FLAVOR}"
+    if tokens.len() == 1
+        && ((!tokens[0].quoted && tokens[0].text == "FLUTTER_APP_FLAVOR")
+            || tokens[0].text == "${FLUTTER_APP_FLAVOR}")
+    {
+        return CmakeCond::from_bool(flavor.is_some());
+    }
+    // <lhs> STREQUAL <rhs>
+    if tokens.len() == 3 && !tokens[1].quoted && tokens[1].text == "STREQUAL" {
+        let is_flavor_ref = |t: &CmakeToken| {
+            (!t.quoted && t.text == "FLUTTER_APP_FLAVOR") || t.text == "${FLUTTER_APP_FLAVOR}"
+        };
+        fn resolve<'a>(t: &'a CmakeToken, flavor: Option<&'a str>) -> Option<&'a str> {
+            if t.text == "${FLUTTER_APP_FLAVOR}" {
+                Some(flavor.unwrap_or(""))
+            } else if !t.quoted && t.text == "FLUTTER_APP_FLAVOR" {
+                Some(flavor.unwrap_or("FLUTTER_APP_FLAVOR"))
+            } else if t.text.contains("${") {
+                None
+            } else {
+                Some(t.text.as_str())
+            }
+        }
+        if (is_flavor_ref(&tokens[0]) || is_flavor_ref(&tokens[2]))
+            && let (Some(lhs), Some(rhs)) =
+                (resolve(&tokens[0], flavor), resolve(&tokens[2], flavor))
+        {
+            return CmakeCond::from_bool(lhs == rhs);
+        }
+    }
+    CmakeCond::Unknown
 }
 
 #[cfg(test)]
@@ -507,5 +789,79 @@ stores: {}
             ..config
         };
         assert_eq!(android.package_variables(&from_cmake)["APP_ID"], "");
+    }
+
+    #[test]
+    fn linux_application_id_respects_flavor_conditionals() {
+        let cmake = r#"
+cmake_minimum_required(VERSION 3.13)
+set(BINARY_NAME "my_app")
+set(APPLICATION_ID "com.example.my_app")
+
+add_subdirectory(${FLUTTER_MANAGED_DIR})
+
+if(DEFINED FLUTTER_APP_FLAVOR)
+  if(FLUTTER_APP_FLAVOR STREQUAL "staging")
+    set(APPLICATION_ID "com.example.my_app.staging")
+  elseif("${FLUTTER_APP_FLAVOR}" STREQUAL "production")
+    set(APPLICATION_ID "com.example.my_app.prod")
+  endif()
+endif()
+"#;
+        assert_eq!(
+            parse_linux_application_id(cmake, None).as_deref(),
+            Some("com.example.my_app")
+        );
+        assert_eq!(
+            parse_linux_application_id(cmake, Some("")).as_deref(),
+            Some("com.example.my_app")
+        );
+        assert_eq!(
+            parse_linux_application_id(cmake, Some("staging")).as_deref(),
+            Some("com.example.my_app.staging")
+        );
+        assert_eq!(
+            parse_linux_application_id(cmake, Some("production")).as_deref(),
+            Some("com.example.my_app.prod")
+        );
+        assert_eq!(
+            parse_linux_application_id(cmake, Some("dev")).as_deref(),
+            Some("com.example.my_app")
+        );
+
+        // Interpolation and else() branch.
+        let interpolated = r#"
+set(APPLICATION_ID "com.example.app")
+if(DEFINED FLUTTER_APP_FLAVOR AND NOT FLUTTER_APP_FLAVOR STREQUAL "prod")
+  set(APPLICATION_ID "${APPLICATION_ID}.${FLUTTER_APP_FLAVOR}")
+endif()
+"#;
+        assert_eq!(
+            parse_linux_application_id(interpolated, Some("staging")).as_deref(),
+            Some("com.example.app.staging")
+        );
+        assert_eq!(
+            parse_linux_application_id(interpolated, Some("prod")).as_deref(),
+            Some("com.example.app")
+        );
+        assert_eq!(
+            parse_linux_application_id(interpolated, None).as_deref(),
+            Some("com.example.app")
+        );
+
+        // Unrelated conditionals and comments do not override APPLICATION_ID.
+        let unrelated = r#"
+# set(APPLICATION_ID "com.example.commented")
+set(APPLICATION_ID "com.example.base")
+if(SOME_OTHER_OPTION)
+  set(APPLICATION_ID "com.example.other")
+else()
+  set(APPLICATION_ID "com.example.other_else")
+endif()
+"#;
+        assert_eq!(
+            parse_linux_application_id(unrelated, Some("staging")).as_deref(),
+            Some("com.example.base")
+        );
     }
 }

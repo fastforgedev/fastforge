@@ -99,16 +99,15 @@ fn build_mode(args: &RunArgs) -> (&'static str, &'static str) {
     }
 }
 
-/// The built executable: `build/windows/<arch>/runner/<Mode>/<name>.exe`.
-fn find_executable(root: &Path, name: &str, mode: &str) -> Result<PathBuf> {
+/// The built executable: `build/windows/<arch>[/<flavor>]/runner/<Mode>/<name>.exe`.
+fn find_executable(root: &Path, name: &str, mode: &str, flavor: Option<&str>) -> Result<PathBuf> {
+    let flavor = flavor.filter(|s| !s.trim().is_empty());
     for arch in ["x64", "arm64"] {
-        let exe = root
-            .join("build")
-            .join("windows")
-            .join(arch)
-            .join("runner")
-            .join(mode)
-            .join(format!("{name}.exe"));
+        let mut dir = root.join("build").join("windows").join(arch);
+        if let Some(flavor) = flavor {
+            dir = dir.join(flavor);
+        }
+        let exe = dir.join("runner").join(mode).join(format!("{name}.exe"));
         if exe.is_file() {
             return Ok(exe);
         }
@@ -494,7 +493,7 @@ pub async fn run(args: &RunArgs, flutter: &FlutterCommand<'_>) -> Result<()> {
         std::process::exit(status.code().unwrap_or(1));
     }
 
-    let exe = find_executable(&root, &name, mode)?;
+    let exe = find_executable(&root, &name, mode, args.flavor.as_deref())?;
     let app = tokio::task::spawn_blocking({
         let root = root.clone();
         move || launch("run", &exe, &[], &[], &root, debug)
@@ -651,5 +650,42 @@ mod tests {
         assert!(task.contains("-LogonType Interactive"));
         assert!(task.contains("--headless powershell.exe"));
         assert!(task.contains("Start-ScheduledTask -TaskName 'fastforge-run-7'"));
+    }
+
+    #[test]
+    fn finds_built_windows_executable_with_and_without_flavor() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+
+        let plain = root.join("build/windows/x64/runner/Debug/winapp.exe");
+        std::fs::create_dir_all(plain.parent().unwrap()).unwrap();
+        std::fs::write(&plain, "").unwrap();
+
+        assert_eq!(
+            find_executable(root, "winapp", "Debug", None).unwrap(),
+            plain
+        );
+        assert_eq!(
+            find_executable(root, "winapp", "Debug", Some("  ")).unwrap(),
+            plain
+        );
+        // Requesting a flavor must not fall back to the non-flavor build.
+        assert!(find_executable(root, "winapp", "Debug", Some("staging")).is_err());
+
+        let flavored_x64 = root.join("build/windows/x64/staging/runner/Debug/winapp.exe");
+        std::fs::create_dir_all(flavored_x64.parent().unwrap()).unwrap();
+        std::fs::write(&flavored_x64, "").unwrap();
+        assert_eq!(
+            find_executable(root, "winapp", "Debug", Some("staging")).unwrap(),
+            flavored_x64
+        );
+
+        let flavored_arm64 = root.join("build/windows/arm64/prod/runner/Release/winapp.exe");
+        std::fs::create_dir_all(flavored_arm64.parent().unwrap()).unwrap();
+        std::fs::write(&flavored_arm64, "").unwrap();
+        assert_eq!(
+            find_executable(root, "winapp", "Release", Some("prod")).unwrap(),
+            flavored_arm64
+        );
     }
 }

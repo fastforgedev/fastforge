@@ -237,6 +237,11 @@ pub(super) mod tests {
         let dir = tmp.path().join("build/windows/arm64/runner/Release");
         write(&dir.join("runner.exe"), "not a PE image");
         assert_eq!(architecture(&dir), "arm64");
+        let flavored_dir = tmp
+            .path()
+            .join("build/windows/arm64/staging/runner/Release");
+        write(&flavored_dir.join("runner.exe"), "not a PE image");
+        assert_eq!(architecture(&flavored_dir), "arm64");
         write(&dir.join("runner.exe"), pe_image(0x8664));
         assert_eq!(architecture(&dir), "x64");
         let dir = tmp.path().join("publish");

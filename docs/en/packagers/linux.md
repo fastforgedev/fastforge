@@ -12,7 +12,7 @@ Also supports [tar.gz](tar-gz.md) archives without external compression tools.
 | --------------- | ------------------------------------------------------------- |
 | Flutter Builder | AppImage, DEB, RPM, Pacman, Flatpak, Nix, ZIP, and direct through CLI/action |
 
-Linux packaging requires a Flutter project (`pubspec.yaml`). The build runs only on a Linux host; on other hosts `fastforge package` skips the target with a warning. The packagers use the bundle directory `build/linux/<x64|arm64>/<mode>/bundle/`, and artifacts are written to `dist/<version>/`.
+Linux packaging requires a Flutter project (`pubspec.yaml`). The build runs only on a Linux host; on other hosts `fastforge package` skips the target with a warning. The packagers use the bundle directory `build/linux/<x64|arm64>[/<flavor>]/<mode>/bundle/` (Linux flavors require Flutter 3.47+), and artifacts are written to `dist/<version>/`.
 
 ```bash
 fastforge package --targets deb,appimage

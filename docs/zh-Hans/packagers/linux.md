@@ -12,7 +12,7 @@ Fastforge 支持把 Flutter Linux 应用打包为 [AppImage](#appimage)、[DEB](
 | --------------- | ------------------------------------------------------- |
 | Flutter Builder | AppImage、DEB、RPM、Pacman、Flatpak、Nix、ZIP、direct 已通过 CLI/action 接入 |
 
-Linux 打包需要 Flutter 项目（含 `pubspec.yaml`）。构建只能在 Linux 宿主上执行；在其他宿主上，`fastforge package` 会输出警告并跳过该 target。打包器使用 bundle 目录 `build/linux/<x64|arm64>/<mode>/bundle/`，产物写入 `dist/<version>/`。
+Linux 打包需要 Flutter 项目（含 `pubspec.yaml`）。构建只能在 Linux 宿主上执行；在其他宿主上，`fastforge package` 会输出警告并跳过该 target。打包器使用 bundle 目录 `build/linux/<x64|arm64>[/<flavor>]/<mode>/bundle/`（Linux flavor 需要 Flutter 3.47+），产物写入 `dist/<version>/`。
 
 ```bash
 fastforge package --targets deb,appimage

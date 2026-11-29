@@ -13,7 +13,9 @@ pub use builder::{
     AppBuilder, BuildConfig, BuildError, BuildMode, BuildRequest, BuildResult, android_apk_abi,
 };
 pub use model::{AppMetadata, Platform};
-pub use package_variables::{ProjectSettings, Variables, environment_variables, render_variables};
+pub use package_variables::{
+    ProjectSettings, Variables, environment_variables, parse_linux_application_id, render_variables,
+};
 pub use packager::{
     AppPackager, PackageConfig, PackageError, PackageResult, default_packaging_root,
     resolve_packaging_root,

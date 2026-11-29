@@ -42,7 +42,10 @@ impl BuildConfig {
     }
 
     pub fn flavor(&self) -> Option<&str> {
-        self.arguments.get("flavor").and_then(Value::as_str)
+        self.arguments
+            .get("flavor")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
     }
 
     pub fn to_json_compatible(&self) -> Value {
@@ -175,5 +178,20 @@ mod tests {
         assert_eq!(abi("app-release.apk"), None);
         assert_eq!(abi("app-dev-release.apk"), None);
         assert_eq!(abi("app-universal-release.apk"), None);
+    }
+
+    #[test]
+    fn flavor_ignores_blank_values() {
+        let mut args = Map::new();
+        assert_eq!(BuildConfig::new(args.clone()).flavor(), None);
+
+        args.insert("flavor".to_string(), Value::String(String::new()));
+        assert_eq!(BuildConfig::new(args.clone()).flavor(), None);
+
+        args.insert("flavor".to_string(), Value::String("   ".to_string()));
+        assert_eq!(BuildConfig::new(args.clone()).flavor(), None);
+
+        args.insert("flavor".to_string(), Value::String("staging".to_string()));
+        assert_eq!(BuildConfig::new(args).flavor(), Some("staging"));
     }
 }

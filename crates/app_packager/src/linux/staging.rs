@@ -142,7 +142,7 @@ pub(crate) fn stage(
     let desktop_dir = root.join(&layout.desktop_dir);
     std::fs::create_dir_all(&desktop_dir)?;
     let template = raw.template(DESKTOP_TEMPLATE)?;
-    let window_id = window_app_id(Path::new("linux"), binary_name);
+    let window_id = window_app_id(Path::new("linux"), binary_name, config.flavor.as_deref());
     let generated = template.is_none();
     raw.write_or_generate(
         template,
@@ -229,7 +229,7 @@ fn ensure_root_icon(root: &Path, name: &str) -> Result<(), PackageError> {
 /// The app ID GTK gives the window (the Wayland app ID and X11 WM_CLASS):
 /// the program name, which current Flutter runners set to `APPLICATION_ID`
 /// with `g_set_prgname`, and otherwise the binary name.
-pub(crate) fn window_app_id(linux_dir: &Path, binary_name: &str) -> String {
+pub(crate) fn window_app_id(linux_dir: &Path, binary_name: &str, flavor: Option<&str>) -> String {
     let sets_prgname = [
         "runner/my_application.cc",
         "my_application.cc",
@@ -245,12 +245,7 @@ pub(crate) fn window_app_id(linux_dir: &Path, binary_name: &str) -> String {
     });
     let application_id = std::fs::read_to_string(linux_dir.join("CMakeLists.txt"))
         .ok()
-        .and_then(|cmake| {
-            let start = cmake.find("set(APPLICATION_ID \"")? + "set(APPLICATION_ID \"".len();
-            let rest = &cmake[start..];
-            Some(rest[..rest.find('"')?].to_string())
-        })
-        .filter(|id| !id.is_empty());
+        .and_then(|cmake| fastforge_core::parse_linux_application_id(&cmake, flavor));
     match application_id {
         Some(id) if sets_prgname => id,
         _ => binary_name.to_string(),
@@ -657,13 +652,32 @@ mod tests {
         )
         .unwrap();
         std::fs::write(linux.join("runner/my_application.cc"), "// old template\n").unwrap();
-        assert_eq!(window_app_id(linux, "hello"), "hello");
+        assert_eq!(window_app_id(linux, "hello", None), "hello");
         std::fs::write(
             linux.join("runner/my_application.cc"),
             "g_set_prgname( APPLICATION_ID );\n",
         )
         .unwrap();
-        assert_eq!(window_app_id(linux, "hello"), "com.example.hello");
+        assert_eq!(window_app_id(linux, "hello", None), "com.example.hello");
+
+        std::fs::write(
+            linux.join("CMakeLists.txt"),
+            concat!(
+                "set(BINARY_NAME \"hello\")\n",
+                "set(APPLICATION_ID \"com.example.hello\")\n",
+                "if(DEFINED FLUTTER_APP_FLAVOR)\n",
+                "  if(FLUTTER_APP_FLAVOR STREQUAL \"staging\")\n",
+                "    set(APPLICATION_ID \"com.example.hello.staging\")\n",
+                "  endif()\n",
+                "endif()\n",
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            window_app_id(linux, "hello", Some("staging")),
+            "com.example.hello.staging"
+        );
+        assert_eq!(window_app_id(linux, "hello", None), "com.example.hello");
     }
 
     #[test]

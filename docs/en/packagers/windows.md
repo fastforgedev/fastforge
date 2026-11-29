@@ -13,7 +13,7 @@ Also supports [tar.gz](tar-gz.md) archives without external compression tools.
 | Flutter Builder | EXE, MSIX, ZIP, and direct through CLI/action |
 | .NET Builder    | EXE, MSIX, ZIP, and direct through CLI/action |
 
-Windows packaging requires a Flutter project (`pubspec.yaml`) or a native .NET project (a `.csproj` passed through `project`; see [.NET Builder](../builders/dotnet.md)). The build runs only on a Windows host; on other hosts `fastforge package` skips a Flutter target with a warning and fails a native one. The packagers use the Flutter runner directory `build/windows/<arch>/runner/<Mode>/` (`build/windows/runner/<Mode>/` on Flutter versions before 3.15) or the `dotnet publish` directory, and artifacts are written to `dist/<version>/`.
+Windows packaging requires a Flutter project (`pubspec.yaml`) or a native .NET project (a `.csproj` passed through `project`; see [.NET Builder](../builders/dotnet.md)). The build runs only on a Windows host; on other hosts `fastforge package` skips a Flutter target with a warning and fails a native one. The packagers use the Flutter runner directory `build/windows/<arch>[/<flavor>]/runner/<Mode>/` (`build/windows/runner/<Mode>/` on Flutter versions before 3.15; Windows flavors require Flutter 3.47+) or the `dotnet publish` directory, and artifacts are written to `dist/<version>/`.
 
 ```bash
 fastforge package --targets exe,zip

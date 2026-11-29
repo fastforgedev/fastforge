@@ -104,7 +104,7 @@ impl AppPackager for CustomPackager {
             ("sh", "-c")
         };
 
-        let settings = ProjectSettings::load()?;
+        let settings = ProjectSettings::load_for_flavor(effective.flavor.as_deref())?;
         let variables = config.package_variables(&settings);
 
         let mut cmd = Command::new(shell);

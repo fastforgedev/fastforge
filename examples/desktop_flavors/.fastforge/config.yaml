@@ -1,0 +1,11 @@
+version: 1
+
+project:
+  name: desktop_flavors
+  display_name: Desktop Flavors
+  description: Flutter Windows/Linux flavors example packaged with Fastforge
+  homepage: https://github.com/fastforgedev/fastforge
+  license: MIT
+  maintainer: Fastforge <dev@fastforge.dev>
+
+output: dist/
