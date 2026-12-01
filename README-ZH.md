@@ -1,79 +1,32 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./apps/docs/public/brand-lockup.svg">
-  <img alt="Fastforge" src="./apps/docs/public/brand-lockup.svg" width="480">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./apps/docs/public/brand-lockup.svg">
+    <img alt="Fastforge" src="./apps/docs/public/brand-lockup.svg" width="420">
+  </picture>
+</p>
 
-# Fastforge <sub>原 Flutter Distributor</sub>
+<p align="center">
+  <strong>让每一个应用更快抵达用户。</strong><br>
+  用一套命令行工具完成移动端、桌面端与 Web 应用的构建、打包、分析与发布。
+</p>
 
-[![GitHub Release][release-image]][release-url] [![pub version][pub-image]][pub-url] [![Discord][discord-image]][discord-url] [![All Contributors][all-contributors-image]](#贡献者)
+<p align="center">
+  <a href="https://github.com/fastforgedev/fastforge/releases/latest"><img src="https://img.shields.io/github/v/release/fastforgedev/fastforge?style=flat-square" alt="GitHub Release"></a>
+  <a href="https://pub.dev/packages/fastforge"><img src="https://img.shields.io/pub/v/fastforge.svg?style=flat-square&label=dart%20cli" alt="Dart CLI on pub.dev"></a>
+  <a href="https://discord.gg/zPa6EZ2jqb"><img src="https://img.shields.io/discord/884679008049037342.svg?style=flat-square" alt="Discord"></a>
+  <a href="#贡献者"><img src="https://img.shields.io/github/all-contributors/fastforgedev/fastforge?color=ee8449&style=flat-square" alt="All Contributors"></a>
+</p>
 
-[release-image]: https://img.shields.io/github/v/release/fastforgedev/fastforge?style=flat-square
-[release-url]: https://github.com/fastforgedev/fastforge/releases/latest
-[pub-image]: https://img.shields.io/pub/v/fastforge.svg?style=flat-square&label=dart%20cli
-[pub-url]: https://pub.dev/packages/fastforge
-[discord-image]: https://img.shields.io/discord/884679008049037342.svg?style=flat-square
-[discord-url]: https://discord.gg/zPa6EZ2jqb
-[all-contributors-image]: https://img.shields.io/github/all-contributors/fastforgedev/fastforge?color=ee8449&style=flat-square
-
-让每一个应用更快抵达用户 — 用一套清晰的配置完成构建、打包与发布。覆盖主流分发格式和应用市场，也能自然融入团队的 CI/CD 流程。
+<p align="center">
+  <a href="https://fastforge.dev">官网</a> ·
+  <a href="https://fastforge.dev/zh/docs">在线文档</a> ·
+  <a href="docs/zh-Hans/README.md">仓库文档</a> ·
+  <a href="https://legacy.fastforge.dev/zh">旧版 Dart 文档</a> ·
+  <a href="./README.md">English</a>
+</p>
 
 > [!NOTE]
-> **Fastforge 0.7.0（Rust 原生 CLI）：** Fastforge 现已作为基于 [Rust](https://www.rust-lang.org/) 的独立原生二进制正式发布，运行时零 Dart SDK 依赖。新项目配置统一放在 `.fastforge/`，自动化流程使用[本地工作流](docs/zh-Hans/workflows.md)。旧版 Dart CLI（`distribute_options.yaml` / `release`）继续保留以维持兼容，详见[旧版文档](https://legacy.fastforge.dev/zh)。
-
----
-
-[English](./README.md) | 简体中文
-
----
-
-## 文档
-
-- [官网与在线文档](https://fastforge.dev/zh/docs)（[仓库内 Markdown](docs/zh-Hans/README.md)）
-- [旧版 Dart CLI 文档](https://legacy.fastforge.dev/zh)
-
-## 主要特性
-
-- 🚀 **多技术栈构建**：支持 Flutter、原生 Android（Gradle）、iOS/macOS（Xcode）、Windows（.NET / WinUI 3）及自定义构建
-- 📦 **一站式打包**：覆盖 Android、iOS、OpenHarmony、Linux、macOS、Windows 和 Web 的主流分发格式
-- 🌍 **多平台发布**：支持 App Store、Google Play、AppGallery、Firebase、GitHub/Gitea Releases、AUR、APT/Pacman 软件源、S3/OSS/COS、蒲公英、FIR、Vercel 等
-- 🔄 **本地工作流与远程主机**：通过 `.fastforge/workflows/` 编排可复用的 YAML 工作流，支持本地、CI/CD 及 SSH 远程主机构建（`fastforge host`）
-- 🔍 **产物分析与商店管理**：内置 `.apk`、`.aab`、`.ipa`、`.dmg`、`.app` 分析（`fastforge analyze`）与商店元数据管理
-
-### 支持的构建器
-
-- [Flutter](docs/zh-Hans/builders/flutter.md)（Android、iOS、OpenHarmony、Linux、macOS、Windows、Web）
-- [Gradle](docs/zh-Hans/builders/gradle.md)（Android）
-- [Xcode](docs/zh-Hans/builders/xcode.md)（iOS、macOS，含 CrossXcodeBuild）
-- [.NET](docs/zh-Hans/builders/dotnet.md)（Windows / WinUI 3）
-- [自定义](docs/zh-Hans/building.md)构建命令
-
-### 支持的打包格式
-
-- **Android**: [AAB](docs/zh-Hans/packagers/android.md#aab), [APK](docs/zh-Hans/packagers/android.md#apk)
-- **iOS**: [IPA](docs/zh-Hans/packagers/ios.md#ipa)
-- **OpenHarmony**: [HAP](docs/zh-Hans/packagers/ohos.md), [APP](docs/zh-Hans/packagers/ohos.md)
-- **Linux**: [AppImage](docs/zh-Hans/packagers/linux.md#appimage), [DEB](docs/zh-Hans/packagers/linux.md#deb), [RPM](docs/zh-Hans/packagers/linux.md#rpm), [Pacman](docs/zh-Hans/packagers/linux.md#pacman), [Flatpak](docs/zh-Hans/packagers/linux.md#flatpak), [Nix](docs/zh-Hans/packagers/linux.md#nix), [ZIP](docs/zh-Hans/packagers/linux.md#zip-和-direct), [tar.gz](docs/zh-Hans/packagers/tar-gz.md)
-- **macOS**: [DMG](docs/zh-Hans/packagers/macos.md#dmg), [PKG](docs/zh-Hans/packagers/macos.md#pkg), [ZIP](docs/zh-Hans/packagers/macos.md#zip), [tar.gz](docs/zh-Hans/packagers/tar-gz.md)
-- **Windows**: [EXE](docs/zh-Hans/packagers/windows.md#exe), [MSIX](docs/zh-Hans/packagers/windows.md#msix), [ZIP](docs/zh-Hans/packagers/windows.md#zip-和-direct), [tar.gz](docs/zh-Hans/packagers/tar-gz.md)
-- **Web**: [ZIP](docs/zh-Hans/packagers/web.md), [tar.gz](docs/zh-Hans/packagers/tar-gz.md)
-- **任意平台**: [custom](docs/zh-Hans/packaging.md#自定义格式) 自定义打包命令；Linux、Windows 和 Web 还支持 `direct`（未打包的构建输出）
-
-### 支持的分发平台
-
-- [App Store](docs/zh-Hans/publishers/appstore.md)
-- [AppGallery](docs/zh-Hans/publishers/appgallery.md)
-- [Firebase](docs/zh-Hans/publishers/firebase.md)
-- [Firebase Hosting](docs/zh-Hans/publishers/firebase.md#firebase-hosting)
-- [FIR](docs/zh-Hans/publishers/fir.md)
-- [GitHub Releases](docs/zh-Hans/publishers/github.md)
-- [Gitea / Forgejo Releases](docs/zh-Hans/publishers/gitea.md)
-- [蒲公英](docs/zh-Hans/publishers/pgyer.md)
-- [Play Store](docs/zh-Hans/publishers/playstore.md)
-- [Vercel](docs/zh-Hans/publishers/vercel.md)
-- [APT 与 Pacman 软件源](docs/zh-Hans/publishers/repositories.md)
-- [AUR](docs/zh-Hans/publishers/aur.md)
-- 对象存储：[S3 / MinIO](docs/zh-Hans/publishers/s3.md#s3--minio)、[七牛云](docs/zh-Hans/publishers/s3.md#七牛云)、[阿里云 OSS](docs/zh-Hans/publishers/s3.md#阿里云-oss)、[腾讯云 COS](docs/zh-Hans/publishers/s3.md#腾讯云-cos)
-- [自定义](docs/zh-Hans/publishers/custom.md) shell 命令
+> **Fastforge 0.7.0**（原 *Flutter Distributor*）现已作为基于 [Rust](https://www.rust-lang.org/) 的独立原生二进制正式发布，运行时零 Dart SDK 依赖。新项目配置放在 `.fastforge/`，自动化流程使用[本地工作流](docs/zh-Hans/workflows.md)。旧版 Dart CLI（`distribute_options.yaml` / `release`）继续保留以维持兼容，详见 [legacy.fastforge.dev](https://legacy.fastforge.dev/zh)。
 
 ## 安装
 
@@ -89,32 +42,36 @@ curl -fsSL https://fastforge.dev/install.sh | sh
 iwr https://fastforge.dev/install.ps1 | iex
 ```
 
-验证安装（后续可通过 `fastforge upgrade` 升级）：
+验证安装或随时升级到最新版本：
 
 ```bash
 fastforge --version
+fastforge upgrade
 ```
 
-指定版本安装、手动下载与卸载请见[安装指南](docs/zh-Hans/installation.md)。如需使用旧版 Dart CLI，请参阅 [legacy.fastforge.dev](https://legacy.fastforge.dev/zh)。
+指定版本安装、手动下载与卸载请见[安装指南](docs/zh-Hans/installation.md)。
 
 ## 快速开始
 
-### 直接打包与发布
+### 1. 打包、发布与分析
+
+在项目根目录运行：
 
 ```bash
-# 打包 Android APK 或 AAB
+# 构建并打包 Android APK 或 macOS DMG
 fastforge package --platform android --target apk
-
-# 打包 macOS DMG
 fastforge package --platform macos --target dmg
 
 # 发布已有产物
 fastforge publish --path dist/your-app-1.0.0+1-android.apk --target github
+
+# 分析产物信息（.apk、.aab、.ipa、.dmg、.app）
+fastforge analyze dist/your-app-1.0.0+1-android.apk
 ```
 
-### 使用本地工作流自动化
+### 2. 使用本地工作流自动化
 
-在项目根目录创建 `.fastforge/workflows/release.yml`：
+在 `.fastforge/workflows/release.yml` 中编排可复用的构建、打包与发布流程：
 
 ```yaml
 name: Release Android
@@ -139,47 +96,48 @@ jobs:
           build-args: '{"flavor":"${{ inputs.flavor }}"}'
 ```
 
-本地运行工作流：
-
 ```bash
 fastforge workflow run .fastforge/workflows/release.yml
 ```
 
-完整用法见[快速开始](docs/zh-Hans/getting-started.md)与[本地工作流](docs/zh-Hans/workflows.md)。
+需要在其他操作系统上构建或验证？可通过 [远程主机](docs/zh-Hans/remote-hosts.md)（`fastforge host`）经 SSH 同步并执行命令。更多用法见[快速开始](docs/zh-Hans/getting-started.md)、[CLI 参考](docs/zh-Hans/cli.md)与[本地工作流](docs/zh-Hans/workflows.md)。
 
-## CLI 命令
+## 支持矩阵
 
-```bash
-# 构建并打包应用
-fastforge package --platform android --target apk
+### 构建器
 
-# 发布应用包到分发平台或商店
-fastforge publish --path dist/app.apk --target pgyer
+| 构建器 | 目标平台 | 文档 |
+| --- | --- | --- |
+| **Flutter** | Android、iOS、OpenHarmony、Linux、macOS、Windows、Web | [文档](docs/zh-Hans/builders/flutter.md) |
+| **Gradle** | Android | [文档](docs/zh-Hans/builders/gradle.md) |
+| **Xcode** | iOS、macOS（含 CrossXcodeBuild） | [文档](docs/zh-Hans/builders/xcode.md) |
+| **.NET** | Windows（WinUI 3 / .NET） | [文档](docs/zh-Hans/builders/dotnet.md) |
+| **自定义** | 任意平台（自定义构建命令） | [文档](docs/zh-Hans/building.md) |
 
-# 运行本地工作流
-fastforge workflow run .fastforge/workflows/release.yml
+### 打包格式
 
-# 分析应用产物（.apk、.aab、.ipa、.dmg、.app）
-fastforge analyze dist/app.apk
+| 平台 | 支持格式 |
+| --- | --- |
+| **Android** | [AAB](docs/zh-Hans/packagers/android.md#aab)、[APK](docs/zh-Hans/packagers/android.md#apk) |
+| **iOS** | [IPA](docs/zh-Hans/packagers/ios.md#ipa) |
+| **OpenHarmony** | [HAP](docs/zh-Hans/packagers/ohos.md)、[APP](docs/zh-Hans/packagers/ohos.md) |
+| **Linux** | [AppImage](docs/zh-Hans/packagers/linux.md#appimage)、[DEB](docs/zh-Hans/packagers/linux.md#deb)、[RPM](docs/zh-Hans/packagers/linux.md#rpm)、[Pacman](docs/zh-Hans/packagers/linux.md#pacman)、[Flatpak](docs/zh-Hans/packagers/linux.md#flatpak)、[Nix](docs/zh-Hans/packagers/linux.md#nix)、[ZIP / direct](docs/zh-Hans/packagers/linux.md#zip-和-direct)、[tar.gz](docs/zh-Hans/packagers/tar-gz.md) |
+| **macOS** | [DMG](docs/zh-Hans/packagers/macos.md#dmg)、[PKG](docs/zh-Hans/packagers/macos.md#pkg)、[ZIP](docs/zh-Hans/packagers/macos.md#zip)、[tar.gz](docs/zh-Hans/packagers/tar-gz.md) |
+| **Windows** | [EXE](docs/zh-Hans/packagers/windows.md#exe)、[MSIX](docs/zh-Hans/packagers/windows.md#msix)、[ZIP / direct](docs/zh-Hans/packagers/windows.md#zip-和-direct)、[tar.gz](docs/zh-Hans/packagers/tar-gz.md) |
+| **Web** | [ZIP / direct](docs/zh-Hans/packagers/web.md)、[tar.gz](docs/zh-Hans/packagers/tar-gz.md) |
+| **任意平台** | [自定义打包命令](docs/zh-Hans/packaging.md#自定义格式) |
 
-# 在远程主机上通过 SSH 构建或运行
-fastforge host list
-```
+### 发布平台
 
-更多命令与参数见 [CLI 参考](docs/zh-Hans/cli.md) 和[远程主机](docs/zh-Hans/remote-hosts.md)。
-
-## 示例项目
-
-Fastforge 包含多个示例项目，帮助您快速上手：
-
-- **[hello_world](https://github.com/fastforgedev/fastforge/tree/main/examples/hello_world)** - 演示核心功能的基础示例。
-- **[multiple_flavors](https://github.com/fastforgedev/fastforge/tree/main/examples/multiple_flavors)** - 展示如何配置多种应用风格的示例。
-- **[custom_binary_name](https://github.com/fastforgedev/fastforge/tree/main/examples/custom_binary_name)** - 展示如何自定义二进制输出名称的示例。
-- **[desktop_flavors](https://github.com/fastforgedev/fastforge/tree/main/examples/desktop_flavors)** - 展示 Windows 与 Linux 桌面端 flavor 配置的示例。
+| 分类 | 目标平台 |
+| --- | --- |
+| **应用商店** | [App Store](docs/zh-Hans/publishers/appstore.md)、[Play Store](docs/zh-Hans/publishers/playstore.md)、[AppGallery](docs/zh-Hans/publishers/appgallery.md) |
+| **内测与托管** | [Firebase](docs/zh-Hans/publishers/firebase.md)、[Firebase Hosting](docs/zh-Hans/publishers/firebase.md#firebase-hosting)、[FIR](docs/zh-Hans/publishers/fir.md)、[蒲公英](docs/zh-Hans/publishers/pgyer.md)、[Vercel](docs/zh-Hans/publishers/vercel.md) |
+| **Git 与 Linux 软件源** | [GitHub Releases](docs/zh-Hans/publishers/github.md)、[Gitea / Forgejo](docs/zh-Hans/publishers/gitea.md)、[APT 与 Pacman 软件源](docs/zh-Hans/publishers/repositories.md)、[AUR](docs/zh-Hans/publishers/aur.md) |
+| **对象存储** | [S3 / MinIO](docs/zh-Hans/publishers/s3.md#s3--minio)、[七牛云](docs/zh-Hans/publishers/s3.md#七牛云)、[阿里云 OSS](docs/zh-Hans/publishers/s3.md#阿里云-oss)、[腾讯云 COS](docs/zh-Hans/publishers/s3.md#腾讯云-cos) |
+| **自定义** | [自定义 shell 命令](docs/zh-Hans/publishers/custom.md) |
 
 ## CI/CD 集成
-
-Fastforge 可直接集成到 GitHub Actions 等 CI/CD 流程中：
 
 ```yaml
 jobs:
@@ -198,30 +156,28 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-更详细的 CI/CD 与发布配置请查阅[在线文档](https://fastforge.dev/zh/docs)。
+## 生态与工具
+
+- **示例项目**：[hello_world](examples/hello_world)、[multiple_flavors](examples/multiple_flavors)、[custom_binary_name](examples/custom_binary_name)、[desktop_flavors](examples/desktop_flavors)
+- **Fastforge Studio**：本地 Web 界面与服务位于 `apps/studio-*` 与 `crates/studio-core`，详见 [Studio 文档](apps/studio-cli/README.md)
+- **Agent Skills**：面向 Claude 等兼容工具的技能位于 [`skills/`](skills/)，可通过 `npx skills add fastforgedev/fastforge` 安装（[说明](skills/README.md)）
 
 ## 谁在使用？
 
-- [比译](https://biyidev.com/) - 一个便捷的翻译和词典应用。
-- [钱迹](https://qianjiapp.com/) - 一款纯粹记账的应用。
-- [Airclap](https://airclap.app/) - 任何文件，任意设备，随意发送。简单好用的跨平台高速文件传输 APP。
+- [比译](https://biyidev.com/) — 便捷的翻译与词典应用。
+- [钱迹](https://qianjiapp.com/) — 纯粹的个人记账应用。
+- [Airclap](https://airclap.app/) — 跨平台高速文件传输应用。
 
 ## 参与贡献
 
 - **Rust 原生 CLI 与核心 crate**（`apps/cli/`、`crates/`）：需要支持 Rust 2024 edition 的 stable 工具链。
-- **旧版 Dart 包**（`packages/`）：开发和 CI 使用 Flutter 3.47.6 稳定版及其自带的 Dart 3.13.5 SDK（详见 [ci.yml](.github/workflows/ci.yml)）。
+- **旧版 Dart 包**（`packages/`）：开发和 CI 使用 Flutter 3.47.6 稳定版与 Dart 3.13.5（详见 [ci.yml](.github/workflows/ci.yml)）。
 
 仓库结构、环境配置与验证命令见 [AGENTS.md](AGENTS.md)。
 
-欢迎贡献代码！如果您想帮助改进 Fastforge：
-
-1. Fork 仓库
-2. 创建您的特性分支 (`git checkout -b feature/amazing-feature`)
-3. 提交您的更改 (`git commit -m '添加一些很棒的特性'`)
-4. 推送到分支 (`git push origin feature/amazing-feature`)
-5. 创建一个 Pull Request
-
-请确保适当更新测试并遵循现有的代码风格。
+1. Fork 仓库并创建分支（`git checkout -b feature/amazing-feature`）
+2. 完成修改与测试，保持代码风格一致
+3. 提交 Pull Request
 
 ## 贡献者
 
@@ -282,11 +238,3 @@ jobs:
 ## 许可证
 
 [MIT](./LICENSE)
-
-## Fastforge Studio
-
-Studio 的 Web 界面、本地服务与共享包已整合到本仓库，包名统一使用 `studio-` 前缀。开发和检查命令见 [Studio 文档](apps/studio-cli/README.md)。
-
-## Agent Skills
-
-用于指导 Claude 等兼容 Agent Skills 的工具使用 `fastforge` 的技能位于 [`skills/`](skills/) 目录。可通过 `npx skills add fastforgedev/fastforge` 安装，详见 [Skills 说明](skills/README.md)。

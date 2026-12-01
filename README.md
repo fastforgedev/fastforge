@@ -1,79 +1,32 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./apps/docs/public/brand-lockup.svg">
-  <img alt="Fastforge" src="./apps/docs/public/brand-lockup.svg" width="480">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./apps/docs/public/brand-lockup.svg">
+    <img alt="Fastforge" src="./apps/docs/public/brand-lockup.svg" width="420">
+  </picture>
+</p>
 
-# Fastforge <sub>formerly Flutter Distributor</sub>
+<p align="center">
+  <strong>Ship every app faster to your users.</strong><br>
+  Build, package, analyze, and publish apps across mobile, desktop, and web from one CLI.
+</p>
 
-[![GitHub Release][release-image]][release-url] [![pub version][pub-image]][pub-url] [![Discord][discord-image]][discord-url] [![All Contributors][all-contributors-image]](#contributors)
+<p align="center">
+  <a href="https://github.com/fastforgedev/fastforge/releases/latest"><img src="https://img.shields.io/github/v/release/fastforgedev/fastforge?style=flat-square" alt="GitHub Release"></a>
+  <a href="https://pub.dev/packages/fastforge"><img src="https://img.shields.io/pub/v/fastforge.svg?style=flat-square&label=dart%20cli" alt="Dart CLI on pub.dev"></a>
+  <a href="https://discord.gg/zPa6EZ2jqb"><img src="https://img.shields.io/discord/884679008049037342.svg?style=flat-square" alt="Discord"></a>
+  <a href="#contributors"><img src="https://img.shields.io/github/all-contributors/fastforgedev/fastforge?color=ee8449&style=flat-square" alt="All Contributors"></a>
+</p>
 
-[release-image]: https://img.shields.io/github/v/release/fastforgedev/fastforge?style=flat-square
-[release-url]: https://github.com/fastforgedev/fastforge/releases/latest
-[pub-image]: https://img.shields.io/pub/v/fastforge.svg?style=flat-square&label=dart%20cli
-[pub-url]: https://pub.dev/packages/fastforge
-[discord-image]: https://img.shields.io/discord/884679008049037342.svg?style=flat-square
-[discord-url]: https://discord.gg/zPa6EZ2jqb
-[all-contributors-image]: https://img.shields.io/github/all-contributors/fastforgedev/fastforge?color=ee8449&style=flat-square
-
-Ship every app faster to your users — Build, package, and publish with one clear configuration. Target popular distribution formats and app stores while fitting naturally into your CI/CD pipeline.
+<p align="center">
+  <a href="https://fastforge.dev">Website</a> ·
+  <a href="https://fastforge.dev/docs">Documentation</a> ·
+  <a href="docs/en/README.md">In-Repo Docs</a> ·
+  <a href="https://legacy.fastforge.dev/">Legacy Dart Docs</a> ·
+  <a href="./README-ZH.md">简体中文</a>
+</p>
 
 > [!NOTE]
-> **Fastforge 0.7.0 (Native Rust CLI):** Fastforge now ships as a standalone native binary built in [Rust](https://www.rust-lang.org/) with zero runtime dependency on the Dart SDK. New project configuration lives in `.fastforge/` and automation runs via [local workflows](docs/en/workflows.md). The legacy Dart CLI (`distribute_options.yaml` / `release`) remains available for compatibility — see the [legacy documentation](https://legacy.fastforge.dev/).
-
----
-
-English | [简体中文](./README-ZH.md)
-
----
-
-## Documentation
-
-- [Website & Documentation](https://fastforge.dev/docs) ([in-repo Markdown](docs/en/README.md))
-- [Legacy Dart CLI documentation](https://legacy.fastforge.dev/)
-
-## Key Features
-
-- 🚀 **Multi-Stack Build**: Build Flutter, native Android (Gradle), iOS/macOS (Xcode), Windows (.NET / WinUI 3), and custom projects
-- 📦 **All-in-One Packaging**: Package installers and bundles for Android, iOS, OpenHarmony, Linux, macOS, Windows, and Web
-- 🌍 **Multi-Platform Publishing**: Publish to App Store, Google Play, AppGallery, Firebase, GitHub/Gitea Releases, AUR, APT/Pacman repos, S3/OSS/COS, PGYER, FIR, Vercel, and more
-- 🔄 **Local Workflows & Remote Hosts**: Run repeatable YAML workflows under `.fastforge/workflows/` locally, in CI/CD, or across remote build hosts via SSH (`fastforge host`)
-- 🔍 **Artifact Analysis & Store Management**: Inspect `.apk`, `.aab`, `.ipa`, `.dmg`, and `.app` artifacts (`fastforge analyze`) and manage store metadata
-
-### Supported Builders
-
-- [Flutter](docs/en/builders/flutter.md) (Android, iOS, OpenHarmony, Linux, macOS, Windows, Web)
-- [Gradle](docs/en/builders/gradle.md) (Android)
-- [Xcode](docs/en/builders/xcode.md) (iOS, macOS, including CrossXcodeBuild)
-- [.NET](docs/en/builders/dotnet.md) (Windows / WinUI 3)
-- [Custom](docs/en/building.md) build commands
-
-### Supported Package Formats
-
-- **Android**: [AAB](docs/en/packagers/android.md#aab), [APK](docs/en/packagers/android.md#apk)
-- **iOS**: [IPA](docs/en/packagers/ios.md#ipa)
-- **OpenHarmony**: [HAP](docs/en/packagers/ohos.md), [APP](docs/en/packagers/ohos.md)
-- **Linux**: [AppImage](docs/en/packagers/linux.md#appimage), [DEB](docs/en/packagers/linux.md#deb), [RPM](docs/en/packagers/linux.md#rpm), [Pacman](docs/en/packagers/linux.md#pacman), [Flatpak](docs/en/packagers/linux.md#flatpak), [Nix](docs/en/packagers/linux.md#nix), [ZIP](docs/en/packagers/linux.md#zip-and-direct), [tar.gz](docs/en/packagers/tar-gz.md)
-- **macOS**: [DMG](docs/en/packagers/macos.md#dmg), [PKG](docs/en/packagers/macos.md#pkg), [ZIP](docs/en/packagers/macos.md#zip), [tar.gz](docs/en/packagers/tar-gz.md)
-- **Windows**: [EXE](docs/en/packagers/windows.md#exe), [MSIX](docs/en/packagers/windows.md#msix), [ZIP](docs/en/packagers/windows.md#zip-and-direct), [tar.gz](docs/en/packagers/tar-gz.md)
-- **Web**: [ZIP](docs/en/packagers/web.md), [tar.gz](docs/en/packagers/tar-gz.md)
-- **Any platform**: [custom](docs/en/packaging.md#custom-format) packaging commands; `direct` (the unpacked build output) on Linux, Windows and Web
-
-### Supported Distribution Platforms
-
-- [App Store](docs/en/publishers/appstore.md)
-- [AppGallery](docs/en/publishers/appgallery.md)
-- [Firebase](docs/en/publishers/firebase.md)
-- [Firebase Hosting](docs/en/publishers/firebase.md#firebase-hosting)
-- [FIR](docs/en/publishers/fir.md)
-- [GitHub Releases](docs/en/publishers/github.md)
-- [Gitea / Forgejo Releases](docs/en/publishers/gitea.md)
-- [PGYER](docs/en/publishers/pgyer.md)
-- [Play Store](docs/en/publishers/playstore.md)
-- [Vercel](docs/en/publishers/vercel.md)
-- [APT and Pacman repositories](docs/en/publishers/repositories.md)
-- [AUR](docs/en/publishers/aur.md)
-- Object storage: [S3 / MinIO](docs/en/publishers/s3.md#s3--minio), [Qiniu](docs/en/publishers/s3.md#qiniu), [Alibaba Cloud OSS](docs/en/publishers/s3.md#alibaba-cloud-oss), [Tencent Cloud COS](docs/en/publishers/s3.md#tencent-cloud-cos)
-- [Custom](docs/en/publishers/custom.md) shell command
+> **Fastforge 0.7.0** (formerly *Flutter Distributor*) ships as a standalone native binary written in [Rust](https://www.rust-lang.org/) with zero runtime dependency on the Dart SDK. New project configuration lives in `.fastforge/` and automation runs via [local workflows](docs/en/workflows.md). The legacy Dart CLI (`distribute_options.yaml` / `release`) remains available for compatibility — see [legacy.fastforge.dev](https://legacy.fastforge.dev/).
 
 ## Installation
 
@@ -89,32 +42,36 @@ curl -fsSL https://fastforge.dev/install.sh | sh
 iwr https://fastforge.dev/install.ps1 | iex
 ```
 
-Verify the installation and keep it up to date with `fastforge upgrade`:
+Verify the installation or update to the latest release at any time:
 
 ```bash
 fastforge --version
+fastforge upgrade
 ```
 
-See the [installation guide](docs/en/installation.md) for version pinning, manual downloads, and uninstalling. Looking for the legacy Dart CLI? See [legacy.fastforge.dev](https://legacy.fastforge.dev/).
+See the [installation guide](docs/en/installation.md) for version pinning, manual downloads, and uninstalling.
 
 ## Quick Start
 
-### Package & Publish Directly
+### 1. Package & Publish
+
+Run commands from your project root:
 
 ```bash
-# Package an Android APK or AAB
+# Build and package an Android APK or macOS DMG
 fastforge package --platform android --target apk
-
-# Package a macOS DMG
 fastforge package --platform macos --target dmg
 
 # Publish an existing artifact
 fastforge publish --path dist/your-app-1.0.0+1-android.apk --target github
+
+# Inspect an artifact (.apk, .aab, .ipa, .dmg, .app)
+fastforge analyze dist/your-app-1.0.0+1-android.apk
 ```
 
-### Automate with Local Workflows
+### 2. Automate with Local Workflows
 
-Create `.fastforge/workflows/release.yml` in your project root:
+Define repeatable build, package, and publish pipelines in `.fastforge/workflows/release.yml`:
 
 ```yaml
 name: Release Android
@@ -139,47 +96,48 @@ jobs:
           build-args: '{"flavor":"${{ inputs.flavor }}"}'
 ```
 
-Run it locally:
-
 ```bash
 fastforge workflow run .fastforge/workflows/release.yml
 ```
 
-See [Getting Started](docs/en/getting-started.md) and [Local Workflows](docs/en/workflows.md) for full configuration options.
+Need to build or test on another OS? Sync and run commands over SSH with [Remote Hosts](docs/en/remote-hosts.md) (`fastforge host`). See [Getting Started](docs/en/getting-started.md), [CLI Reference](docs/en/cli.md), and [Local Workflows](docs/en/workflows.md) for full details.
 
-## CLI Commands
+## Supported Platforms
 
-```bash
-# Build & package an app
-fastforge package --platform android --target apk
+### Builders
 
-# Publish an artifact to a store or platform
-fastforge publish --path dist/app.apk --target pgyer
+| Builder | Target Platforms | Docs |
+| --- | --- | --- |
+| **Flutter** | Android, iOS, OpenHarmony, Linux, macOS, Windows, Web | [Guide](docs/en/builders/flutter.md) |
+| **Gradle** | Android | [Guide](docs/en/builders/gradle.md) |
+| **Xcode** | iOS, macOS (including CrossXcodeBuild) | [Guide](docs/en/builders/xcode.md) |
+| **.NET** | Windows (WinUI 3 / .NET) | [Guide](docs/en/builders/dotnet.md) |
+| **Custom** | Any platform via custom build command | [Guide](docs/en/building.md) |
 
-# Run a local workflow
-fastforge workflow run .fastforge/workflows/release.yml
+### Package Formats
 
-# Analyze an app artifact (.apk, .aab, .ipa, .dmg, .app)
-fastforge analyze dist/app.apk
+| Platform | Formats |
+| --- | --- |
+| **Android** | [AAB](docs/en/packagers/android.md#aab), [APK](docs/en/packagers/android.md#apk) |
+| **iOS** | [IPA](docs/en/packagers/ios.md#ipa) |
+| **OpenHarmony** | [HAP](docs/en/packagers/ohos.md), [APP](docs/en/packagers/ohos.md) |
+| **Linux** | [AppImage](docs/en/packagers/linux.md#appimage), [DEB](docs/en/packagers/linux.md#deb), [RPM](docs/en/packagers/linux.md#rpm), [Pacman](docs/en/packagers/linux.md#pacman), [Flatpak](docs/en/packagers/linux.md#flatpak), [Nix](docs/en/packagers/linux.md#nix), [ZIP / direct](docs/en/packagers/linux.md#zip-and-direct), [tar.gz](docs/en/packagers/tar-gz.md) |
+| **macOS** | [DMG](docs/en/packagers/macos.md#dmg), [PKG](docs/en/packagers/macos.md#pkg), [ZIP](docs/en/packagers/macos.md#zip), [tar.gz](docs/en/packagers/tar-gz.md) |
+| **Windows** | [EXE](docs/en/packagers/windows.md#exe), [MSIX](docs/en/packagers/windows.md#msix), [ZIP / direct](docs/en/packagers/windows.md#zip-and-direct), [tar.gz](docs/en/packagers/tar-gz.md) |
+| **Web** | [ZIP / direct](docs/en/packagers/web.md), [tar.gz](docs/en/packagers/tar-gz.md) |
+| **Any** | [Custom](docs/en/packaging.md#custom-format) packaging commands |
 
-# Build or run on a remote host over SSH
-fastforge host list
-```
+### Publishers
 
-See the [CLI reference](docs/en/cli.md) and [Remote Hosts](docs/en/remote-hosts.md) for all commands and flags.
-
-## Examples
-
-Fastforge includes example projects to help you get started:
-
-- **[hello_world](https://github.com/fastforgedev/fastforge/tree/main/examples/hello_world)** - Basic example demonstrating the core functionality.
-- **[multiple_flavors](https://github.com/fastforgedev/fastforge/tree/main/examples/multiple_flavors)** - Example showing how to configure multiple application flavors.
-- **[custom_binary_name](https://github.com/fastforgedev/fastforge/tree/main/examples/custom_binary_name)** - Example of how to customize binary output names.
-- **[desktop_flavors](https://github.com/fastforgedev/fastforge/tree/main/examples/desktop_flavors)** - Example showing Windows and Linux desktop flavor configurations.
+| Category | Targets |
+| --- | --- |
+| **App Stores** | [App Store](docs/en/publishers/appstore.md), [Play Store](docs/en/publishers/playstore.md), [AppGallery](docs/en/publishers/appgallery.md) |
+| **Beta & Hosting** | [Firebase](docs/en/publishers/firebase.md), [Firebase Hosting](docs/en/publishers/firebase.md#firebase-hosting), [FIR](docs/en/publishers/fir.md), [PGYER](docs/en/publishers/pgyer.md), [Vercel](docs/en/publishers/vercel.md) |
+| **Git & Linux Repos** | [GitHub Releases](docs/en/publishers/github.md), [Gitea / Forgejo](docs/en/publishers/gitea.md), [APT & Pacman repos](docs/en/publishers/repositories.md), [AUR](docs/en/publishers/aur.md) |
+| **Object Storage** | [S3 / MinIO](docs/en/publishers/s3.md#s3--minio), [Qiniu](docs/en/publishers/s3.md#qiniu), [Alibaba Cloud OSS](docs/en/publishers/s3.md#alibaba-cloud-oss), [Tencent Cloud COS](docs/en/publishers/s3.md#tencent-cloud-cos) |
+| **Custom** | [Custom shell command](docs/en/publishers/custom.md) |
 
 ## CI/CD Integration
-
-Fastforge fits naturally into CI/CD pipelines such as GitHub Actions:
 
 ```yaml
 jobs:
@@ -198,30 +156,28 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-Check the [documentation](https://fastforge.dev/docs) for more detailed CI/CD and publisher examples.
+## Ecosystem & Tools
+
+- **Examples**: [hello_world](examples/hello_world), [multiple_flavors](examples/multiple_flavors), [custom_binary_name](examples/custom_binary_name), [desktop_flavors](examples/desktop_flavors)
+- **Fastforge Studio**: Local web UI and server under `apps/studio-*` and `crates/studio-core` — see the [Studio guide](apps/studio-cli/README.md)
+- **Agent Skills**: Skills for Claude and other Agent-Skills-compatible tools live in [`skills/`](skills/) — install with `npx skills add fastforgedev/fastforge` ([guide](skills/README.md))
 
 ## Who's Using It?
 
-- [Biyi](https://biyidev.com/) - A convenient translation and dictionary app.
-- [Qianji](https://qianjiapp.com/) - A purely bookkeeping app.
-- [Airclap](https://airclap.app/) - Send any file to any device. cross platform, ultra fast and easy to use.
+- [Biyi](https://biyidev.com/) — A convenient translation and dictionary app.
+- [Qianji](https://qianjiapp.com/) — A clean personal bookkeeping app.
+- [Airclap](https://airclap.app/) — Send any file to any device, cross-platform and ultra fast.
 
 ## Contributing
 
 - **Rust CLI & core crates** (`apps/cli/`, `crates/`): requires a stable Rust toolchain supporting the 2024 edition.
-- **Legacy Dart packages** (`packages/`): development and CI use Flutter 3.47.6 stable and its bundled Dart 3.13.5 SDK (see [ci.yml](.github/workflows/ci.yml)).
+- **Legacy Dart packages** (`packages/`): development and CI use Flutter 3.47.6 stable and Dart 3.13.5 (see [ci.yml](.github/workflows/ci.yml)).
 
 See [AGENTS.md](AGENTS.md) for repository layout, environment setup, and validation commands.
 
-Contributions are welcome! If you'd like to help improve Fastforge:
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add some amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-Please make sure to update tests as appropriate and follow the existing code style.
+1. Fork the repository and create a branch (`git checkout -b feature/amazing-feature`)
+2. Make your changes with tests and follow the repository style
+3. Open a Pull Request
 
 ## Contributors
 
@@ -282,11 +238,3 @@ Please make sure to update tests as appropriate and follow the existing code sty
 ## License
 
 [MIT](./LICENSE)
-
-## Fastforge Studio
-
-The Studio web client, local server, and shared packages live in this repository under the `studio-` package prefix. See the [Studio development guide](apps/studio-cli/README.md) for setup and checks.
-
-## Agent Skills
-
-Agent skills that teach Claude and other Agent-Skills-compatible harnesses how to use `fastforge` live in [`skills/`](skills/). Install them with `npx skills add fastforgedev/fastforge`; see the [skills guide](skills/README.md) for details.
