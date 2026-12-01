@@ -4,7 +4,7 @@ English | [简体中文](../zh-Hans/README.md)
 
 This directory documents the actual behavior of the current Fastforge CLI. Its contents follow the command implementations, core modules, and installation scripts in this repository.
 
-The legacy documentation remains in [`apps/docs`](../../apps/docs/). This directory does not replace or modify the legacy documentation.
+The legacy Dart CLI documentation is available at [legacy.fastforge.dev](https://legacy.fastforge.dev/) (source in [`apps/docs`](../../apps/docs/)).
 
 > [!IMPORTANT]
 > The current CLI is still under active development. The documentation distinguishes between implemented and not-yet-implemented features. If the command help differs from the documentation, follow `fastforge <command> --help`.
@@ -33,7 +33,7 @@ The legacy documentation remains in [`apps/docs`](../../apps/docs/). This direct
 - [Android](packagers/android.md): [APK](packagers/android.md#apk) · [AAB](packagers/android.md#aab)
 - [iOS](packagers/ios.md): [IPA](packagers/ios.md#ipa)
 - [macOS](packagers/macos.md): [DMG](packagers/macos.md#dmg) · [PKG](packagers/macos.md#pkg) · [ZIP](packagers/macos.md#zip)
-- [Windows](packagers/windows.md) · [Linux](packagers/linux.md) · [Web](packagers/web.md) · [OpenHarmony](packagers/ohos.md)
+- [Windows](packagers/windows.md) · [Linux](packagers/linux.md) · [Web](packagers/web.md) · [OpenHarmony](packagers/ohos.md) · [tar.gz](packagers/tar-gz.md)
 
 ### Publishing Targets
 

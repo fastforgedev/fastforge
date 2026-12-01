@@ -163,17 +163,6 @@ nix profile install --file dist/1.2.3+4/hello-1.2.3+4-linux.nix
 
 Libraries the plugins need beyond the defaults go in `extraBuildInputs`, for example `nix-build <dir> --arg extraBuildInputs 'with import <nixpkgs> {}; [ mpv ]'`, or in a `default.nix` in `.fastforge/packaging/linux/nix/`, which replaces the generated one. The version is the app version with `+` replaced by `-`. The bundle is built on the packaging host, so build the package for the architecture of the systems that use it; packaging for nixpkgs itself requires building from source.
 
-## Studio forms
-
-Local Studio offers forms under **Settings → Build & Package** for
-`.fastforge/packaging/linux/deb/control`, Pacman `PKGINFO` (or an existing
-`.PKGINFO`), and the single shared `*.desktop` file. You can edit metadata,
-dependencies and launcher fields, preview the native file, and create missing
-files from templates. Variables, comments, unknown fields and other desktop
-groups are preserved; changes on disk since loading block a save until you
-reload. These forms target the Rust native packagers and do not change Dart's
-legacy configuration files.
-
 ## ZIP and direct
 
 `zip` archives the bundle directory; `direct` copies it to a directory named after the artifact (without an extension) in `dist/<version>/`. Both need no extra tools.

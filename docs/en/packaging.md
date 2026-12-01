@@ -149,7 +149,7 @@ shorebird release windows
 fastforge package --platform windows --targets exe --skip-build
 ```
 
-Pass the same options as the build, such as `--build-flavor`, `--build-target-platform`, `profile`, and `build-name`/`build-number`, so Fastforge finds the output and names the artifact the same way. Packaging fails when the output is missing. It is available for Flutter projects only and cannot be combined with `--host`.
+Pass the same options as the build, such as `--build-flavor`, `--build-target-platform`, `profile`, and `build-name`/`build-number`, so Fastforge finds the output and names the artifact the same way. Packaging fails when the output is missing. It is available for Flutter projects only.
 
 ## Custom Format
 

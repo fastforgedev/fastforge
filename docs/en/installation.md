@@ -27,7 +27,7 @@ The installation script supports:
 - macOS: Apple Silicon and Intel
 - Linux: AArch64 and x86_64 (GNU libc)
 
-If the target directory is not writable, the script requests `sudo` access. Set `GITHUB_TOKEN` to avoid GitHub API rate limits when the script looks up the latest release.
+If the target directory is not writable, the script requests `sudo` access. By default it resolves the latest release via GitHub's `/releases/latest` redirect (no `GITHUB_TOKEN` needed); set `GITHUB_TOKEN` (or sign in with `gh auth login`) only if you need API fallback or access to draft/private releases.
 
 ### Windows
 

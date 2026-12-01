@@ -149,7 +149,7 @@ shorebird release windows
 fastforge package --platform windows --targets exe --skip-build
 ```
 
-请传入与构建时相同的参数，例如 `--build-flavor`、`--build-target-platform`、`profile` 以及 `build-name`/`build-number`，这样 Fastforge 才能找到输出并以相同方式命名产物。输出不存在时打包失败。仅支持 Flutter 项目，且不能与 `--host` 同时使用。
+请传入与构建时相同的参数，例如 `--build-flavor`、`--build-target-platform`、`profile` 以及 `build-name`/`build-number`，这样 Fastforge 才能找到输出并以相同方式命名产物。输出不存在时打包失败。仅支持 Flutter 项目。
 
 ## 自定义格式
 

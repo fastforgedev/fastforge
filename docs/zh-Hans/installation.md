@@ -27,7 +27,7 @@ curl -fsSL https://fastforge.dev/install.sh \
 - macOS：Apple Silicon、Intel
 - Linux：AArch64、x86_64（GNU libc）
 
-如果目标目录不可写，脚本会请求 `sudo` 权限。脚本查询最新版本时，可设置 `GITHUB_TOKEN` 避免 GitHub API 限流。
+如果目标目录不可写，脚本会请求 `sudo` 权限。默认通过 GitHub `/releases/latest` 重定向解析最新版本（无需 `GITHUB_TOKEN`）；仅在需要回退 GitHub API 或访问草稿/私有 Release 时才需设置 `GITHUB_TOKEN`（或登录 `gh` CLI）。
 
 ### Windows
 

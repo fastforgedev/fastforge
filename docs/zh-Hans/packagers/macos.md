@@ -144,7 +144,7 @@ Fastforge 不会为应用签名：构建产出的 `.app` 必须已经用 "Develo
 | App Store Connect API 密钥    | `APP_STORE_CONNECT_KEY_ID`、`APP_STORE_CONNECT_KEY_PATH`（`.p8`）、`APP_STORE_CONNECT_ISSUER_ID`（个人密钥可省略） |
 | Apple ID                      | `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`                                      |
 
-API 密钥变量与 `fastforge publish --targets appstore` 使用的相同。使用 `--host` 时，这些变量需要设置在远程主机上。
+API 密钥变量与 `fastforge publish --targets appstore` 使用的相同。
 
 各格式的处理：
 

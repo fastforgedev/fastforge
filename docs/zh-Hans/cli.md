@@ -15,7 +15,7 @@ fastforge [OPTIONS] <COMMAND>
 | `--no-version-check` | 跳过每次运行命令前的更新检查（默认开启）                 |
 | `--version-check`    | 重新开启更新检查（覆盖前面的 `--no-version-check`）      |
 
-运行命令前（`upgrade` 和 `version-check` 除外，它们自行检查），fastforge 会查询 GitHub Releases 是否有新版本，并在 stderr 打印升级提示（或"已是最新版本"）。检查 5 秒超时，失败不会影响命令执行。设置 `GITHUB_TOKEN` 可避免 GitHub API 限流。
+运行命令前（`upgrade` 和 `version-check` 除外，它们自行检查），fastforge 会通过 GitHub `/releases/latest` 重定向检查是否有新版本，并在 stderr 打印升级提示（或“已是最新版本”）。检查 5 秒超时，失败不会影响命令执行。
 
 顶层命令：
 

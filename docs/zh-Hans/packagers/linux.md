@@ -163,15 +163,6 @@ nix profile install --file dist/1.2.3+4/hello-1.2.3+4-linux.nix
 
 插件需要默认之外的库时，通过 `extraBuildInputs` 传入，例如 `nix-build <dir> --arg extraBuildInputs 'with import <nixpkgs> {}; [ mpv ]'`，或在 `.fastforge/packaging/linux/nix/` 中放置 `default.nix` 替换生成的文件。版本为应用版本，其中 `+` 替换为 `-`。bundle 在打包主机上构建，因此请为使用它的系统的架构打包；提交到 nixpkgs 本身则要求从源码构建。
 
-## Studio 表单
-
-在本地 Studio 中打开项目，进入「设置 → 构建与打包」，即可编辑
-`.fastforge/packaging/linux/deb/control`、Pacman 的 `PKGINFO`（或已有的
-`.PKGINFO`），以及共享目录中唯一的 `*.desktop` 文件。表单支持配置元数据、
-依赖和启动器字段，预览原生文件，并从模板创建缺失文件。保存时保留变量、注释、
-未覆盖的字段和桌面启动器的其他分组；如果加载后文件被外部修改，必须重新加载后
-才能保存。这些表单用于 Rust 原生打包器，不修改 Dart 的旧版配置文件。
-
 ## ZIP 和 direct
 
 `zip` 把 bundle 目录压缩为归档；`direct` 把它直接复制到 `dist/<version>/` 下以产物名（不含扩展名）命名的目录。两者都不需要额外工具。

@@ -15,7 +15,7 @@ Global options:
 | `--no-version-check` | Skip the update check that runs before every command (on by default)    |
 | `--version-check`    | Re-enable the update check (overrides an earlier `--no-version-check`) |
 
-Before running a command (other than `upgrade` and `version-check`, which run their own check), fastforge checks GitHub releases for a newer version and prints an upgrade hint (or a "latest version" note) to stderr. The check times out after 5 seconds and never fails the command. Set `GITHUB_TOKEN` to avoid GitHub API rate limits.
+Before running a command (other than `upgrade` and `version-check`, which run their own check), fastforge checks GitHub releases for a newer version via the `/releases/latest` redirect and prints an upgrade hint (or a "latest version" note) to stderr. The check times out after 5 seconds and never fails the command.
 
 Top-level commands:
 

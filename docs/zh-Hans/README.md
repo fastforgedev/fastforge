@@ -4,7 +4,7 @@
 
 本目录记录 Fastforge 当前 CLI 的实际用法，内容以仓库中的命令实现、核心模块和安装脚本为准。
 
-旧版文档继续保留在 [`apps/docs`](../../apps/docs/)；本目录不会替换或修改旧版文档。
+旧版 Dart CLI 文档已迁移至 [legacy.fastforge.dev/zh](https://legacy.fastforge.dev/zh)（源码保留在 [`apps/docs`](../../apps/docs/)）。
 
 > [!IMPORTANT]
 > 当前 CLI 仍在持续完善。文档会区分“已经实现”和“暂未实现”的能力。若命令帮助与文档不一致，以 `fastforge <command> --help` 为准。
@@ -33,7 +33,7 @@
 - [Android](packagers/android.md)：[APK](packagers/android.md#apk) · [AAB](packagers/android.md#aab)
 - [iOS](packagers/ios.md)：[IPA](packagers/ios.md#ipa)
 - [macOS](packagers/macos.md)：[DMG](packagers/macos.md#dmg) · [PKG](packagers/macos.md#pkg) · [ZIP](packagers/macos.md#zip)
-- [Windows](packagers/windows.md) · [Linux](packagers/linux.md) · [Web](packagers/web.md) · [OpenHarmony](packagers/ohos.md)
+- [Windows](packagers/windows.md) · [Linux](packagers/linux.md) · [Web](packagers/web.md) · [OpenHarmony](packagers/ohos.md) · [tar.gz](packagers/tar-gz.md)
 
 ### 发布目标
 

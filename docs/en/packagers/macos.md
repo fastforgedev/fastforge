@@ -144,7 +144,7 @@ Credentials come from the environment, so CI needs no config changes. The first 
 | App Store Connect API key      | `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_KEY_PATH` (`.p8`), `APP_STORE_CONNECT_ISSUER_ID` (omit for individual keys) |
 | Apple ID                       | `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`                                     |
 
-The API key variables are the same ones `fastforge publish --targets appstore` uses. With `--host`, the variables must be set on the remote host.
+The API key variables are the same ones `fastforge publish --targets appstore` uses.
 
 What each format does:
 
