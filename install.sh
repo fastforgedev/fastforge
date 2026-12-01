@@ -76,6 +76,33 @@ fetch_releases() {
   fi
 }
 
+# ── Resolve latest tag via GitHub web redirect (avoids API rate limits) ───────
+resolve_latest_tag_from_redirect() {
+  LATEST_PAGE_URL="https://github.com/${REPO}/releases/latest"
+  LATEST_REDIRECT=""
+
+  if command -v curl >/dev/null 2>&1; then
+    LATEST_REDIRECT="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$LATEST_PAGE_URL" 2>/dev/null || true)"
+  elif command -v wget >/dev/null 2>&1; then
+    LATEST_REDIRECT="$(wget --spider --server-response --max-redirect=0 "$LATEST_PAGE_URL" 2>&1 \
+      | sed -n 's/^[[:space:]]*[Ll]ocation:[[:space:]]*//p' \
+      | tr -d '\r' \
+      | head -n 1 || true)"
+  fi
+
+  case "$LATEST_REDIRECT" in
+    */releases/tag/*)
+      TAG="${LATEST_REDIRECT##*/releases/tag/}"
+      TAG="${TAG%%\?*}"
+      TAG="${TAG%%\#*}"
+      printf '%s\n' "$TAG"
+      return 0
+      ;;
+  esac
+
+  return 1
+}
+
 # ── Resolve version + download URL ────────────────────────────────────────────
 resolve_release() {
   if [ -n "$FASTFORGE_VERSION" ]; then
@@ -89,6 +116,21 @@ resolve_release() {
   fi
 
   info "Fetching latest release version..."
+
+  # Prefer the web /releases/latest redirect when unauthenticated so shared IPs
+  # and CI runners do not hit GitHub's 60 req/hr unauthenticated API limit.
+  if [ -z "$GITHUB_TOKEN" ]; then
+    LATEST_TAG="$(resolve_latest_tag_from_redirect || true)"
+    if [ -n "$LATEST_TAG" ]; then
+      VERSION="${LATEST_TAG#v}"
+      ARCHIVE_NAME="${BINARY_NAME}-${VERSION}-${TARGET}.tar.gz"
+      DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${LATEST_TAG}/${ARCHIVE_NAME}"
+      ASSET_API_URL=""
+      info "Latest version: $VERSION"
+      return
+    fi
+  fi
+
   fetch_releases
 
   # Pick the newest published (non-draft, non-prerelease) release that ships

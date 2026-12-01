@@ -1,4 +1,4 @@
-# fastforge Windows installer
+﻿# fastforge Windows installer
 # Usage:
 #   iwr https://fastforge.dev/install.ps1 | iex
 #   $env:FASTFORGE_VERSION="0.7.0"; iwr https://fastforge.dev/install.ps1 | iex
@@ -45,6 +45,26 @@ function Get-ApiHeaders {
   return $headers
 }
 
+# ── Resolve latest tag via GitHub web redirect (avoids API rate limits) ───────
+function Resolve-LatestTagFromRedirect {
+  $latestUrl = "https://github.com/$Repo/releases/latest"
+  try {
+    $req = [System.Net.HttpWebRequest]::Create($latestUrl)
+    $req.Method = "HEAD"
+    $req.AllowAutoRedirect = $false
+    $req.UserAgent = "fastforge-installer"
+    $resp = $req.GetResponse()
+    $location = $resp.Headers["Location"]
+    $resp.Close()
+    if ($location -and $location -match '/releases/tag/([^/?#]+)') {
+      return $Matches[1]
+    }
+  } catch {
+    # Ignore and fall back to GitHub API
+  }
+  return $null
+}
+
 # ── Resolve version + download URL ───────────────────────────────────────────
 function Resolve-Release {
   param($target)
@@ -58,8 +78,19 @@ function Resolve-Release {
     return @{ Version = $version; ArchiveName = $archiveName; DownloadUrl = $downloadUrl }
   }
 
-  # ── Auto-detect: fetch releases list ──────────────────────────────────────
+  # ── Auto-detect: prefer web redirect when unauthenticated ─────────────────
   Write-Info "Fetching latest release version..."
+
+  if (-not $env:GITHUB_TOKEN) {
+    $latestTag = Resolve-LatestTagFromRedirect
+    if ($latestTag) {
+      $version     = $latestTag -replace '^v', ''
+      $archiveName = "$BinaryName-$version-$target.zip"
+      $downloadUrl = "https://github.com/$Repo/releases/download/$latestTag/$archiveName"
+      Write-Info "Latest version: $version"
+      return @{ Version = $version; ArchiveName = $archiveName; DownloadUrl = $downloadUrl }
+    }
+  }
 
   try {
     $headers  = Get-ApiHeaders
