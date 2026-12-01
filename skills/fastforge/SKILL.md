@@ -5,7 +5,7 @@ description: >-
   (.fastforge/config.yaml), workflow file syntax and troubleshooting
   (.fastforge/workflows/*.yml, "workflow validate" failures), app package analysis
   (fastforge analyze for APK/AAB/IPA/DMG/.app size, tech stack, and signing reports),
-  the local Studio web UI (fastforge studio), and general "how do I use fastforge"
+  and general "how do I use fastforge"
   questions. Use this skill whenever fastforge is mentioned and the request is not
   clearly one of the specialized scenarios: building/packaging apps is
   fastforge-package, uploading artifacts to distribution services is
@@ -30,7 +30,6 @@ the right command or companion skill.
 | `fastforge appstore` / `appgallery` / `googleplay` / `store` | Store operations: builds, versions, review, tracks, catalog | `fastforge-stores` |
 | `fastforge workflow` | Run local YAML workflows | this skill, [references/workflow.md](references/workflow.md) |
 | `fastforge analyze` | Inspect APK/AAB/IPA/DMG/.app artifacts | this skill, [references/analyze.md](references/analyze.md) |
-| `fastforge studio` | Local web UI over projects (`serve`, `doctor`; `--port` 7391, `--no-open`) | this skill |
 | `fastforge release` | Runs legacy `distribute_options.yaml` releases — prefer `workflow` | this skill |
 | `fastforge upgrade` | Self-update from GitHub releases (`--force` reinstalls) | this skill |
 | `fastforge version-check` | Check GitHub for a newer release (`--current-only`: local version, no network) | this skill |

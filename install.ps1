@@ -37,10 +37,28 @@ function Get-Target {
 }
 
 # ── Build common API request headers ─────────────────────────────────────────
+function Get-GitHubToken {
+  if ($env:GITHUB_TOKEN) {
+    return $env:GITHUB_TOKEN
+  }
+  if (Get-Command gh -ErrorAction SilentlyContinue) {
+    try {
+      $token = (& gh auth token 2>$null)
+      if ($LASTEXITCODE -eq 0 -and $token) {
+        return $token.Trim()
+      }
+    } catch {
+      # Ignore gh errors and proceed anonymously
+    }
+  }
+  return $null
+}
+
 function Get-ApiHeaders {
   $headers = @{ "User-Agent" = "fastforge-installer" }
-  if ($env:GITHUB_TOKEN) {
-    $headers["Authorization"] = "Bearer $($env:GITHUB_TOKEN)"
+  $token = Get-GitHubToken
+  if ($token) {
+    $headers["Authorization"] = "Bearer $token"
   }
   return $headers
 }

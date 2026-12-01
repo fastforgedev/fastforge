@@ -100,7 +100,7 @@ jobs:
 fastforge workflow run .fastforge/workflows/release.yml
 ```
 
-Need to build or test on another OS? Sync and run commands over SSH with [Remote Hosts](docs/en/remote-hosts.md) (`fastforge host`). See [Getting Started](docs/en/getting-started.md), [CLI Reference](docs/en/cli.md), and [Local Workflows](docs/en/workflows.md) for full details.
+See [Getting Started](docs/en/getting-started.md), [CLI Reference](docs/en/cli.md), and [Local Workflows](docs/en/workflows.md) for full details.
 
 ## Supported Platforms
 
@@ -159,7 +159,6 @@ jobs:
 ## Ecosystem & Tools
 
 - **Examples**: [hello_world](examples/hello_world), [multiple_flavors](examples/multiple_flavors), [custom_binary_name](examples/custom_binary_name), [desktop_flavors](examples/desktop_flavors)
-- **Fastforge Studio**: Local web UI and server under `apps/studio-*` and `crates/studio-core` — see the [Studio guide](apps/studio-cli/README.md)
 - **Agent Skills**: Skills for Claude and other Agent-Skills-compatible tools live in [`skills/`](skills/) — install with `npx skills add fastforgedev/fastforge` ([guide](skills/README.md))
 
 ## Who's Using It?

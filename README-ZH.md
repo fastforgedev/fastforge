@@ -100,7 +100,7 @@ jobs:
 fastforge workflow run .fastforge/workflows/release.yml
 ```
 
-需要在其他操作系统上构建或验证？可通过 [远程主机](docs/zh-Hans/remote-hosts.md)（`fastforge host`）经 SSH 同步并执行命令。更多用法见[快速开始](docs/zh-Hans/getting-started.md)、[CLI 参考](docs/zh-Hans/cli.md)与[本地工作流](docs/zh-Hans/workflows.md)。
+更多用法见[快速开始](docs/zh-Hans/getting-started.md)、[CLI 参考](docs/zh-Hans/cli.md)与[本地工作流](docs/zh-Hans/workflows.md)。
 
 ## 支持矩阵
 
@@ -159,7 +159,6 @@ jobs:
 ## 生态与工具
 
 - **示例项目**：[hello_world](examples/hello_world)、[multiple_flavors](examples/multiple_flavors)、[custom_binary_name](examples/custom_binary_name)、[desktop_flavors](examples/desktop_flavors)
-- **Fastforge Studio**：本地 Web 界面与服务位于 `apps/studio-*` 与 `crates/studio-core`，详见 [Studio 文档](apps/studio-cli/README.md)
 - **Agent Skills**：面向 Claude 等兼容工具的技能位于 [`skills/`](skills/)，可通过 `npx skills add fastforgedev/fastforge` 安装（[说明](skills/README.md)）
 
 ## 谁在使用？

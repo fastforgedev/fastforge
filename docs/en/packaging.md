@@ -80,7 +80,6 @@ Use `--platform windows --targets exe` for an Inno Setup installer. The Windows 
 | `--flutter-build-args <ARG,...>`      | Other build arguments: `flag` or `key=value`, comma-separated               |
 | `--hook-pre` / `--hook-post`          | Shell commands run before / after the packager                              |
 | `--notarize`                          | Notarize macOS DMG, PKG, and ZIP; see [macOS](packagers/macos.md#notarization) |
-| `--host <NAME\|auto>`                 | Package on a [remote host](remote-hosts.md) and fetch the artifacts back    |
 
 Arguments without a dedicated flag, such as `profile`, `obfuscate`, `split-debug-info=<dir>`, or `export-method=app-store`, can be passed through `--flutter-build-args`.
 

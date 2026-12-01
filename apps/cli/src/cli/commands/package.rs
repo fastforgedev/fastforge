@@ -68,7 +68,7 @@ pub struct PackageArgs {
     pub skip_build: bool,
 
     /// Package an already built Windows or Linux application directory.
-    #[arg(long, requires_all = ["app_name", "app_binary", "app_version"], conflicts_with_all = ["skip_build", "host"])]
+    #[arg(long, requires_all = ["app_name", "app_binary", "app_version"], conflicts_with = "skip_build")]
     pub input_dir: Option<PathBuf>,
     /// Application name used in artifact filenames with --input-dir.
     #[arg(long, requires = "input_dir")]
@@ -112,12 +112,6 @@ pub struct PackageArgs {
     /// notarytool`. Credentials come from the environment.
     #[arg(long = "notarize")]
     pub notarize: bool,
-
-    /// Package on a remote host from `~/.fastforge/hosts.yaml` and fetch the
-    /// artifacts back. `auto` picks the first host whose `platforms` lists the
-    /// platform.
-    #[arg(long = "host", value_name = "NAME|auto")]
-    pub host: Option<String>,
 }
 
 impl PackageArgs {
@@ -230,12 +224,6 @@ pub async fn execute(args: &PackageArgs) -> Result<()> {
         return Err(anyhow!("At least one 'target' must be specified!"));
     }
     let target_refs: Vec<&str> = targets.iter().map(String::as_str).collect();
-    if let Some(host) = args.host.as_deref() {
-        if args.skip_build {
-            return Err(anyhow!("--skip-build cannot be combined with --host"));
-        }
-        return super::remote::package(args, host, &target_refs);
-    }
     let platform = match args.platform.as_deref() {
         Some(platform) => platform.to_string(),
         None => super::platform_infer::infer_platform(&target_refs)?
@@ -264,7 +252,6 @@ pub async fn execute(args: &PackageArgs) -> Result<()> {
     // `--output` wins over the file, so a workflow can drive the output
     // directory without one.
     let options = DistributeOptions::load()?;
-    super::remote::hint_if_unsupported(&platform);
     let output = resolve_output(args.output.as_deref(), &options);
     let mut variables = global_variables(&options);
     if args.notarize {

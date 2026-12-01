@@ -118,31 +118,6 @@ pub fn infer_platform(targets: &[&str]) -> Result<Platform> {
     Ok(platform)
 }
 
-/// Like [`infer_platform`], but without assuming the platform is built on
-/// this machine: used to pick a remote host for `--host auto`.
-pub fn infer_platform_anywhere(targets: &[&str]) -> Result<Platform> {
-    infer_platform_anywhere_in(targets, Path::new("."))
-}
-
-fn infer_platform_anywhere_in(targets: &[&str], root: &Path) -> Result<Platform> {
-    let mut candidates: Vec<Platform> = Platform::all().to_vec();
-    for target in targets {
-        let allowed = target_candidates(target);
-        candidates.retain(|p| allowed.contains(p));
-    }
-    if candidates.len() > 1 {
-        let project = project_candidates(root);
-        candidates.retain(|p| project.contains(p));
-    }
-    match candidates[..] {
-        [platform] => Ok(platform),
-        _ => Err(anyhow!(
-            "Unable to detect the platform{} for a remote host. Please specify --platform explicitly.",
-            fmt_targets(targets),
-        )),
-    }
-}
-
 fn infer_platform_in(targets: &[&str], root: &Path, host: Option<Platform>) -> Result<Platform> {
     // 1. Intersect the candidate sets of every requested target.
     let mut candidates: Vec<Platform> = Platform::all().to_vec();
@@ -208,21 +183,6 @@ mod tests {
             std::fs::create_dir(dir.path().join(platform)).unwrap();
         }
         dir
-    }
-
-    #[test]
-    fn anywhere_ignores_the_host() {
-        let dir = flutter_project(&["macos", "windows"]);
-        assert_eq!(
-            infer_platform_anywhere_in(&["dmg"], dir.path()).unwrap(),
-            Platform::MacOS
-        );
-        assert!(infer_platform_anywhere_in(&["zip"], dir.path()).is_err());
-        let dir = flutter_project(&["windows"]);
-        assert_eq!(
-            infer_platform_anywhere_in(&["zip"], dir.path()).unwrap(),
-            Platform::Windows
-        );
     }
 
     #[test]
@@ -343,11 +303,7 @@ mod tests {
         std::fs::write(dir.path().join("MyApp.csproj"), "<Project/>").unwrap();
         let inferred = infer_platform_in(&["zip"], dir.path(), Some(Platform::Windows)).unwrap();
         assert_eq!(inferred, Platform::Windows);
-        assert_eq!(
-            infer_platform_anywhere_in(&["direct"], dir.path()).unwrap(),
-            Platform::Windows
-        );
-        // A Mac can't build it locally: the error asks for --platform (or a host).
+        // A Mac can't build it locally: the error asks for --platform.
         assert!(infer_platform_in(&["zip"], dir.path(), Some(Platform::MacOS)).is_err());
     }
 

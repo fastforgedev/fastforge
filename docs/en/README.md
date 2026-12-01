@@ -19,7 +19,6 @@ The legacy documentation remains in [`apps/docs`](../../apps/docs/). This direct
 - [Packaging](packaging.md): the packaging process, build stage, and lifecycle hooks
 - [Publishing](publishing.md): publishing targets, parameters, and credentials
 - [Local Workflows](workflows.md): discover, validate, and run `.fastforge/workflows`
-- [Remote Hosts](remote-hosts.md): package and run on another machine over SSH
 - [CLI Reference](cli.md): top-level commands and options
 
 ### Builders
@@ -61,7 +60,6 @@ The legacy documentation remains in [`apps/docs`](../../apps/docs/). This direct
 | AppGallery Connect            | Implemented                  | [AppGallery](stores/appgallery.md)                      |
 | Google Play Console           | Implemented                  | [Google Play](stores/googleplay.md)                     |
 | Multi-store catalog sync      | Implemented                  | [Catalog](stores/catalog.md)                            |
-| Studio (local web UI)         | Implemented                  | [`fastforge studio`](cli.md#studio)                     |
 | Self-upgrade                  | Implemented                  | [`fastforge upgrade`](installation.md#upgrade)          |
 | Online version checks         | Implemented                  | Before most commands, or `fastforge version-check`      |
 

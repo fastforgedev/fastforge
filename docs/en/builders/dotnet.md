@@ -2,7 +2,7 @@
 
 English | [简体中文](../../zh-Hans/builders/dotnet.md)
 
-.NET Builder supports native Windows projects built with the .NET SDK (projects without `pubspec.yaml`): WinUI 3 / Windows App SDK, WPF, Windows Forms, and console applications. It runs only on Windows with `dotnet` on `PATH`; package from another machine with a [remote host](../remote-hosts.md).
+.NET Builder supports native Windows projects built with the .NET SDK (projects without `pubspec.yaml`): WinUI 3 / Windows App SDK, WPF, Windows Forms, and console applications. It runs only on Windows with `dotnet` on `PATH`.
 
 ## Current Integration
 

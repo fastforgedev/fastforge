@@ -19,7 +19,6 @@
 - [打包](packaging.md)：打包流程、构建阶段和生命周期钩子
 - [发布](publishing.md)：发布目标、参数和凭证
 - [本地工作流](workflows.md)：发现、校验和运行 `.fastforge/workflows`
-- [远程主机](remote-hosts.md)：通过 SSH 在其他机器上打包和运行
 - [CLI 参考](cli.md)：顶层命令及参数速查
 
 ### 构建器
@@ -61,7 +60,6 @@
 | AppGallery Connect       | 已实现         | [AppGallery](stores/appgallery.md)  |
 | Google Play Console      | 已实现         | [Google Play](stores/googleplay.md) |
 | 多商店 catalog 同步      | 已实现         | [Catalog](stores/catalog.md)        |
-| Studio（本地 Web 界面）  | 已实现         | [`fastforge studio`](cli.md#studio) |
 | 自动升级                 | 已实现         | [`fastforge upgrade`](installation.md#升级) |
 | 在线版本检查             | 已实现         | 大多数命令运行前，或 `fastforge version-check` |
 

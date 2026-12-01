@@ -1,16 +1,11 @@
 packages:
   - "apps/website"
   - "apps/docs"
-  - "apps/studio-*"
-  - "packages/studio-*"
 
 allowBuilds:
-  # DazzUI is built from this pinned Git revision during installation.
-  "@dazzlabs/dazzui@git+https://github.com/dazzlabs/dazzui.git#ec9bc09e7aaaab12896bb934c2bcb75ea7d4ffd6&path:/packages/js/dazzui": true
   esbuild: true
   sharp: true
   workerd: true
-  unrs-resolver: true
 
 overrides:
   serialize-javascript: ">=7.0.3"
@@ -36,9 +31,3 @@ overrides:
   vue: "^3.5.42"
   "zod@4": "^4.6.6"
   minimatch: "^11.0.3"
-
-# Bridge removed APIs until these upstream consumers support minimatch 11.
-# See patches/README.md for the patches and their regression checks.
-patchedDependencies:
-  "eslint-plugin-import-x@4.17.1": patches/eslint-plugin-import-x@4.17.1.patch
-  "@redocly/openapi-core@1.34.20": patches/@redocly__openapi-core@1.34.20.patch

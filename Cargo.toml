@@ -7,31 +7,10 @@ members = [
   "crates/app_packager",
   "crates/app_publisher",
   "crates/dmg_maker",
-  "crates/remote",
   "crates/stores/app_store_connect",
   "crates/stores/app_gallery_connect",
   "crates/stores/google_play_console",
   "apps/cli",
-  "crates/studio-core",
-  "apps/studio-cli",
-  "apps/studio-api",
-]
-
-# The Studio Worker is checked separately for wasm32-unknown-unknown.
-default-members = [
-  "crates/core",
-  "crates/app_analyzer",
-  "crates/app_builder",
-  "crates/app_packager",
-  "crates/app_publisher",
-  "crates/dmg_maker",
-  "crates/remote",
-  "crates/stores/app_store_connect",
-  "crates/stores/app_gallery_connect",
-  "crates/stores/google_play_console",
-  "apps/cli",
-  "crates/studio-core",
-  "apps/studio-cli",
 ]
 
 [workspace.package]
@@ -39,13 +18,6 @@ version = "0.1.0"
 edition = "2024"
 authors = ["LiJianying <lijy91@foxmail.com>"]
 license = "MIT"
-
-[workspace.dependencies]
-studio-core = { path = "crates/studio-core" }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-serde_yaml = "0.9"
-thiserror = "2.0"
 
 # The CLI is shipped as a prebuilt binary (`install.sh` / `install.ps1`), so the
 # release size is user-visible. Without this profile the binary was 30 MB: 7.4 MB

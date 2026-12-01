@@ -1,8 +1,7 @@
 # `.fastforge/config.yaml`
 
 Registers App Store, AppGallery, and Google Play apps for the aggregated
-`fastforge store` commands (`store list`, `store catalog pull|push`) and for
-Studio (`fastforge studio doctor` checks these credentials). Loaded from the
+`fastforge store` commands (`store list`, `store catalog pull|push`). Loaded from the
 current directory; a missing file is treated as empty.
 
 ```yaml

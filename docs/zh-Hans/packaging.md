@@ -80,7 +80,6 @@ fastforge package --platform linux --targets deb --input-dir build/release \
 | `--flutter-build-args <ARG,...>`      | 其他构建参数，`flag` 或 `key=value`，以逗号分隔        |
 | `--hook-pre` / `--hook-post`          | 打包器执行前 / 后运行的 shell 命令                     |
 | `--notarize`                          | 公证 macOS DMG、PKG 和 ZIP，见 [macOS](packagers/macos.md#公证) |
-| `--host <NAME\|auto>`                 | 在[远程主机](remote-hosts.md)上打包并取回产物          |
 
 没有专用参数的选项，例如 `profile`、`obfuscate`、`split-debug-info=<dir>` 或 `export-method=app-store`，可以通过 `--flutter-build-args` 传入。
 

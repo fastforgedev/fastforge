@@ -23,32 +23,16 @@ Top-level commands:
 | --------------- | -------------------------------------------------- |
 | `analyze`       | Analyze app packages, or a directory of them       |
 | `build`         | Build a project with Flutter Builder               |
-| `host`          | Manage remote hosts (see [Remote Hosts](remote-hosts.md)) |
 | `package`       | Build and package a project                        |
-| `run`           | Run the app on a device, like `flutter run`        |
 | `publish`       | Publish an existing artifact                       |
 | `release`       | Preserve compatibility with legacy releases        |
 | `store`         | Manage aggregated store configuration and catalogs |
-| `studio`        | Open Studio to manage local projects               |
 | `workflow`      | Run local workflows                                |
 | `appstore`      | Operate App Store Connect                          |
 | `appgallery`    | Operate Huawei AppGallery Connect                  |
 | `googleplay`    | Operate Google Play Console                        |
 | `upgrade`       | Upgrade fastforge to the latest release            |
 | `version-check` | Check for a newer version                          |
-
-## `studio`
-
-```bash
-fastforge studio
-fastforge studio --no-open --port 7391
-fastforge studio serve --web-root /path/to/dist/client
-fastforge studio doctor --dir /path/to/project
-```
-
-Without a subcommand, Studio starts its local server and opens the browser. `serve` explicitly starts the same server. Both accept `--port` (default `7391`), `--no-open`, and `--web-root`. `doctor` checks the project’s store credentials and accepts `--dir` (defaults to the current directory).
-
-`--web-root` defaults to `apps/studio-web/dist/client` in the checkout the binary was built from; release binaries do not bundle the web client, so pass `--web-root` explicitly. Without a built client, Studio serves only its API and a placeholder page. In a source checkout, run `pnpm studio:build` first to build the web client, or run `pnpm studio:dev` separately during development. See the [Studio development guide](../../apps/studio-cli/README.md).
 
 ## `analyze`
 
@@ -119,58 +103,15 @@ fastforge package [OPTIONS]
 | `--hook-pre <COMMAND>`                | Shell command to run before packaging                                       |
 | `--hook-post <COMMAND>`               | Shell command to run after packaging                                        |
 | `--notarize`                          | Notarize and staple macOS DMG, PKG, and ZIP artifacts                       |
-| `--host <NAME\|auto>`                 | Package on a remote host and fetch the artifacts into the output directory |
 
 > [!WARNING]
 > `distribute_options.yaml` is deprecated. It is still read for compatibility with the Dart CLI, but it gets no new features. Use `--output` and environment variables with `package`, and [local workflows](workflows.md) instead of `release`.
 
 Like the Dart CLI, `package` reads `distribute_options.yaml` when present: artifacts go to its `output` directory (default `dist/`), and its `variables` are layered over the environment for the build, the packagers (for example `INNO_SETUP_PATH`) and the hooks. A value written exactly as `${NAME}` or `$NAME` is read from the environment, and one that is unset or empty leaves the key to the environment, so `PGYER_API_KEY: ${PGYER_API_KEY}` works; `release` treats release- and job-level `variables` the same way. `flutter clean` runs at most once; non-Android platforms build once and reuse the output for every target. A target whose builder cannot run on the current OS is skipped with a warning.
 
-With `--host`, the project is synced to the host, the same `package` command runs there, and the artifacts are fetched into the local output directory. See [Remote Hosts](remote-hosts.md).
-
 See [Packaging](packaging.md) for current support.
 
 See the [packager overview](packagers/README.md) for platform and format details.
-
-## `host`
-
-```text
-fastforge host add <NAME> [DESTINATION] [OPTIONS]
-fastforge host list
-fastforge host remove <NAME>
-fastforge host doctor <NAME>
-fastforge host exec <NAME> [--no-sync] [-L <PORT|LOCAL:REMOTE>]... -- <COMMAND>...
-```
-
-| Subcommand | Description |
-| ---------- | ----------- |
-| `add`      | Add a host to `~/.fastforge/hosts.yaml`. `DESTINATION` is `[user@]host[:port]` or an `~/.ssh/config` alias. Options: `--identity-file`, `--workdir`, `--fastforge`, `--platforms`, `--forward-env`, `--env KEY=VALUE` (repeatable), `--transport ssh\|local`, `--os unix\|windows`, `--force` |
-| `list`     | List the configured hosts |
-| `remove`   | Remove a host |
-| `doctor`   | Check the connection, the remote fastforge and its tools; saves the detected OS and platforms when not configured |
-| `exec`     | Sync the current project and run a shell command in the remote workspace. `--forward-port` / `-L PORT\|LOCAL:REMOTE` forwards TCP ports locally for the command's duration (repeatable; SSH hosts only) |
-
-See [Remote Hosts](remote-hosts.md).
-
-## `run`
-
-```text
-fastforge run [OPTIONS] [-- <FLUTTER_ARGS>...]
-```
-
-| Option                           | Description                                                              |
-| -------------------------------- | ------------------------------------------------------------------------ |
-| `-p, --platform <PLATFORM>`      | Platform to run on; picks the first matching device when `-d` is omitted (Chrome for `web`) |
-| `-d, --device-id <ID>`           | Device id or name, as listed by `flutter devices`                        |
-| `--release` / `--profile`        | Build mode (default debug)                                               |
-| `--flavor <FLAVOR>`              | Build flavor                                                             |
-| `-t, --target <PATH>`            | Entry-point file (default `lib/main.dart`)                               |
-| `--dart-define <KEY=VALUE>`      | Compile-time variable; repeatable                                        |
-| `--dart-define-from-file <PATH>` | File of compile-time variables                                           |
-| `--host <NAME\|auto>`            | Run on a remote host (see [Remote Hosts](remote-hosts.md#running-the-app-on-a-host)) |
-| `--remote-window`                | With `--host`: once the app runs, show its window on this machine; Windows hosts only for now (see [Showing the window here](remote-hosts.md#showing-the-window-here)) |
-
-Runs `flutter run` with these options, plus everything after `--`. Without `-p` and `-d`, Flutter picks the device. The environment is passed through unchanged; `distribute_options.yaml` is not read. Only Flutter projects are supported for now.
 
 ## `publish`
 

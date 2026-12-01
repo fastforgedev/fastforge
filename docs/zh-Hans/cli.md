@@ -23,32 +23,16 @@ fastforge [OPTIONS] <COMMAND>
 | --------------- | ----------------------------- |
 | `analyze`       | 分析应用包，或整个目录        |
 | `build`         | 使用 Flutter Builder 构建项目 |
-| `host`          | 管理远程主机（见[远程主机](remote-hosts.md)） |
 | `package`       | 构建并打包项目                |
-| `run`           | 在设备上运行应用（类似 `flutter run`） |
 | `publish`       | 发布现有产物                  |
 | `release`       | 兼容旧版发布流程              |
 | `store`         | 管理聚合商店配置与 catalog    |
-| `studio`        | 打开 Studio 管理本地项目      |
 | `workflow`      | 运行本地工作流                |
 | `appstore`      | 操作 App Store Connect        |
 | `appgallery`    | 操作华为 AppGallery Connect   |
 | `googleplay`    | 操作 Google Play Console      |
 | `upgrade`       | 升级到最新版本                |
 | `version-check` | 检查是否有新版本              |
-
-## `studio`
-
-```bash
-fastforge studio
-fastforge studio --no-open --port 7391
-fastforge studio serve --web-root /path/to/dist/client
-fastforge studio doctor --dir /path/to/project
-```
-
-不带子命令时，Studio 会启动本地服务并打开浏览器；`serve` 显式启动同一服务。两种方式均支持 `--port`（默认 `7391`）、`--no-open` 和 `--web-root`。`doctor` 检查项目的商店凭据，支持 `--dir`（默认为当前目录）。
-
-`--web-root` 默认指向构建该二进制的源码目录中的 `apps/studio-web/dist/client`；发布版二进制不内置 Web 界面，需要显式传入 `--web-root`。没有已构建的 Web 界面时，Studio 只提供 API 和一个占位页面。从源码运行时，先执行 `pnpm studio:build` 构建 Web 界面，或在开发时另行运行 `pnpm studio:dev`。详见 [Studio 开发文档](../../apps/studio-cli/README.md)。
 
 ## `analyze`
 
@@ -119,58 +103,15 @@ fastforge package [OPTIONS]
 | `--hook-pre <COMMAND>`                | 打包前 shell 命令                                                |
 | `--hook-post <COMMAND>`               | 打包后 shell 命令                                                |
 | `--notarize`                          | 公证并装订 macOS DMG、PKG 和 ZIP 产物                            |
-| `--host <NAME\|auto>`                 | 在远程主机上打包，并把产物取回本地输出目录                       |
 
 > [!WARNING]
 > `distribute_options.yaml` 已废弃。为兼容 Dart 版仍会读取，但不再增加新功能。`package` 请改用 `--output` 和环境变量，`release` 请改用[本地工作流](workflows.md)。
 
 与 Dart 版一致，存在 `distribute_options.yaml` 时 `package` 会读取它：产物输出到其 `output` 目录（默认 `dist/`），其 `variables` 叠加在环境变量之上，传给构建、打包器（例如 `INNO_SETUP_PATH`）和 hook。值恰好写成 `${NAME}` 或 `$NAME` 时从环境变量读取，未设置或为空时该键改由环境变量提供，因此 `PGYER_API_KEY: ${PGYER_API_KEY}` 可以正常工作；`release` 对 release 级和 job 级的 `variables` 也这样处理。`flutter clean` 最多执行一次；非 Android 平台只构建一次并复用给所有 target。构建器无法在当前系统运行的 target 会打印警告并跳过。
 
-使用 `--host` 时，项目会同步到远程主机，在那里执行同一条 `package` 命令，产物取回本地输出目录。详见[远程主机](remote-hosts.md)。
-
 当前支持范围见[打包](packaging.md)。
 
 各平台和格式说明见[打包器总览](packagers/README.md)。
-
-## `host`
-
-```text
-fastforge host add <NAME> [DESTINATION] [OPTIONS]
-fastforge host list
-fastforge host remove <NAME>
-fastforge host doctor <NAME>
-fastforge host exec <NAME> [--no-sync] [-L <PORT|LOCAL:REMOTE>]... -- <COMMAND>...
-```
-
-| 子命令   | 说明 |
-| -------- | ---- |
-| `add`    | 向 `~/.fastforge/hosts.yaml` 添加主机。`DESTINATION` 为 `[user@]host[:port]` 或 `~/.ssh/config` 中的别名。参数：`--identity-file`、`--workdir`、`--fastforge`、`--platforms`、`--forward-env`、`--env KEY=VALUE`（可重复）、`--transport ssh\|local`、`--os unix\|windows`、`--force` |
-| `list`   | 列出已配置的主机 |
-| `remove` | 删除主机 |
-| `doctor` | 检查连接、远端 fastforge 及工具链；未配置时保存探测到的系统和平台 |
-| `exec`   | 同步当前项目，并在远端工作区执行 shell 命令。`--forward-port` / `-L PORT\|LOCAL:REMOTE` 在命令执行期间将 TCP 端口转发到本地（可重复指定，仅支持 SSH 主机） |
-
-详见[远程主机](remote-hosts.md)。
-
-## `run`
-
-```text
-fastforge run [OPTIONS] [-- <FLUTTER_ARGS>...]
-```
-
-| 参数                             | 说明                                                     |
-| -------------------------------- | -------------------------------------------------------- |
-| `-p, --platform <PLATFORM>`      | 运行平台；未指定 `-d` 时选第一个匹配的设备（`web` 优先 Chrome） |
-| `-d, --device-id <ID>`           | 设备 id 或名称，见 `flutter devices`                     |
-| `--release` / `--profile`        | 构建模式（默认 debug）                                   |
-| `--flavor <FLAVOR>`              | 构建 flavor                                              |
-| `-t, --target <PATH>`            | 入口文件（默认 `lib/main.dart`）                         |
-| `--dart-define <KEY=VALUE>`      | 编译期变量；可重复                                       |
-| `--dart-define-from-file <PATH>` | 编译期变量文件                                           |
-| `--host <NAME\|auto>`            | 在远程主机上运行（见[远程主机](remote-hosts.md#在主机上运行应用)） |
-| `--remote-window`                | 配合 `--host`：应用运行起来后，在本机显示它的窗口；目前仅支持 Windows 主机（见[在本机显示窗口](remote-hosts.md#在本机显示窗口)） |
-
-用这些参数加上 `--` 之后的全部参数执行 `flutter run`。既没有 `-p` 也没有 `-d` 时由 Flutter 选择设备。环境变量原样传入，不读取 `distribute_options.yaml`。目前只支持 Flutter 项目。
 
 ## `publish`
 

@@ -12,13 +12,11 @@ name = "fastforge"
 path = "src/main.rs"
 
 [dependencies]
-studio-cli = { path = "../studio-cli" }
 fastforge_core = { path = "../../crates/core" }
 fastforge_app_analyzer = { path = "../../crates/app_analyzer" }
 fastforge_app_builder = { path = "../../crates/app_builder" }
 fastforge_app_packager = { path = "../../crates/app_packager" }
 fastforge_app_publisher = { path = "../../crates/app_publisher" }
-fastforge_remote = { path = "../../crates/remote" }
 fastforge_app_store_connect = { path = "../../crates/stores/app_store_connect" }
 fastforge_app_gallery_connect = { path = "../../crates/stores/app_gallery_connect" }
 fastforge_google_play_console = { path = "../../crates/stores/google_play_console" }
@@ -36,7 +34,6 @@ log = "0.4.28"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-dirs = "6"
 zip = "9.0.5"
 
 [dev-dependencies]

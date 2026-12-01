@@ -11,12 +11,5 @@
     "prettier-plugin-tailwindcss": "^0.8.0",
     "turbo": "^2.9.18",
     "typescript": "~6.0.0"
-  },
-  "scripts": {
-    "studio:dev": "pnpm --filter studio-web dev",
-    "studio:build": "pnpm --filter studio-web build",
-    "studio:lint": "turbo lint --filter=studio-*",
-    "studio:typecheck": "turbo typecheck --filter=studio-*",
-    "studio:test": "node --test scripts/test-dependency-patches.mjs && pnpm --filter studio-web test && cargo test -p studio-core -p studio-cli"
   }
 }

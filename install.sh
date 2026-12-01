@@ -50,14 +50,30 @@ resolve_target() {
 }
 
 # ── Fetch release JSON from GitHub API ────────────────────────────────────────
+resolve_github_token() {
+  if [ -n "$GITHUB_TOKEN" ]; then
+    printf '%s\n' "$GITHUB_TOKEN"
+    return 0
+  fi
+  if command -v gh >/dev/null 2>&1; then
+    GH_AUTH_TOKEN="$(gh auth token 2>/dev/null || true)"
+    if [ -n "$GH_AUTH_TOKEN" ]; then
+      printf '%s\n' "$GH_AUTH_TOKEN"
+      return 0
+    fi
+  fi
+  return 1
+}
+
 fetch_releases() {
   API_URL="https://api.github.com/repos/${REPO}/releases?per_page=100"
+  AUTH_TOKEN="$(resolve_github_token || true)"
 
-  if [ -n "$GITHUB_TOKEN" ]; then
+  if [ -n "$AUTH_TOKEN" ]; then
     if command -v curl >/dev/null 2>&1; then
-      RELEASE_JSON="$(curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" "$API_URL")"
+      RELEASE_JSON="$(curl -fsSL -H "Authorization: Bearer ${AUTH_TOKEN}" "$API_URL")"
     elif command -v wget >/dev/null 2>&1; then
-      RELEASE_JSON="$(wget -qO- --header="Authorization: Bearer ${GITHUB_TOKEN}" "$API_URL")"
+      RELEASE_JSON="$(wget -qO- --header="Authorization: Bearer ${AUTH_TOKEN}" "$API_URL")"
     else
       error "Neither curl nor wget is available. Please install one and retry."
     fi

@@ -32,9 +32,6 @@
       "dependsOn": [
         "^typecheck"
       ]
-    },
-    "studio-api#typecheck": {
-      "cache": false
     }
   }
 }
