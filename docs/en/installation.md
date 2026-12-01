@@ -12,11 +12,11 @@ The Fastforge CLI runs as a standalone binary. The CLI does not bundle platform 
 curl -fsSL https://fastforge.dev/install.sh | sh
 ```
 
-The default installation path is `/usr/local/bin/fastforge`. You can specify an installation directory or version (without a leading `v`). Set the variables on the `sh` side of the pipe:
+The default installation path is `$HOME/.local/bin/fastforge` (no `sudo` required). If `$HOME/.local/bin` is not yet on your `PATH`, the script appends it to your shell profile automatically. You can specify a custom installation directory or version (without a leading `v`). Set the variables on the `sh` side of the pipe:
 
 ```bash
 curl -fsSL https://fastforge.dev/install.sh \
-  | FASTFORGE_INSTALL_DIR="$HOME/.local/bin" sh
+  | FASTFORGE_INSTALL_DIR="/usr/local/bin" sh
 
 curl -fsSL https://fastforge.dev/install.sh \
   | FASTFORGE_VERSION="0.7.0" sh
@@ -27,7 +27,7 @@ The installation script supports:
 - macOS: Apple Silicon and Intel
 - Linux: AArch64 and x86_64 (GNU libc)
 
-If the target directory is not writable, the script requests `sudo` access. By default it resolves the latest release via GitHub's `/releases/latest` redirect (no `GITHUB_TOKEN` needed); set `GITHUB_TOKEN` (or sign in with `gh auth login`) only if you need API fallback or access to draft/private releases.
+If a custom target directory is not writable (such as `/usr/local/bin`), the script requests `sudo` access. By default it resolves the latest release via GitHub's `/releases/latest` redirect (no `GITHUB_TOKEN` needed); set `GITHUB_TOKEN` (or sign in with `gh auth login`) only if you need API fallback or access to draft/private releases.
 
 ### Windows
 

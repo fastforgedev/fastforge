@@ -3,7 +3,7 @@ set -e
 
 REPO="fastforgedev/fastforge"
 BINARY_NAME="fastforge"
-INSTALL_DIR="${FASTFORGE_INSTALL_DIR:-/usr/local/bin}"
+INSTALL_DIR="${FASTFORGE_INSTALL_DIR:-${HOME}/.local/bin}"
 
 # ── Terminal colors ────────────────────────────────────────────────────────────
 RED='\033[0;31m'
@@ -361,6 +361,53 @@ install_binary() {
   success "Installed ${BINARY_NAME} to ${INSTALL_DIR}/${BINARY_NAME}"
 }
 
+# ── Ensure INSTALL_DIR is on PATH ─────────────────────────────────────────────
+add_to_path() {
+  SHELL_NAME="$(basename "${SHELL:-sh}")"
+  case "$SHELL_NAME" in
+    zsh)
+      RC_FILE="${HOME}/.zshrc"
+      PATH_LINE="export PATH=\"${INSTALL_DIR}:\$PATH\""
+      ;;
+    bash)
+      if [ "$(uname -s)" = "Darwin" ] && [ ! -f "${HOME}/.bashrc" ] && [ -f "${HOME}/.bash_profile" ]; then
+        RC_FILE="${HOME}/.bash_profile"
+      else
+        RC_FILE="${HOME}/.bashrc"
+      fi
+      PATH_LINE="export PATH=\"${INSTALL_DIR}:\$PATH\""
+      ;;
+    fish)
+      RC_FILE="${HOME}/.config/fish/config.fish"
+      PATH_LINE="fish_add_path \"${INSTALL_DIR}\""
+      ;;
+    *)
+      RC_FILE="${HOME}/.profile"
+      PATH_LINE="export PATH=\"${INSTALL_DIR}:\$PATH\""
+      ;;
+  esac
+
+  if [ -f "$RC_FILE" ] && grep -Fqs "$INSTALL_DIR" "$RC_FILE"; then
+    info "${INSTALL_DIR} is already configured in ${RC_FILE}."
+    warn "Restart your terminal or run: source ${RC_FILE}"
+    return
+  fi
+
+  RC_DIR="$(dirname "$RC_FILE")"
+  if [ ! -d "$RC_DIR" ]; then
+    mkdir -p "$RC_DIR" 2>/dev/null || true
+  fi
+
+  if { printf '\n# fastforge\n%s\n' "$PATH_LINE" >> "$RC_FILE"; } 2>/dev/null; then
+    success "Added ${INSTALL_DIR} to PATH in ${RC_FILE}"
+    info "Restart your terminal or run: source ${RC_FILE}"
+  else
+    warn "${BINARY_NAME} is not on your PATH."
+    warn "Add the following line to your shell profile (~/.bashrc, ~/.zshrc, etc.):"
+    warn "  export PATH=\"${INSTALL_DIR}:\$PATH\""
+  fi
+}
+
 # ── Verify ────────────────────────────────────────────────────────────────────
 verify() {
   EXPECTED_PATH="${INSTALL_DIR}/${BINARY_NAME}"
@@ -371,9 +418,7 @@ verify() {
     if [ -n "$INSTALLED_VERSION" ]; then
       success "Binary verified at ${EXPECTED_PATH}: ${INSTALLED_VERSION}"
     fi
-    warn "${BINARY_NAME} is not on your PATH."
-    warn "Add the following line to your shell profile (~/.bashrc, ~/.zshrc, etc.):"
-    warn "  export PATH=\"${INSTALL_DIR}:\$PATH\""
+    add_to_path
     return
   fi
 

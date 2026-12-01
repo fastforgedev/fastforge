@@ -12,11 +12,11 @@ Fastforge CLI 以独立二进制运行。CLI 本身不附带各平台的 SDK、�
 curl -fsSL https://fastforge.dev/install.sh | sh
 ```
 
-默认安装到 `/usr/local/bin/fastforge`。可以指定安装目录或版本（不带 `v` 前缀），环境变量需要写在管道后的 `sh` 一侧：
+默认安装到 `$HOME/.local/bin/fastforge`（无需 `sudo`）；若 `$HOME/.local/bin` 尚未在 `PATH` 中，脚本会自动写入你的 shell 配置文件。也可以指定自定义安装目录或版本（不带 `v` 前缀），环境变量需要写在管道后的 `sh` 一侧：
 
 ```bash
 curl -fsSL https://fastforge.dev/install.sh \
-  | FASTFORGE_INSTALL_DIR="$HOME/.local/bin" sh
+  | FASTFORGE_INSTALL_DIR="/usr/local/bin" sh
 
 curl -fsSL https://fastforge.dev/install.sh \
   | FASTFORGE_VERSION="0.7.0" sh
@@ -27,7 +27,7 @@ curl -fsSL https://fastforge.dev/install.sh \
 - macOS：Apple Silicon、Intel
 - Linux：AArch64、x86_64（GNU libc）
 
-如果目标目录不可写，脚本会请求 `sudo` 权限。默认通过 GitHub `/releases/latest` 重定向解析最新版本（无需 `GITHUB_TOKEN`）；仅在需要回退 GitHub API 或访问草稿/私有 Release 时才需设置 `GITHUB_TOKEN`（或登录 `gh` CLI）。
+如果自定义目标目录不可写（例如 `/usr/local/bin`），脚本会请求 `sudo` 权限。默认通过 GitHub `/releases/latest` 重定向解析最新版本（无需 `GITHUB_TOKEN`）；仅在需要回退 GitHub API 或访问草稿/私有 Release 时才需设置 `GITHUB_TOKEN`（或登录 `gh` CLI）。
 
 ### Windows
 

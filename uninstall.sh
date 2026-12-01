@@ -2,7 +2,7 @@
 set -e
 
 BINARY_NAME="fastforge"
-INSTALL_DIR="${FASTFORGE_INSTALL_DIR:-/usr/local/bin}"
+INSTALL_DIR="${FASTFORGE_INSTALL_DIR:-${HOME}/.local/bin}"
 BINARY_PATH="${INSTALL_DIR}/${BINARY_NAME}"
 
 # ── Terminal colors ────────────────────────────────────────────────────────────
@@ -23,8 +23,15 @@ main() {
   printf "\n${BOLD}fastforge uninstaller${RESET}\n\n"
 
   if [ ! -e "$BINARY_PATH" ] && [ ! -L "$BINARY_PATH" ]; then
-    warn "${BINARY_NAME} not found at ${BINARY_PATH}. Nothing to uninstall."
-    exit 0
+    # Fall back to the legacy default location (/usr/local/bin) when no custom
+    # FASTFORGE_INSTALL_DIR was specified.
+    if [ -z "$FASTFORGE_INSTALL_DIR" ] && { [ -e "/usr/local/bin/${BINARY_NAME}" ] || [ -L "/usr/local/bin/${BINARY_NAME}" ]; }; then
+      INSTALL_DIR="/usr/local/bin"
+      BINARY_PATH="/usr/local/bin/${BINARY_NAME}"
+    else
+      warn "${BINARY_NAME} not found at ${BINARY_PATH}. Nothing to uninstall."
+      exit 0
+    fi
   fi
 
   INSTALLED_VERSION="$("$BINARY_PATH" --version 2>/dev/null || true)"
