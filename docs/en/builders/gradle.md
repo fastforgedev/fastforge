@@ -2,7 +2,7 @@
 
 English | [简体中文](../../zh-Hans/builders/gradle.md)
 
-Gradle Builder currently builds APK and AAB artifacts for native Android projects (projects without `pubspec.yaml`). It prefers the Gradle Wrapper in the project root (`./gradlew`, or `gradlew.bat` on Windows) and falls back to `gradle` from `PATH` when no wrapper is found.
+Gradle Builder builds APK and AAB artifacts for native Android projects. It prefers the Gradle Wrapper in the project root (`./gradlew`, or `gradlew.bat` on Windows) and falls back to `gradle` from `PATH` when no wrapper is found.
 
 ## Supported Targets
 

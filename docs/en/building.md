@@ -59,7 +59,7 @@ If the build command succeeds but no artifact is found in the expected directory
 
 ## Build During Packaging
 
-Gradle and Xcode Builder are used through `package` in projects without `pubspec.yaml`:
+Gradle and Xcode Builder are used through `package` in native projects:
 
 ```bash
 fastforge package --platform android --targets apk

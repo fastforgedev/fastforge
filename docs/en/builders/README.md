@@ -17,14 +17,14 @@ Builders select a project's build tool, run the build command, and locate genera
 
 ## Routing
 
-`fastforge package` and the `fastforge/package` action select a build path based on the presence of `pubspec.yaml` in the project root and the platform (given with `--platform` or inferred from the targets):
+`fastforge package` and the `fastforge/package` action select a builder based on the project type and target platform (given with `--platform` or inferred from the targets):
 
-1. No `pubspec.yaml`, and the platform is `macos` or `ios`: select Xcode Builder (Apple `xcodebuild`).
-2. No `pubspec.yaml`, and the platform is `windows`, `linux`, `web`, `android`, or `ohos` with an Xcode project (`.xcodeproj` / `.xcworkspace` or Xcode build arguments): select Xcode Builder via CrossXcodeBuild (`libnativeapi/crossswift`).
-3. No `pubspec.yaml`, and the platform is `android`: select Gradle Builder.
-4. No `pubspec.yaml`, and the platform is `windows`: select .NET Builder.
-5. No `pubspec.yaml`, and any other platform: fail, because those platforms require a Flutter or Xcode project.
-6. `pubspec.yaml` present: select Flutter Builder.
+1. Flutter project (`pubspec.yaml` in project root): select Flutter Builder.
+2. Native `macos` or `ios` project: select Xcode Builder (Apple `xcodebuild`).
+3. Native Xcode project (`.xcodeproj` / `.xcworkspace` or Xcode build arguments) targeting `windows`, `linux`, `web`, `android`, or `ohos`: select Xcode Builder via CrossXcodeBuild (`libnativeapi/crossswift`).
+4. Native `android` project: select Gradle Builder.
+5. Native `windows` project: select .NET Builder.
+6. Any other non-Flutter platform: fail, because those platforms require a Flutter or Xcode project.
 
 `fastforge build` does not route; it always uses Flutter Builder.
 

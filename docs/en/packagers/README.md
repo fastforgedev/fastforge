@@ -21,7 +21,7 @@ This section organizes Fastforge packaging capabilities by platform. Each platfo
 `direct` copies the build output directory as-is instead of wrapping it in an archive or installer.
 
 > [!IMPORTANT]
-> Projects without `pubspec.yaml` can package only Android (Gradle), iOS and macOS (Xcode), and Windows (.NET). See the [builder overview](../builders/README.md) for builder selection rules.
+> Native projects support packaging Android (Gradle), iOS and macOS (Xcode), and Windows (.NET). See the [builder overview](../builders/README.md) for builder selection rules.
 
 ## Choosing a Command
 

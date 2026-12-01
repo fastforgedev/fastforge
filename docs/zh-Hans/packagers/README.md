@@ -21,7 +21,7 @@
 `direct` 直接复制构建输出目录，不打成归档或安装包。
 
 > [!IMPORTANT]
-> 不含 `pubspec.yaml` 的项目只能打包 Android（Gradle）、iOS 和 macOS（Xcode）以及 Windows（.NET）。构建器的选择规则见[构建器总览](../builders/README.md)。
+> 原生项目支持打包 Android（Gradle）、iOS 和 macOS（Xcode）以及 Windows（.NET）。构建器的选择规则见[构建器总览](../builders/README.md)。
 
 ## 命令选择
 

@@ -6,10 +6,10 @@ Fastforge 构建并整理 iOS 应用产物，输出格式为 [IPA](#ipa)。构�
 
 ## 支持格式
 
-| 构建系统        | 适用项目            | `package` 状态                        |
-| --------------- | ------------------- | ------------------------------------- |
-| Xcode           | 不含 `pubspec.yaml` | IPA 已支持；推荐使用 package action   |
-| Flutter Builder | 含 `pubspec.yaml`   | IPA 已通过 CLI 和 package action 支持 |
+| 构建系统        | 适用项目 | 支持格式                                |
+| --------------- | -------- | --------------------------------------- |
+| Xcode           | 原生 iOS | IPA（推荐使用 package action）          |
+| Flutter Builder | Flutter  | IPA（支持 CLI 与 package action）       |
 
 除未签名的 Flutter IPA 外，两条路径都需要导出配置。Xcode Builder 还需要 `project` 和 `scheme`，推荐通过工作流 package action 的 `build-args` 传入。打包后的 IPA 会复制到 `dist/<version>/`。
 

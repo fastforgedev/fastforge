@@ -6,10 +6,10 @@ Fastforge 构建并整理 Android 应用产物，支持 [APK](#apk) 和 [AAB](#a
 
 ## 支持格式
 
-| 构建系统        | 适用项目            | `package` 状态  |
-| --------------- | ------------------- | --------------- |
-| Gradle          | 不含 `pubspec.yaml` | APK、AAB 已支持 |
-| Flutter Builder | 含 `pubspec.yaml`   | APK、AAB 已支持 |
+| 构建系统        | 适用项目     | 支持格式 |
+| --------------- | ------------ | -------- |
+| Gradle          | 原生 Android | APK、AAB |
+| Flutter Builder | Flutter      | APK、AAB |
 
 打包器会按配置的产物名把构建出的 APK 或 AAB 复制到 `dist/<version>/`。Android 构建不会在多个 target 间复用：`--targets apk,aab` 会执行两次构建。原生 Gradle 项目还有额外限制，见 [Gradle Builder](../builders/gradle.md#限制)。
 

@@ -41,7 +41,7 @@ fastforge package --platform macos --targets dmg,zip
 | Flutter Builder | 含 `pubspec.yaml` | Web         | `zip`、`tar.gz`、`direct`、`custom`                                     |
 | Flutter Builder | 含 `pubspec.yaml` | OpenHarmony | `hap`、`app`、`custom`                                        |
 
-不含 `pubspec.yaml` 时，自动构建路由覆盖 `android`、`ios`、`macos` 和 `windows`。CLI 和 `fastforge/package` action 也可以直接打包已构建的 Windows 或 Linux 应用目录。
+原生项目的自动构建路由覆盖 `android`、`ios`、`macos` 和 `windows`。CLI 和 `fastforge/package` action 也可以直接打包已构建的 Windows 或 Linux 应用目录。
 
 在 Flutter 项目中，不支持的平台/格式组合会在构建前被拒绝；每次调用最多执行一次 `flutter clean`；除 Android 外，所有平台只构建一次并在多个 target 间复用构建结果。
 

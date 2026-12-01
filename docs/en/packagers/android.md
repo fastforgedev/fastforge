@@ -8,8 +8,8 @@ Fastforge builds and prepares Android application artifacts, supporting [APK](#a
 
 | Build system    | Project type            | `package` status      |
 | --------------- | ----------------------- | --------------------- |
-| Gradle          | No `pubspec.yaml`       | APK and AAB supported |
-| Flutter Builder | Contains `pubspec.yaml` | APK and AAB supported |
+| Gradle          | Native Android          | APK and AAB supported |
+| Flutter Builder | Flutter                 | APK and AAB supported |
 
 The packager copies the built APK or AAB to `dist/<version>/` with the configured artifact name. Android builds are not reused across targets: `--targets apk,aab` runs two builds. Native Gradle projects have additional limitations; see [Gradle Builder](../builders/gradle.md#limitations).
 

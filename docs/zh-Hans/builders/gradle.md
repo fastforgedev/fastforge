@@ -2,7 +2,7 @@
 
 [English](../../en/builders/gradle.md) | 简体中文
 
-Gradle Builder 当前用于原生 Android 项目（不含 `pubspec.yaml`）的 APK 和 AAB 构建。它优先使用项目根目录的 Gradle Wrapper（`./gradlew`，Windows 上为 `gradlew.bat`）；找不到 Wrapper 时使用 `PATH` 中的 `gradle`。
+Gradle Builder 用于原生 Android 项目的 APK 和 AAB 构建。它优先使用项目根目录的 Gradle Wrapper（`./gradlew`，Windows 上为 `gradlew.bat`）；找不到 Wrapper 时使用 `PATH` 中的 `gradle`。
 
 ## 支持目标
 

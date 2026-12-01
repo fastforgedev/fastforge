@@ -2,7 +2,7 @@
 
 English | [简体中文](../../zh-Hans/builders/xcode.md)
 
-Xcode Builder supports native Xcode projects (projects without `pubspec.yaml`):
+Xcode Builder supports native Xcode projects:
 
 - **iOS and macOS** use Apple's `xcodebuild` on macOS with the Xcode command-line tools installed.
 - **Windows, Linux, Web (WebAssembly), Android, and HarmonyOS (`ohos`)** use [CrossXcodeBuild](https://github.com/libnativeapi/crossswift) (`libnativeapi/crossswift`) to compile unmodified `.xcodeproj` / `.xcworkspace` projects for non-Apple targets.
@@ -100,7 +100,7 @@ Provide at least one of `export-options-plist` and `export-method`. `project` is
 
 ## CrossXcodeBuild (Windows, Linux, Web, Android, HarmonyOS)
 
-When a project without `pubspec.yaml` contains a `.xcodeproj` or `.xcworkspace` (or passes Xcode build arguments such as `project=*.xcodeproj`, `workspace=*.xcworkspace`, `crossswift-path`, or `xcodebuild-path`), Fastforge routes non-Apple platforms (`windows`, `linux`, `web`, `android`, `ohos`) to [CrossXcodeBuild](https://github.com/libnativeapi/crossswift).
+When a native project contains a `.xcodeproj` or `.xcworkspace` (or passes Xcode build arguments such as `project=*.xcodeproj`, `workspace=*.xcworkspace`, `crossswift-path`, or `xcodebuild-path`), Fastforge routes non-Apple platforms (`windows`, `linux`, `web`, `android`, `ohos`) to [CrossXcodeBuild](https://github.com/libnativeapi/crossswift).
 
 ```yaml
 - name: Package Windows app from Xcode project

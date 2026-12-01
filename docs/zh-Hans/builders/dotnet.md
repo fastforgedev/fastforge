@@ -2,7 +2,7 @@
 
 [English](../../en/builders/dotnet.md) | 简体中文
 
-.NET Builder 用于使用 .NET SDK 构建的原生 Windows 项目（不含 `pubspec.yaml`）：WinUI 3 / Windows App SDK、WPF、Windows Forms 和控制台应用。它只能在 `PATH` 中有 `dotnet` 的 Windows 上运行。
+.NET Builder 用于使用 .NET SDK 构建的原生 Windows 项目：WinUI 3 / Windows App SDK、WPF、Windows Forms 和控制台应用。它只能在 `PATH` 中有 `dotnet` 的 Windows 上运行。
 
 ## 当前接入范围
 

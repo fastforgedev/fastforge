@@ -41,7 +41,7 @@ Routing depends on `pubspec.yaml` in the project root and the platform:
 | Flutter Builder | Contains `pubspec.yaml` | Web         | `zip`, `tar.gz`, `direct`, `custom`                               |
 | Flutter Builder | Contains `pubspec.yaml` | OpenHarmony | `hap`, `app`, `custom`                                  |
 
-Automatic build routing without `pubspec.yaml` covers `android`, `ios`, `macos`, and `windows`. Both the CLI and the `fastforge/package` action can also package a prebuilt Windows or Linux application directory.
+Automatic build routing for native projects covers `android`, `ios`, `macos`, and `windows`. Both the CLI and the `fastforge/package` action can also package a prebuilt Windows or Linux application directory.
 
 In Flutter projects, an unsupported platform/format pair is rejected before building, `flutter clean` runs at most once per invocation, and every platform except Android builds once and reuses the output for all targets.
 

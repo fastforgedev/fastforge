@@ -59,7 +59,7 @@ fastforge build --target ipa --build-export-method app-store
 
 ## 在打包流程中构建
 
-在不含 `pubspec.yaml` 的项目中，Gradle Builder 和 Xcode Builder 通过 `package` 使用：
+在原生项目中，Gradle Builder 和 Xcode Builder 通过 `package` 使用：
 
 ```bash
 fastforge package --platform android --targets apk

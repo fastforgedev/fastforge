@@ -17,14 +17,14 @@
 
 ## 路由方式
 
-`fastforge package` 和 `fastforge/package` action 按项目根目录是否存在 `pubspec.yaml` 以及平台（通过 `--platform` 指定或根据 target 推断）选择构建路径：
+`fastforge package` 和 `fastforge/package` action 按项目类型与目标平台（通过 `--platform` 指定或根据 target 推断）选择构建器：
 
-1. 不存在 `pubspec.yaml` 且平台为 `macos` 或 `ios`：选择 Xcode Builder（Apple `xcodebuild`）。
-2. 不存在 `pubspec.yaml` 且平台为 `windows`、`linux`、`web`、`android` 或 `ohos`，同时为 Xcode 工程（含 `.xcodeproj` / `.xcworkspace` 或传入 Xcode 构建参数）：通过 CrossXcodeBuild（`libnativeapi/crossswift`）选择 Xcode Builder。
-3. 不存在 `pubspec.yaml` 且平台为 `android`：选择 Gradle Builder。
-4. 不存在 `pubspec.yaml` 且平台为 `windows`：选择 .NET Builder。
-5. 不存在 `pubspec.yaml` 且为其他平台：报错，这些平台需要 Flutter 或 Xcode 项目。
-6. 存在 `pubspec.yaml`：选择 Flutter Builder。
+1. Flutter 项目（根目录含 `pubspec.yaml`）：选择 Flutter Builder。
+2. 原生 `macos` 或 `ios` 项目：选择 Xcode Builder（Apple `xcodebuild`）。
+3. 原生 Xcode 工程（含 `.xcodeproj` / `.xcworkspace` 或传入 Xcode 构建参数）面向 `windows`、`linux`、`web`、`android` 或 `ohos`：通过 CrossXcodeBuild（`libnativeapi/crossswift`）选择 Xcode Builder。
+4. 原生 `android` 项目：选择 Gradle Builder。
+5. 原生 `windows` 项目：选择 .NET Builder。
+6. 其他非 Flutter 平台：报错，这些平台需要 Flutter 或 Xcode 项目。
 
 `fastforge build` 不做路由，始终使用 Flutter Builder。
 

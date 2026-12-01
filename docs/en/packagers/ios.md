@@ -6,10 +6,10 @@ Fastforge builds and prepares iOS application artifacts, producing [IPA](#ipa) f
 
 ## Supported Formats
 
-| Build system    | Project type            | `package` status                                   |
-| --------------- | ----------------------- | -------------------------------------------------- |
-| Xcode           | No `pubspec.yaml`       | IPA supported; package action recommended          |
-| Flutter Builder | Contains `pubspec.yaml` | IPA supported through the CLI and package action   |
+| Build system    | Project type | Formats                                          |
+| --------------- | ------------ | ------------------------------------------------ |
+| Xcode           | Native iOS   | IPA (package action recommended)                 |
+| Flutter Builder | Flutter      | IPA (through the CLI and package action)         |
 
 Both paths require export configuration, except for an unsigned Flutter IPA. Xcode Builder also requires `project` and `scheme`, which are best supplied through a workflow package action's `build-args`. The packaged IPA is copied to `dist/<version>/`.
 

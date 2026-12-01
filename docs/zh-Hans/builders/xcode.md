@@ -2,7 +2,7 @@
 
 [English](../../en/builders/xcode.md) | 简体中文
 
-Xcode Builder 用于原生 Xcode 项目（不含 `pubspec.yaml`）：
+Xcode Builder 用于原生 Xcode 项目：
 
 - **iOS 和 macOS** 在安装了 Xcode 命令行工具的 macOS 上调用 Apple `xcodebuild`。
 - **Windows、Linux、Web（WebAssembly）、Android 和 HarmonyOS（`ohos`）** 通过 [CrossXcodeBuild](https://github.com/libnativeapi/crossswift)（`libnativeapi/crossswift`）编译未修改的 `.xcodeproj` / `.xcworkspace` 工程。
@@ -100,7 +100,7 @@ iOS 构建分为两个步骤：
 
 ## CrossXcodeBuild（Windows、Linux、Web、Android、HarmonyOS）
 
-当不含 `pubspec.yaml` 的项目包含 `.xcodeproj` / `.xcworkspace`（或传入 `project=*.xcodeproj`、`workspace=*.xcworkspace`、`crossswift-path`、`xcodebuild-path` 等参数）时，Fastforge 会将非 Apple 平台（`windows`、`linux`、`web`、`android`、`ohos`）路由到 [CrossXcodeBuild](https://github.com/libnativeapi/crossswift)。
+当原生项目包含 `.xcodeproj` / `.xcworkspace`（或传入 `project=*.xcodeproj`、`workspace=*.xcworkspace`、`crossswift-path`、`xcodebuild-path` 等参数）时，Fastforge 会将非 Apple 平台（`windows`、`linux`、`web`、`android`、`ohos`）路由到 [CrossXcodeBuild](https://github.com/libnativeapi/crossswift)。
 
 ```yaml
 - name: 使用 CrossXcodeBuild 打包 Windows 应用
