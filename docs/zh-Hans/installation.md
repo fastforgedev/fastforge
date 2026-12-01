@@ -9,16 +9,16 @@ Fastforge CLI 以独立二进制运行。CLI 本身不附带各平台的 SDK、�
 ### macOS / Linux
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.sh | sh
+curl -fsSL https://fastforge.dev/install.sh | sh
 ```
 
 默认安装到 `/usr/local/bin/fastforge`。可以指定安装目录或版本（不带 `v` 前缀），环境变量需要写在管道后的 `sh` 一侧：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.sh \
+curl -fsSL https://fastforge.dev/install.sh \
   | FASTFORGE_INSTALL_DIR="$HOME/.local/bin" sh
 
-curl -fsSL https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.sh \
+curl -fsSL https://fastforge.dev/install.sh \
   | FASTFORGE_VERSION="0.7.0" sh
 ```
 
@@ -34,7 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/fastforgedev/fastforge/main/install
 在 PowerShell 中执行：
 
 ```powershell
-iwr https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.ps1 | iex
+iwr https://fastforge.dev/install.ps1 | iex
 ```
 
 脚本支持 x86_64 和 ARM64。默认安装到 `%LOCALAPPDATA%\fastforge\bin`，并写入当前用户的 `PATH`。可以通过环境变量指定版本或目录：
@@ -42,7 +42,7 @@ iwr https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.ps1 | 
 ```powershell
 $env:FASTFORGE_VERSION = "0.7.0"
 $env:FASTFORGE_INSTALL_DIR = "$HOME\bin"
-iwr https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.ps1 | iex
+iwr https://fastforge.dev/install.ps1 | iex
 ```
 
 ## 从源码安装
@@ -103,14 +103,14 @@ fastforge upgrade --force   # 即使已是最新版本也重新安装
 macOS / Linux：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/fastforgedev/fastforge/main/uninstall.sh \
+curl -fsSL https://fastforge.dev/uninstall.sh \
   | sh
 ```
 
 Windows：
 
 ```powershell
-iwr https://raw.githubusercontent.com/fastforgedev/fastforge/main/uninstall.ps1 | iex
+iwr https://fastforge.dev/uninstall.ps1 | iex
 ```
 
 若安装时使用了 `FASTFORGE_INSTALL_DIR`，卸载时应传入相同的值。

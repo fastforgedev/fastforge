@@ -9,16 +9,16 @@ The Fastforge CLI runs as a standalone binary. The CLI does not bundle platform 
 ### macOS / Linux
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.sh | sh
+curl -fsSL https://fastforge.dev/install.sh | sh
 ```
 
 The default installation path is `/usr/local/bin/fastforge`. You can specify an installation directory or version (without a leading `v`). Set the variables on the `sh` side of the pipe:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.sh \
+curl -fsSL https://fastforge.dev/install.sh \
   | FASTFORGE_INSTALL_DIR="$HOME/.local/bin" sh
 
-curl -fsSL https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.sh \
+curl -fsSL https://fastforge.dev/install.sh \
   | FASTFORGE_VERSION="0.7.0" sh
 ```
 
@@ -34,7 +34,7 @@ If the target directory is not writable, the script requests `sudo` access. Set 
 Run the following in PowerShell:
 
 ```powershell
-iwr https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.ps1 | iex
+iwr https://fastforge.dev/install.ps1 | iex
 ```
 
 The script supports x86_64 and ARM64. The default installation path is `%LOCALAPPDATA%\fastforge\bin`, which is added to the current user's `PATH`. You can specify a version or directory with environment variables:
@@ -42,7 +42,7 @@ The script supports x86_64 and ARM64. The default installation path is `%LOCALAP
 ```powershell
 $env:FASTFORGE_VERSION = "0.7.0"
 $env:FASTFORGE_INSTALL_DIR = "$HOME\bin"
-iwr https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.ps1 | iex
+iwr https://fastforge.dev/install.ps1 | iex
 ```
 
 ## Install from Source
@@ -103,14 +103,14 @@ Install the dependencies required by the operations you use:
 macOS / Linux:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/fastforgedev/fastforge/main/uninstall.sh \
+curl -fsSL https://fastforge.dev/uninstall.sh \
   | sh
 ```
 
 Windows:
 
 ```powershell
-iwr https://raw.githubusercontent.com/fastforgedev/fastforge/main/uninstall.ps1 | iex
+iwr https://fastforge.dev/uninstall.ps1 | iex
 ```
 
 If you used `FASTFORGE_INSTALL_DIR` during installation, pass the same value when uninstalling.
