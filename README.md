@@ -37,7 +37,7 @@ English | [简体中文](./README-ZH.md)
 ## Documentation
 
 - [Native Fastforge CLI documentation](docs/en/README.md)
-- [Legacy Dart CLI documentation](https://fastforge.dev/)
+- [Legacy Dart CLI documentation](https://legacy.fastforge.dev/)
 
 ## Key Features
 

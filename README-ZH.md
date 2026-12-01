@@ -31,7 +31,7 @@
 ## 文档
 
 - [Fastforge 原生 CLI 文档](docs/zh-Hans/README.md)
-- [旧版 Dart CLI 文档](https://fastforge.dev/zh)
+- [旧版 Dart CLI 文档](https://legacy.fastforge.dev/zh)
 
 ## 主要特性
 

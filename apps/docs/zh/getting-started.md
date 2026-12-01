@@ -168,7 +168,7 @@ jobs:
           API_KEY: ${{ secrets.API_KEY }}
 ```
 
-查看[文档](https://fastforge.dev/zh/)获取更详细的 CI/CD 集成示例。
+查看[文档](https://legacy.fastforge.dev/zh/)获取更详细的 CI/CD 集成示例。
 
 ## 谢谢你
 

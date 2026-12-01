@@ -168,7 +168,7 @@ jobs:
           API_KEY: ${{ secrets.API_KEY }}
 ```
 
-Check the [documentation](https://fastforge.dev/) for more detailed CI/CD integration examples.
+Check the [documentation](https://legacy.fastforge.dev/) for more detailed CI/CD integration examples.
 
 ## Thank You
 

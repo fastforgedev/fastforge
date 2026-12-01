@@ -58,7 +58,7 @@ export const shared = defineConfig({
   },
 
   sitemap: {
-    hostname: 'https://fastforge.dev',
+    hostname: 'https://legacy.fastforge.dev',
     transformItems(items) {
       return items.filter((item) => !item.url.includes('migration'))
     },
@@ -72,7 +72,7 @@ export const shared = defineConfig({
     ['meta', { property: 'og:locale', content: 'en' }],
     ['meta', { property: 'og:title', content: 'Fastforge | Make your app distribution with ease.' }],
     ['meta', { property: 'og:site_name', content: 'Fastforge' }],
-    ['meta', { property: 'og:url', content: 'https://fastforge.dev/' }],
+    ['meta', { property: 'og:url', content: 'https://legacy.fastforge.dev/' }],
     [
       'script',
       { async: '', src: `https://www.googletagmanager.com/gtag/js?id=${googleAnalyticsId}` }
