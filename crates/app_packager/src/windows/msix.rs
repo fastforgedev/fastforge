@@ -881,10 +881,16 @@ fn resolve_windows_sdk_tool_with(
 /// 1. `PATH` (so explicit user overrides / developer prompts win)
 /// 2. Installed Windows Kits 10 (`<kits_root>\bin\<highest-version>\<arch>\<tool>.exe`)
 /// 3. Bare `<tool>` name
-fn resolve_windows_sdk_tool(tool: &str) -> PathBuf {
+fn resolve_windows_sdk_tool(tool: &str, config: &PackageConfig) -> PathBuf {
+    let path = config
+        .environment
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+        .map(|(_, v)| std::ffi::OsString::from(v))
+        .or_else(|| std::env::var_os("PATH"));
     resolve_windows_sdk_tool_with(
         tool,
-        std::env::var_os("PATH").as_deref(),
+        path.as_deref(),
         &windows_kits_roots(),
         std::env::consts::ARCH,
     )
@@ -1088,7 +1094,7 @@ impl WindowsMsixPackager {
         }
         let result = (|| {
             prepare_package(&mc, config, &mut raw, &pkg_dir, project)?;
-            let mut command = Command::new(resolve_windows_sdk_tool("makeappx"));
+            let mut command = Command::new(resolve_windows_sdk_tool("makeappx", config));
             command.args([
                 "pack".as_ref(),
                 "/d".as_ref(),
@@ -1143,7 +1149,7 @@ impl WindowsMsixPackager {
             let mut args: Vec<String> = vec!["sign".to_string()];
             args.extend(split_signing_options(signtool_options)?);
             args.push(output_file.display().to_string());
-            let mut command = Command::new(resolve_windows_sdk_tool("signtool"));
+            let mut command = Command::new(resolve_windows_sdk_tool("signtool", config));
             command.args(&args);
             raw.apply_env(&mut command, config);
             run(&mut command)
@@ -1167,7 +1173,7 @@ impl WindowsMsixPackager {
                 args.push(pwd.clone());
             }
             args.push(output_file.display().to_string());
-            let mut command = Command::new(resolve_windows_sdk_tool("signtool"));
+            let mut command = Command::new(resolve_windows_sdk_tool("signtool", config));
             command.args(&args);
             raw.apply_env(&mut command, config);
             run(&mut command)
