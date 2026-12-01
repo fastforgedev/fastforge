@@ -6,9 +6,6 @@
 
 旧版 Dart CLI 文档已迁移至 [legacy.fastforge.dev/zh](https://legacy.fastforge.dev/zh)（源码保留在 [`apps/docs`](../../apps/docs/)）。
 
-> [!IMPORTANT]
-> 当前 CLI 仍在持续完善。文档会区分“已经实现”和“暂未实现”的能力。若命令帮助与文档不一致，以 `fastforge <command> --help` 为准。
-
 ## 文档导航
 
 ### 指南
@@ -47,21 +44,21 @@
 - [商店管理](stores/README.md)：App Store Connect、AppGallery Connect、Google Play 和 catalog 同步
 - [应用包分析](tools/analyze.md)：APK、AAB、IPA、DMG 与 `.app`
 
-## 当前能力概览
+## 核心能力
 
-| 能力                     | 状态           | 入口                                |
-| ------------------------ | -------------- | ----------------------------------- |
-| 应用包分析               | 已实现         | [Analyze](tools/analyze.md)         |
-| 多平台打包               | 已实现         | [打包器总览](packagers/README.md)   |
-| 构建器                   | 部分实现       | [构建器总览](builders/README.md)    |
-| 产物发布                 | 已实现多个目标 | [发布器总览](publishers/README.md)  |
-| 本地工作流               | 已实现         | [本地工作流](workflows.md)          |
-| App Store Connect        | 已实现         | [App Store](stores/appstore.md)     |
-| AppGallery Connect       | 已实现         | [AppGallery](stores/appgallery.md)  |
-| Google Play Console      | 已实现         | [Google Play](stores/googleplay.md) |
-| 多商店 catalog 同步      | 已实现         | [Catalog](stores/catalog.md)        |
-| 自动升级                 | 已实现         | [`fastforge upgrade`](installation.md#升级) |
-| 在线版本检查             | 已实现         | 大多数命令运行前，或 `fastforge version-check` |
+| 能力                | 入口                                           |
+| ------------------- | ---------------------------------------------- |
+| 应用包分析          | [Analyze](tools/analyze.md)                    |
+| 多平台打包          | [打包器总览](packagers/README.md)              |
+| 多技术栈构建        | [构建器总览](builders/README.md)               |
+| 产物发布            | [发布器总览](publishers/README.md)             |
+| 本地工作流          | [本地工作流](workflows.md)                     |
+| App Store Connect   | [App Store](stores/appstore.md)                |
+| AppGallery Connect  | [AppGallery](stores/appgallery.md)             |
+| Google Play Console | [Google Play](stores/googleplay.md)            |
+| 多商店 catalog 同步 | [Catalog](stores/catalog.md)                   |
+| 自动升级            | [`fastforge upgrade`](installation.md#升级)    |
+| 在线版本检查        | 大多数命令运行前，或 `fastforge version-check` |
 
 ## 获取当前版本信息
 

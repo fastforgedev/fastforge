@@ -6,7 +6,7 @@ Fastforge packages Flutter web builds as a ZIP archive or a direct copy of the b
 
 Also supports [tar.gz](tar-gz.md) archives without external compression tools.
 
-## Current Status
+## Supported Formats
 
 | Build system    | `package` status                   |
 | --------------- | ---------------------------------- |

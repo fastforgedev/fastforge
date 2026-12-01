@@ -4,20 +4,18 @@
 
 构建器负责选择项目构建工具、执行构建命令并定位生成的产物。打包器只消费构建结果，两者的职责不同。
 
-## 当前构建器
+## 构建器
 
-| 构建器               | 平台或目标                                            | CLI 接入状态                              | 文档                                      |
-| -------------------- | ----------------------------------------------------- | ----------------------------------------- | ----------------------------------------- |
-| Gradle Android       | Android APK、AAB                                      | 已接入 `package` 和 package action        | [Gradle](gradle.md)                       |
-| Gradle Multiplatform | Android、桌面、iOS framework                          | 暂未接入顶层 CLI                          | [Gradle](gradle.md#multiplatform-builder) |
-| Xcode                | iOS IPA、macOS `.app`，以及基于 CrossXcodeBuild 的 Windows/Linux/Web/Android/HarmonyOS | 已接入 package action 和 `package` | [Xcode](xcode.md) |
-| .NET                 | Windows `dotnet publish` 目录                         | 已接入 package action 和 `package`        | [.NET](dotnet.md)                         |
-| Flutter              | Android、iOS、macOS、Windows、Linux、Web、OpenHarmony | 已接入 `build`、`package` 和 package action | [Flutter Builder](flutter.md)           |
-| Custom               | 用户自定义命令和产物规则                              | 暂未接入顶层 CLI                          | [Custom Builder](custom.md)               |
+| 构建器               | 平台或目标                                            | 入口                                             | 文档                                      |
+| -------------------- | ----------------------------------------------------- | ------------------------------------------------ | ----------------------------------------- |
+| Gradle Android       | Android APK、AAB                                      | `package` 与 `fastforge/package` action          | [Gradle](gradle.md)                       |
+| Gradle Multiplatform | Android、桌面、iOS framework                          | 库 API（CLI 中请使用工作流 `run` 步骤）          | [Gradle](gradle.md#multiplatform-builder) |
+| Xcode                | iOS IPA、macOS `.app`，以及基于 CrossXcodeBuild 的 Windows/Linux/Web/Android/HarmonyOS | `package` 与 `fastforge/package` action | [Xcode](xcode.md) |
+| .NET                 | Windows `dotnet publish` 目录                         | `package` 与 `fastforge/package` action          | [.NET](dotnet.md)                         |
+| Flutter              | Android、iOS、macOS、Windows、Linux、Web、OpenHarmony | `build`、`package` 与 `fastforge/package` action | [Flutter Builder](flutter.md)             |
+| Custom               | 用户自定义命令和产物规则                              | 库 API（CLI 中请使用工作流 `run` 步骤）          | [Custom Builder](custom.md)               |
 
-“已实现”与“已接入 CLI”不是同一状态。没有顶层入口的构建器不能通过 Fastforge 命令选择。
-
-## 当前路由方式
+## 路由方式
 
 `fastforge package` 和 `fastforge/package` action 按项目根目录是否存在 `pubspec.yaml` 以及平台（通过 `--platform` 指定或根据 target 推断）选择构建路径：
 
@@ -38,6 +36,6 @@
 - 原生 Android Gradle 项目：使用 `fastforge package` 或工作流 package action。
 - 原生 iOS / macOS Xcode 项目：使用工作流 package action，以 `build-args` 提供工程参数。
 - 原生 Windows .NET 项目：使用工作流 package action，或 `fastforge package` 配合 `--flutter-build-args project=...`，见 [.NET Builder](dotnet.md)。
-- 需要尚未接入的构建器：当前应继续使用项目自己的构建命令，不要假设 Fastforge CLI 已支持。
+- 其他构建系统：在本地工作流的 `run` 步骤中执行项目自身的构建命令，再将产物路径交给 `fastforge publish`。
 
 构建命令和结果结构见[构建](../building.md)。

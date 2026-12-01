@@ -6,7 +6,7 @@ Fastforge packages Flutter Linux applications as [AppImage](#appimage), [DEB](#d
 
 Also supports [tar.gz](tar-gz.md) archives without external compression tools.
 
-## Current Status
+## Supported Formats
 
 | Build system    | `package` status                                              |
 | --------------- | ------------------------------------------------------------- |

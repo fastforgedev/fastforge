@@ -4,7 +4,7 @@ English | [简体中文](../../zh-Hans/packagers/android.md)
 
 Fastforge builds and prepares Android application artifacts, supporting [APK](#apk) and [AAB](#aab).
 
-## Current Status
+## Supported Formats
 
 | Build system    | Project type            | `package` status      |
 | --------------- | ----------------------- | --------------------- |

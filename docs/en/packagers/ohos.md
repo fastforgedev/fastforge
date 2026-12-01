@@ -4,7 +4,7 @@ English | [简体中文](../../zh-Hans/packagers/ohos.md)
 
 Fastforge packages Flutter OpenHarmony applications as HAP or APP files.
 
-## Current Status
+## Supported Formats
 
 | Build system    | `package` status                 |
 | --------------- | -------------------------------- |

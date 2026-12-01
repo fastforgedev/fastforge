@@ -6,7 +6,7 @@ Fastforge packages Flutter and native .NET Windows applications as [EXE](#exe), 
 
 Also supports [tar.gz](tar-gz.md) archives without external compression tools.
 
-## Current Status
+## Supported Formats
 
 | Build system    | `package` status                              |
 | --------------- | --------------------------------------------- |

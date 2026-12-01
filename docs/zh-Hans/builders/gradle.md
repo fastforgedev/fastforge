@@ -4,15 +4,15 @@
 
 Gradle Builder 当前用于原生 Android 项目（不含 `pubspec.yaml`）的 APK 和 AAB 构建。它优先使用项目根目录的 Gradle Wrapper（`./gradlew`，Windows 上为 `gradlew.bat`）；找不到 Wrapper 时使用 `PATH` 中的 `gradle`。
 
-## 当前接入范围
+## 支持目标
 
-| 类型                  | target                       | CLI 状态                     |
-| --------------------- | ---------------------------- | ---------------------------- |
-| Android               | `apk`                        | `package` 和 package action  |
-| Android               | `aab`                        | `package` 和 package action  |
-| Multiplatform Android | `android-apk`、`android-aab` | 暂未接入顶层 CLI             |
-| Multiplatform Desktop | `desktop`                    | 暂未接入顶层 CLI             |
-| Multiplatform iOS     | `ios-framework`              | 暂未接入顶层 CLI             |
+| 类型                  | target                       | 入口                                    |
+| --------------------- | ---------------------------- | --------------------------------------- |
+| Android               | `apk`                        | `package` 与 `fastforge/package` action |
+| Android               | `aab`                        | `package` 与 `fastforge/package` action |
+| Multiplatform Android | `android-apk`、`android-aab` | 库 API                                  |
+| Multiplatform Desktop | `desktop`                    | 库 API                                  |
+| Multiplatform iOS     | `ios-framework`              | 库 API                                  |
 
 ## Android 构建
 

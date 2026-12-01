@@ -4,15 +4,15 @@ English | [简体中文](../../zh-Hans/builders/gradle.md)
 
 Gradle Builder currently builds APK and AAB artifacts for native Android projects (projects without `pubspec.yaml`). It prefers the Gradle Wrapper in the project root (`./gradlew`, or `gradlew.bat` on Windows) and falls back to `gradle` from `PATH` when no wrapper is found.
 
-## Current Integration
+## Supported Targets
 
-| Type                  | Target                       | CLI status                   |
-| --------------------- | ---------------------------- | ---------------------------- |
-| Android               | `apk`                        | `package` and package action |
-| Android               | `aab`                        | `package` and package action |
-| Multiplatform Android | `android-apk`, `android-aab` | No top-level CLI integration |
-| Multiplatform Desktop | `desktop`                    | No top-level CLI integration |
-| Multiplatform iOS     | `ios-framework`              | No top-level CLI integration |
+| Type                  | Target                       | Entry point                              |
+| --------------------- | ---------------------------- | ---------------------------------------- |
+| Android               | `apk`                        | `package` and `fastforge/package` action |
+| Android               | `aab`                        | `package` and `fastforge/package` action |
+| Multiplatform Android | `android-apk`, `android-aab` | Library API                              |
+| Multiplatform Desktop | `desktop`                    | Library API                              |
+| Multiplatform iOS     | `ios-framework`              | Library API                              |
 
 ## Android Builds
 

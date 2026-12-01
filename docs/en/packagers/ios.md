@@ -4,7 +4,7 @@ English | [简体中文](../../zh-Hans/packagers/ios.md)
 
 Fastforge builds and prepares iOS application artifacts, producing [IPA](#ipa) files. Building iOS artifacts requires macOS and Xcode.
 
-## Current Status
+## Supported Formats
 
 | Build system    | Project type            | `package` status                                   |
 | --------------- | ----------------------- | -------------------------------------------------- |

@@ -6,7 +6,7 @@ Fastforge packages macOS applications as [DMG](#dmg), [PKG](#pkg), or [ZIP](#zip
 
 Also supports [tar.gz](tar-gz.md) archives without external compression tools.
 
-## Current Status
+## Supported Formats
 
 | Build system    | `package` status                                              |
 | --------------- | ------------------------------------------------------------- |

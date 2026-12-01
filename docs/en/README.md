@@ -6,9 +6,6 @@ This directory documents the actual behavior of the current Fastforge CLI. Its c
 
 The legacy Dart CLI documentation is available at [legacy.fastforge.dev](https://legacy.fastforge.dev/) (source in [`apps/docs`](../../apps/docs/)).
 
-> [!IMPORTANT]
-> The current CLI is still under active development. The documentation distinguishes between implemented and not-yet-implemented features. If the command help differs from the documentation, follow `fastforge <command> --help`.
-
 ## Documentation
 
 ### Guides
@@ -47,21 +44,21 @@ The legacy Dart CLI documentation is available at [legacy.fastforge.dev](https:/
 - [Store management](stores/README.md): App Store Connect, AppGallery Connect, Google Play, and catalog synchronization
 - [App package analysis](tools/analyze.md): APK, AAB, IPA, DMG, and `.app`
 
-## Current Capabilities
+## Capabilities
 
-| Capability                    | Status                       | Entry point                                             |
-| ----------------------------- | ---------------------------- | ------------------------------------------------------- |
-| App package analysis          | Implemented                  | [Analyze](tools/analyze.md)                             |
-| Multi-platform packaging      | Implemented                  | [Packager overview](packagers/README.md)                |
-| Builders                      | Partially implemented        | [Builder overview](builders/README.md)                  |
-| Artifact publishing           | Multiple targets implemented | [Publisher overview](publishers/README.md)              |
-| Local workflows               | Implemented                  | [Local workflows](workflows.md)                         |
-| App Store Connect             | Implemented                  | [App Store](stores/appstore.md)                         |
-| AppGallery Connect            | Implemented                  | [AppGallery](stores/appgallery.md)                      |
-| Google Play Console           | Implemented                  | [Google Play](stores/googleplay.md)                     |
-| Multi-store catalog sync      | Implemented                  | [Catalog](stores/catalog.md)                            |
-| Self-upgrade                  | Implemented                  | [`fastforge upgrade`](installation.md#upgrade)          |
-| Online version checks         | Implemented                  | Before most commands, or `fastforge version-check`      |
+| Capability               | Entry point                                        |
+| ------------------------ | -------------------------------------------------- |
+| App package analysis     | [Analyze](tools/analyze.md)                        |
+| Multi-platform packaging | [Packager overview](packagers/README.md)           |
+| Multi-stack builders     | [Builder overview](builders/README.md)             |
+| Artifact publishing      | [Publisher overview](publishers/README.md)         |
+| Local workflows          | [Local workflows](workflows.md)                    |
+| App Store Connect        | [App Store](stores/appstore.md)                    |
+| AppGallery Connect       | [AppGallery](stores/appgallery.md)                 |
+| Google Play Console      | [Google Play](stores/googleplay.md)                |
+| Multi-store catalog sync | [Catalog](stores/catalog.md)                       |
+| Self-upgrade             | [`fastforge upgrade`](installation.md#upgrade)     |
+| Online version checks    | Before most commands, or `fastforge version-check` |
 
 ## Get Current Version Information
 

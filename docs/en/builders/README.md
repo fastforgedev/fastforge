@@ -4,20 +4,18 @@ English | [简体中文](../../zh-Hans/builders/README.md)
 
 Builders select a project's build tool, run the build command, and locate generated artifacts. Packagers consume build results; the two have distinct responsibilities.
 
-## Current Builders
+## Builders
 
-| Builder              | Platforms or targets                                  | CLI integration                                            | Documentation                             |
+| Builder              | Platforms or targets                                  | Entry point                                                | Documentation                             |
 | -------------------- | ----------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------- |
-| Gradle Android       | Android APK, AAB                                      | Connected through `package` and the package action         | [Gradle](gradle.md)                       |
-| Gradle Multiplatform | Android, desktop, iOS framework                       | No top-level CLI integration                               | [Gradle](gradle.md#multiplatform-builder) |
-| Xcode                | iOS IPA, macOS `.app`, plus Windows/Linux/Web/Android/HarmonyOS via CrossXcodeBuild | Connected through the package action and `package` | [Xcode](xcode.md) |
-| .NET                 | Windows `dotnet publish` directory                    | Connected through the package action and `package`         | [.NET](dotnet.md)                         |
-| Flutter              | Android, iOS, macOS, Windows, Linux, Web, OpenHarmony | Connected to `build`, `package`, and the package action    | [Flutter Builder](flutter.md)             |
-| Custom               | User-defined commands and artifact rules              | No top-level CLI integration                               | [Custom Builder](custom.md)               |
+| Gradle Android       | Android APK, AAB                                      | `package` and `fastforge/package` action                   | [Gradle](gradle.md)                       |
+| Gradle Multiplatform | Android, desktop, iOS framework                       | Library API (use workflow `run` steps from the CLI)        | [Gradle](gradle.md#multiplatform-builder) |
+| Xcode                | iOS IPA, macOS `.app`, plus Windows/Linux/Web/Android/HarmonyOS via CrossXcodeBuild | `package` and `fastforge/package` action | [Xcode](xcode.md) |
+| .NET                 | Windows `dotnet publish` directory                    | `package` and `fastforge/package` action                   | [.NET](dotnet.md)                         |
+| Flutter              | Android, iOS, macOS, Windows, Linux, Web, OpenHarmony | `build`, `package`, and `fastforge/package` action         | [Flutter Builder](flutter.md)             |
+| Custom               | User-defined commands and artifact rules              | Library API (use workflow `run` steps from the CLI)        | [Custom Builder](custom.md)               |
 
-“Implemented” and “connected to the CLI” are different states. A builder without a top-level entry point cannot be selected through Fastforge commands.
-
-## Current Routing
+## Routing
 
 `fastforge package` and the `fastforge/package` action select a build path based on the presence of `pubspec.yaml` in the project root and the platform (given with `--platform` or inferred from the targets):
 
@@ -38,6 +36,6 @@ The current detection rules are intentionally simple. Run commands from the actu
 - Native Android Gradle projects: use `fastforge package` or the workflow package action.
 - Native iOS / macOS Xcode projects: use the workflow package action and pass project arguments through `build-args`.
 - Native Windows .NET projects: use the workflow package action, or `fastforge package` with `--flutter-build-args project=...`; see [.NET Builder](dotnet.md).
-- Builders without CLI integration: continue to use the project's own build commands; do not assume the Fastforge CLI supports them yet.
+- Other build systems: run your project's build command in a local workflow `run` step and pass the resulting artifact to `fastforge publish`.
 
 See [Building](../building.md) for build commands and the result structure.
