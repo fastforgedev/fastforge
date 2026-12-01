@@ -5,28 +5,20 @@
 
 # Fastforge <sub>formerly Flutter Distributor</sub>
 
-[![pub version][pub-image]][pub-url] [![pub downloads][pub-dm-image]][pub-dm-url] [![][discord-image]][discord-url] [![melos](https://img.shields.io/badge/maintained%20with-melos-f700ff.svg?style=flat-square)](https://github.com/invertase/melos) [![All Contributors][all-contributors-image]](#contributors)
+[![GitHub Release][release-image]][release-url] [![pub version][pub-image]][pub-url] [![Discord][discord-image]][discord-url] [![All Contributors][all-contributors-image]](#contributors)
 
-[pub-image]: https://img.shields.io/pub/v/fastforge.svg?style=flat-square
+[release-image]: https://img.shields.io/github/v/release/fastforgedev/fastforge?style=flat-square
+[release-url]: https://github.com/fastforgedev/fastforge/releases/latest
+[pub-image]: https://img.shields.io/pub/v/fastforge.svg?style=flat-square&label=dart%20cli
 [pub-url]: https://pub.dev/packages/fastforge
-[pub-dm-image]: https://img.shields.io/pub/dm/fastforge.svg
-[pub-dm-url]: https://pub.dev/packages/fastforge/score
 [discord-image]: https://img.shields.io/discord/884679008049037342.svg?style=flat-square
 [discord-url]: https://discord.gg/zPa6EZ2jqb
 [all-contributors-image]: https://img.shields.io/github/all-contributors/fastforgedev/fastforge?color=ee8449&style=flat-square
 
 Ship every app faster to your users — Build, package, and publish with one clear configuration. Target popular distribution formats and app stores while fitting naturally into your CI/CD pipeline.
 
-> [!WARNING]
-> **Rust Migration In Progress:** The core of Fastforge is being rewritten in [Rust](https://www.rust-lang.org/) to deliver better performance, a smaller install footprint, and zero runtime dependencies on the Dart SDK. The native CLI lives in [`apps/cli/`](./apps/cli) with its core libraries in [`crates/`](./crates), and is developed in parallel with the existing Dart packages.
->
-> **What this means for you:**
->
-> - The current Dart-based CLI (`dart pub global activate fastforge`) continues to work and receives bug fixes.
-> - The Rust CLI is released as a native binary — no Dart or Flutter SDK required to run it. See the [installation guide](docs/en/installation.md).
-> - APIs and configuration formats are designed to remain compatible; any breaking changes will be clearly announced.
-> - `distribute_options.yaml` and the `release` command are deprecated: they keep working for compatibility but get no new features. New configuration goes in `.fastforge/` (project) or `~/.fastforge/` (machine), and new automation in [local workflows](docs/en/workflows.md).
-> - Contributions, feedback, and bug reports on the Rust implementation are very welcome — see the [Contributing](#contributing) section.
+> [!NOTE]
+> **Fastforge 0.7.0 (Native Rust CLI):** Fastforge now ships as a standalone native binary built in [Rust](https://www.rust-lang.org/) with zero runtime dependency on the Dart SDK. New project configuration lives in `.fastforge/` and automation runs via [local workflows](docs/en/workflows.md). The legacy Dart CLI (`distribute_options.yaml` / `release`) remains available for compatibility — see the [legacy documentation](https://legacy.fastforge.dev/).
 
 ---
 
@@ -36,27 +28,35 @@ English | [简体中文](./README-ZH.md)
 
 ## Documentation
 
-- [Native Fastforge CLI documentation](docs/en/README.md)
+- [Website & Documentation](https://fastforge.dev/docs) ([in-repo Markdown](docs/en/README.md))
 - [Legacy Dart CLI documentation](https://legacy.fastforge.dev/)
 
 ## Key Features
 
-- 🚀 One-Click Build: Support for Android APK/AAB, iOS IPA, OpenHarmony HAP/APP and more
-- 📦 Multi-Platform Release: Support for App Store, Google Play, Firebase, Pgyer, fir.im, etc.
-- 🔄 CI/CD Integration: Perfect integration with GitHub Actions, GitLab CI, and more
-- 🛠 Flexible Configuration: Support for multiple environments, flavors, and custom build arguments
+- 🚀 **Multi-Stack Build**: Build Flutter, native Android (Gradle), iOS/macOS (Xcode), Windows (.NET / WinUI 3), and custom projects
+- 📦 **All-in-One Packaging**: Package installers and bundles for Android, iOS, OpenHarmony, Linux, macOS, Windows, and Web
+- 🌍 **Multi-Platform Publishing**: Publish to App Store, Google Play, AppGallery, Firebase, GitHub/Gitea Releases, AUR, APT/Pacman repos, S3/OSS/COS, PGYER, FIR, Vercel, and more
+- 🔄 **Local Workflows & Remote Hosts**: Run repeatable YAML workflows under `.fastforge/workflows/` locally, in CI/CD, or across remote build hosts via SSH (`fastforge host`)
+- 🔍 **Artifact Analysis & Store Management**: Inspect `.apk`, `.aab`, `.ipa`, `.dmg`, and `.app` artifacts (`fastforge analyze`) and manage store metadata
+
+### Supported Builders
+
+- [Flutter](docs/en/builders/flutter.md) (Android, iOS, OpenHarmony, Linux, macOS, Windows, Web)
+- [Gradle](docs/en/builders/gradle.md) (Android)
+- [Xcode](docs/en/builders/xcode.md) (iOS, macOS, including CrossXcodeBuild)
+- [.NET](docs/en/builders/dotnet.md) (Windows / WinUI 3)
+- [Custom](docs/en/building.md) build commands
 
 ### Supported Package Formats
 
 - **Android**: [AAB](docs/en/packagers/android.md#aab), [APK](docs/en/packagers/android.md#apk)
 - **iOS**: [IPA](docs/en/packagers/ios.md#ipa)
 - **OpenHarmony**: [HAP](docs/en/packagers/ohos.md), [APP](docs/en/packagers/ohos.md)
-- **Linux**: [AppImage](docs/en/packagers/linux.md#appimage), [DEB](docs/en/packagers/linux.md#deb), [RPM](docs/en/packagers/linux.md#rpm), [Pacman](docs/en/packagers/linux.md#pacman), [ZIP](docs/en/packagers/linux.md#zip-and-direct), [tar.gz](docs/en/packagers/tar-gz.md)
+- **Linux**: [AppImage](docs/en/packagers/linux.md#appimage), [DEB](docs/en/packagers/linux.md#deb), [RPM](docs/en/packagers/linux.md#rpm), [Pacman](docs/en/packagers/linux.md#pacman), [Flatpak](docs/en/packagers/linux.md#flatpak), [Nix](docs/en/packagers/linux.md#nix), [ZIP](docs/en/packagers/linux.md#zip-and-direct), [tar.gz](docs/en/packagers/tar-gz.md)
 - **macOS**: [DMG](docs/en/packagers/macos.md#dmg), [PKG](docs/en/packagers/macos.md#pkg), [ZIP](docs/en/packagers/macos.md#zip), [tar.gz](docs/en/packagers/tar-gz.md)
 - **Windows**: [EXE](docs/en/packagers/windows.md#exe), [MSIX](docs/en/packagers/windows.md#msix), [ZIP](docs/en/packagers/windows.md#zip-and-direct), [tar.gz](docs/en/packagers/tar-gz.md)
 - **Web**: [ZIP](docs/en/packagers/web.md), [tar.gz](docs/en/packagers/tar-gz.md)
 - **Any platform**: [custom](docs/en/packaging.md#custom-format) packaging commands; `direct` (the unpacked build output) on Linux, Windows and Web
-- More formats coming soon...
 
 ### Supported Distribution Platforms
 
@@ -74,126 +74,131 @@ English | [简体中文](./README-ZH.md)
 - [AUR](docs/en/publishers/aur.md)
 - Object storage: [S3 / MinIO](docs/en/publishers/s3.md#s3--minio), [Qiniu](docs/en/publishers/s3.md#qiniu), [Alibaba Cloud OSS](docs/en/publishers/s3.md#alibaba-cloud-oss), [Tencent Cloud COS](docs/en/publishers/s3.md#tencent-cloud-cos)
 - [Custom](docs/en/publishers/custom.md) shell command
-- More platforms coming soon...
 
 ## Installation
 
-The native CLI installs as a standalone binary; see the [installation guide](docs/en/installation.md). The Dart CLI installs with:
+**macOS & Linux:**
 
 ```bash
-dart pub global activate fastforge
+curl -fsSL https://fastforge.dev/install.sh | sh
 ```
 
-> **Windows users:** After activation, ensure the pub cache bin directory is in your PATH:
->
-> 1. Open **System Properties** → **Advanced** → **Environment Variables**
-> 2. Under **User variables**, select `Path` → **Edit**
-> 3. Add `%APPDATA%\Pub\Cache\bin` and click **OK**
-> 4. Restart your terminal, then try `fastforge --help`
+**Windows (PowerShell):**
+
+```powershell
+iwr https://fastforge.dev/install.ps1 | iex
+```
+
+Verify the installation and keep it up to date with `fastforge upgrade`:
+
+```bash
+fastforge --version
+```
+
+See the [installation guide](docs/en/installation.md) for version pinning, manual downloads, and uninstalling. Looking for the legacy Dart CLI? See [legacy.fastforge.dev](https://legacy.fastforge.dev/).
 
 ## Quick Start
 
-> **Note:** This quick start uses the deprecated `distribute_options.yaml` and `release` command, which still work in both CLIs. For new projects, see [Getting Started](docs/en/getting-started.md) and [local workflows](docs/en/workflows.md).
-
-1. Add `distribute_options.yaml` to your project root:
-
-```yaml
-variables:
-  PGYER_API_KEY: "your api key" # Replace with your own API keys
-output: dist/
-releases:
-  - name: dev
-    jobs:
-      # Build and publish APK to PGYER
-      - name: release-dev-android
-        package:
-          platform: android
-          target: apk
-          build_args:
-            target-platform: android-arm,android-arm64
-            dart-define:
-              APP_ENV: dev
-        publish_to: pgyer
-
-      # Build and publish IPA to PGYER
-      - name: release-dev-ios
-        package:
-          platform: ios
-          target: ipa
-          build_args:
-            export-options-plist: ios/dev_ExportOptions.plist
-            dart-define:
-              APP_ENV: dev
-        publish_to: pgyer
-```
-
-> **Note:** `build_args` are parameters supported by the `flutter build` command. Modify them according to your project requirements.
-
-2. Release your app:
+### Package & Publish Directly
 
 ```bash
-fastforge release --name dev
+# Package an Android APK or AAB
+fastforge package --platform android --target apk
+
+# Package a macOS DMG
+fastforge package --platform macos --target dmg
+
+# Publish an existing artifact
+fastforge publish --path dist/your-app-1.0.0+1-android.apk --target github
 ```
+
+### Automate with Local Workflows
+
+Create `.fastforge/workflows/release.yml` in your project root:
+
+```yaml
+name: Release Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: Build flavor
+        default: production
+
+jobs:
+  package:
+    name: Package Android app
+    steps:
+      - name: Create APK
+        uses: fastforge/package
+        with:
+          platform: android
+          target: apk
+          output: dist/
+          build-args: '{"flavor":"${{ inputs.flavor }}"}'
+```
+
+Run it locally:
+
+```bash
+fastforge workflow run .fastforge/workflows/release.yml
+```
+
+See [Getting Started](docs/en/getting-started.md) and [Local Workflows](docs/en/workflows.md) for full configuration options.
 
 ## CLI Commands
 
-### Package Your App
-
 ```bash
-fastforge package --platform=android --targets=aab,apk
+# Build & package an app
+fastforge package --platform android --target apk
+
+# Publish an artifact to a store or platform
+fastforge publish --path dist/app.apk --target pgyer
+
+# Run a local workflow
+fastforge workflow run .fastforge/workflows/release.yml
+
+# Analyze an app artifact (.apk, .aab, .ipa, .dmg, .app)
+fastforge analyze dist/app.apk
+
+# Build or run on a remote host over SSH
+fastforge host list
 ```
 
-### Publish a Package
-
-```bash
-fastforge publish --path dist/your-app-1.0.0+1-android.apk --targets pgyer
-```
-
-### Release (Package + Publish)
-
-```bash
-fastforge release --name dev
-```
+See the [CLI reference](docs/en/cli.md) and [Remote Hosts](docs/en/remote-hosts.md) for all commands and flags.
 
 ## Examples
 
-Fastforge includes several example projects to help you get started:
+Fastforge includes example projects to help you get started:
 
 - **[hello_world](https://github.com/fastforgedev/fastforge/tree/main/examples/hello_world)** - Basic example demonstrating the core functionality.
 - **[multiple_flavors](https://github.com/fastforgedev/fastforge/tree/main/examples/multiple_flavors)** - Example showing how to configure multiple application flavors.
 - **[custom_binary_name](https://github.com/fastforgedev/fastforge/tree/main/examples/custom_binary_name)** - Example of how to customize binary output names.
+- **[desktop_flavors](https://github.com/fastforgedev/fastforge/tree/main/examples/desktop_flavors)** - Example showing Windows and Linux desktop flavor configurations.
 
-## Advanced Usage
+## CI/CD Integration
 
-### Environment Variables
-
-Fastforge supports using environment variables in your configuration files. This is useful for sensitive information like API keys:
-
-```yaml
-variables:
-  API_KEY: ${PGYER_API_KEY} # Uses the PGYER_API_KEY environment variable
-```
-
-### CI/CD Integration
-
-Fastforge works well in CI/CD environments. For example, with GitHub Actions:
+Fastforge fits naturally into CI/CD pipelines such as GitHub Actions:
 
 ```yaml
 jobs:
-  build-and-release:
+  build-and-publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
       - name: Install Fastforge
-        run: dart pub global activate fastforge
-      - name: Build and release
-        run: fastforge release --name production
+        run: curl -fsSL https://fastforge.dev/install.sh | sh
+      - name: Package APK
+        run: fastforge --no-version-check package --platform android --target apk
+      - name: Publish to GitHub Releases
+        run: fastforge --no-version-check publish --path dist/*.apk --target github
         env:
-          API_KEY: ${{ secrets.API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-Check the [documentation](https://fastforge.dev/) for more detailed CI/CD integration examples.
+Check the [documentation](https://fastforge.dev/docs) for more detailed CI/CD and publisher examples.
 
 ## Who's Using It?
 
@@ -203,10 +208,10 @@ Check the [documentation](https://fastforge.dev/) for more detailed CI/CD integr
 
 ## Contributing
 
-Development and CI use Flutter 3.47.6 stable and its bundled Dart 3.13.5 SDK.
-Add the Flutter SDK's `bin` directory to `PATH` and run `flutter` and `dart`
-directly. The CI version is configured in [ci.yml](.github/workflows/ci.yml).
-See [AGENTS.md](AGENTS.md) for repository setup and validation commands.
+- **Rust CLI & core crates** (`apps/cli/`, `crates/`): requires a stable Rust toolchain supporting the 2024 edition.
+- **Legacy Dart packages** (`packages/`): development and CI use Flutter 3.47.6 stable and its bundled Dart 3.13.5 SDK (see [ci.yml](.github/workflows/ci.yml)).
+
+See [AGENTS.md](AGENTS.md) for repository layout, environment setup, and validation commands.
 
 Contributions are welcome! If you'd like to help improve Fastforge:
 

@@ -1,26 +1,24 @@
-# fastforge <sub>原 Flutter Distributor</sub>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./apps/docs/public/brand-lockup.svg">
+  <img alt="Fastforge" src="./apps/docs/public/brand-lockup.svg" width="480">
+</picture>
 
-[![pub version][pub-image]][pub-url] [![pub downloads][pub-dm-image]][pub-dm-url] [![][discord-image]][discord-url] [![melos](https://img.shields.io/badge/maintained%20with-melos-f700ff.svg?style=flat-square)](https://github.com/invertase/melos) [![All Contributors][all-contributors-image]](#contributors)
+# Fastforge <sub>原 Flutter Distributor</sub>
 
-[pub-image]: https://img.shields.io/pub/v/fastforge.svg?style=flat-square
+[![GitHub Release][release-image]][release-url] [![pub version][pub-image]][pub-url] [![Discord][discord-image]][discord-url] [![All Contributors][all-contributors-image]](#贡献者)
+
+[release-image]: https://img.shields.io/github/v/release/fastforgedev/fastforge?style=flat-square
+[release-url]: https://github.com/fastforgedev/fastforge/releases/latest
+[pub-image]: https://img.shields.io/pub/v/fastforge.svg?style=flat-square&label=dart%20cli
 [pub-url]: https://pub.dev/packages/fastforge
-[pub-dm-image]: https://img.shields.io/pub/dm/fastforge.svg
-[pub-dm-url]: https://pub.dev/packages/fastforge/score
 [discord-image]: https://img.shields.io/discord/884679008049037342.svg?style=flat-square
 [discord-url]: https://discord.gg/zPa6EZ2jqb
 [all-contributors-image]: https://img.shields.io/github/all-contributors/fastforgedev/fastforge?color=ee8449&style=flat-square
 
 让每一个应用更快抵达用户 — 用一套清晰的配置完成构建、打包与发布。覆盖主流分发格式和应用市场，也能自然融入团队的 CI/CD 流程。
 
-> [!WARNING]
-> **Rust 迁移进行中：** Fastforge 的核心正在用 [Rust](https://www.rust-lang.org/) 重写，以实现更好的性能、更小的安装体积，以及对 Dart SDK 零运行时依赖。原生 CLI 位于 [`apps/cli/`](./apps/cli)，核心库位于 [`crates/`](./crates)，与现有 Dart 包并行开发。
->
-> **这对您意味着什么：**
-> - 当前基于 Dart 的 CLI（`dart pub global activate fastforge`）仍然可用，并会持续收到问题修复。
-> - Rust CLI 以原生二进制文件发布——运行时无需安装 Dart 或 Flutter SDK，安装方式见[安装指南](docs/zh-Hans/installation.md)。
-> - API 和配置格式设计上保持兼容；任何破坏性变更都会提前明确公告。
-> - `distribute_options.yaml` 和 `release` 命令已废弃：为兼容性继续保留，但不再增加新功能。新配置放在 `.fastforge/`（项目）或 `~/.fastforge/`（本机），新的自动化能力使用[本地工作流](docs/zh-Hans/workflows.md)。
-> - 非常欢迎对 Rust 实现提交贡献、反馈和问题报告——请参阅[参与贡献](#参与贡献)部分。
+> [!NOTE]
+> **Fastforge 0.7.0（Rust 原生 CLI）：** Fastforge 现已作为基于 [Rust](https://www.rust-lang.org/) 的独立原生二进制正式发布，运行时零 Dart SDK 依赖。新项目配置统一放在 `.fastforge/`，自动化流程使用[本地工作流](docs/zh-Hans/workflows.md)。旧版 Dart CLI（`distribute_options.yaml` / `release`）继续保留以维持兼容，详见[旧版文档](https://legacy.fastforge.dev/zh)。
 
 ---
 
@@ -30,27 +28,35 @@
 
 ## 文档
 
-- [Fastforge 原生 CLI 文档](docs/zh-Hans/README.md)
+- [官网与在线文档](https://fastforge.dev/zh/docs)（[仓库内 Markdown](docs/zh-Hans/README.md)）
 - [旧版 Dart CLI 文档](https://legacy.fastforge.dev/zh)
 
 ## 主要特性
 
-- 🚀 一键打包：支持 Android APK/AAB、iOS IPA、OpenHarmony HAP/APP 等多种格式
-- 📦 多平台发布：支持 App Store、Google Play、Firebase、蒲公英、fir.im 等
-- 🔄 CI/CD 集成：完美支持 GitHub Actions、GitLab CI 等持续集成平台
-- 🛠 灵活配置：支持多环境、多 flavor、自定义构建参数
+- 🚀 **多技术栈构建**：支持 Flutter、原生 Android（Gradle）、iOS/macOS（Xcode）、Windows（.NET / WinUI 3）及自定义构建
+- 📦 **一站式打包**：覆盖 Android、iOS、OpenHarmony、Linux、macOS、Windows 和 Web 的主流分发格式
+- 🌍 **多平台发布**：支持 App Store、Google Play、AppGallery、Firebase、GitHub/Gitea Releases、AUR、APT/Pacman 软件源、S3/OSS/COS、蒲公英、FIR、Vercel 等
+- 🔄 **本地工作流与远程主机**：通过 `.fastforge/workflows/` 编排可复用的 YAML 工作流，支持本地、CI/CD 及 SSH 远程主机构建（`fastforge host`）
+- 🔍 **产物分析与商店管理**：内置 `.apk`、`.aab`、`.ipa`、`.dmg`、`.app` 分析（`fastforge analyze`）与商店元数据管理
+
+### 支持的构建器
+
+- [Flutter](docs/zh-Hans/builders/flutter.md)（Android、iOS、OpenHarmony、Linux、macOS、Windows、Web）
+- [Gradle](docs/zh-Hans/builders/gradle.md)（Android）
+- [Xcode](docs/zh-Hans/builders/xcode.md)（iOS、macOS，含 CrossXcodeBuild）
+- [.NET](docs/zh-Hans/builders/dotnet.md)（Windows / WinUI 3）
+- [自定义](docs/zh-Hans/building.md)构建命令
 
 ### 支持的打包格式
 
 - **Android**: [AAB](docs/zh-Hans/packagers/android.md#aab), [APK](docs/zh-Hans/packagers/android.md#apk)
 - **iOS**: [IPA](docs/zh-Hans/packagers/ios.md#ipa)
 - **OpenHarmony**: [HAP](docs/zh-Hans/packagers/ohos.md), [APP](docs/zh-Hans/packagers/ohos.md)
-- **Linux**: [AppImage](docs/zh-Hans/packagers/linux.md#appimage), [DEB](docs/zh-Hans/packagers/linux.md#deb), [RPM](docs/zh-Hans/packagers/linux.md#rpm), [Pacman](docs/zh-Hans/packagers/linux.md#pacman), [ZIP](docs/zh-Hans/packagers/linux.md#zip-和-direct), [tar.gz](docs/zh-Hans/packagers/tar-gz.md)
+- **Linux**: [AppImage](docs/zh-Hans/packagers/linux.md#appimage), [DEB](docs/zh-Hans/packagers/linux.md#deb), [RPM](docs/zh-Hans/packagers/linux.md#rpm), [Pacman](docs/zh-Hans/packagers/linux.md#pacman), [Flatpak](docs/zh-Hans/packagers/linux.md#flatpak), [Nix](docs/zh-Hans/packagers/linux.md#nix), [ZIP](docs/zh-Hans/packagers/linux.md#zip-和-direct), [tar.gz](docs/zh-Hans/packagers/tar-gz.md)
 - **macOS**: [DMG](docs/zh-Hans/packagers/macos.md#dmg), [PKG](docs/zh-Hans/packagers/macos.md#pkg), [ZIP](docs/zh-Hans/packagers/macos.md#zip), [tar.gz](docs/zh-Hans/packagers/tar-gz.md)
 - **Windows**: [EXE](docs/zh-Hans/packagers/windows.md#exe), [MSIX](docs/zh-Hans/packagers/windows.md#msix), [ZIP](docs/zh-Hans/packagers/windows.md#zip-和-direct), [tar.gz](docs/zh-Hans/packagers/tar-gz.md)
 - **Web**: [ZIP](docs/zh-Hans/packagers/web.md), [tar.gz](docs/zh-Hans/packagers/tar-gz.md)
 - **任意平台**: [custom](docs/zh-Hans/packaging.md#自定义格式) 自定义打包命令；Linux、Windows 和 Web 还支持 `direct`（未打包的构建输出）
-- 更多格式持续增加中...
 
 ### 支持的分发平台
 
@@ -68,85 +74,99 @@
 - [AUR](docs/zh-Hans/publishers/aur.md)
 - 对象存储：[S3 / MinIO](docs/zh-Hans/publishers/s3.md#s3--minio)、[七牛云](docs/zh-Hans/publishers/s3.md#七牛云)、[阿里云 OSS](docs/zh-Hans/publishers/s3.md#阿里云-oss)、[腾讯云 COS](docs/zh-Hans/publishers/s3.md#腾讯云-cos)
 - [自定义](docs/zh-Hans/publishers/custom.md) shell 命令
-- 更多平台持续增加中...
 
 ## 安装
 
-原生 CLI 以独立二进制文件安装，见[安装指南](docs/zh-Hans/installation.md)。Dart CLI 的安装方式：
+**macOS & Linux：**
 
 ```bash
-dart pub global activate fastforge
+curl -fsSL https://fastforge.dev/install.sh | sh
 ```
 
-> **Windows 用户请注意：** 激活后，请确保 pub 缓存 bin 目录已添加到 PATH 环境变量中：
-> 1. 打开 **系统属性** → **高级** → **环境变量**
-> 2. 在 **用户变量** 中找到 `Path`，点击 **编辑**
-> 3. 添加 `%APPDATA%\Pub\Cache\bin` 并点击 **确定**
-> 4. 重启终端，然后运行 `fastforge --help` 验证
+**Windows（PowerShell）：**
+
+```powershell
+iwr https://fastforge.dev/install.ps1 | iex
+```
+
+验证安装（后续可通过 `fastforge upgrade` 升级）：
+
+```bash
+fastforge --version
+```
+
+指定版本安装、手动下载与卸载请见[安装指南](docs/zh-Hans/installation.md)。如需使用旧版 Dart CLI，请参阅 [legacy.fastforge.dev](https://legacy.fastforge.dev/zh)。
 
 ## 快速开始
 
-> **注意：** 本节使用已废弃的 `distribute_options.yaml` 和 `release` 命令，两套 CLI 仍然支持。新项目请参阅[快速开始](docs/zh-Hans/getting-started.md)和[本地工作流](docs/zh-Hans/workflows.md)。
-
-1. 在项目根目录添加 `distribute_options.yaml` 文件:
-
-```yaml
-variables:
-  PGYER_API_KEY: "your api key" # 替换为您自己的 API 密钥
-output: dist/
-releases:
-  - name: dev
-    jobs:
-      # 构建并发布 APK 到 PGYER
-      - name: release-dev-android
-        package:
-          platform: android
-          target: apk
-          build_args:
-            target-platform: android-arm,android-arm64
-            dart-define:
-              APP_ENV: dev
-        publish_to: pgyer
-
-      # 构建并发布 IPA 到 PGYER
-      - name: release-dev-ios
-        package:
-          platform: ios
-          target: ipa
-          build_args:
-            export-options-plist: ios/dev_ExportOptions.plist
-            dart-define:
-              APP_ENV: dev
-        publish_to: pgyer
-```
-
-> **注意:** `build_args` 是 `flutter build` 命令支持的参数，请根据您的项目需求进行修改。
-
-2. 发布您的应用:
+### 直接打包与发布
 
 ```bash
-fastforge release --name dev
+# 打包 Android APK 或 AAB
+fastforge package --platform android --target apk
+
+# 打包 macOS DMG
+fastforge package --platform macos --target dmg
+
+# 发布已有产物
+fastforge publish --path dist/your-app-1.0.0+1-android.apk --target github
 ```
+
+### 使用本地工作流自动化
+
+在项目根目录创建 `.fastforge/workflows/release.yml`：
+
+```yaml
+name: Release Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: Build flavor
+        default: production
+
+jobs:
+  package:
+    name: Package Android app
+    steps:
+      - name: Create APK
+        uses: fastforge/package
+        with:
+          platform: android
+          target: apk
+          output: dist/
+          build-args: '{"flavor":"${{ inputs.flavor }}"}'
+```
+
+本地运行工作流：
+
+```bash
+fastforge workflow run .fastforge/workflows/release.yml
+```
+
+完整用法见[快速开始](docs/zh-Hans/getting-started.md)与[本地工作流](docs/zh-Hans/workflows.md)。
 
 ## CLI 命令
 
-### 打包应用
-
 ```bash
-fastforge package --platform=android --targets=aab,apk
+# 构建并打包应用
+fastforge package --platform android --target apk
+
+# 发布应用包到分发平台或商店
+fastforge publish --path dist/app.apk --target pgyer
+
+# 运行本地工作流
+fastforge workflow run .fastforge/workflows/release.yml
+
+# 分析应用产物（.apk、.aab、.ipa、.dmg、.app）
+fastforge analyze dist/app.apk
+
+# 在远程主机上通过 SSH 构建或运行
+fastforge host list
 ```
 
-### 发布应用包
-
-```bash
-fastforge publish --path dist/your-app-1.0.0+1-android.apk --targets pgyer
-```
-
-### 发布（打包 + 发布）
-
-```bash
-fastforge release --name dev
-```
+更多命令与参数见 [CLI 参考](docs/zh-Hans/cli.md) 和[远程主机](docs/zh-Hans/remote-hosts.md)。
 
 ## 示例项目
 
@@ -155,38 +175,30 @@ Fastforge 包含多个示例项目，帮助您快速上手：
 - **[hello_world](https://github.com/fastforgedev/fastforge/tree/main/examples/hello_world)** - 演示核心功能的基础示例。
 - **[multiple_flavors](https://github.com/fastforgedev/fastforge/tree/main/examples/multiple_flavors)** - 展示如何配置多种应用风格的示例。
 - **[custom_binary_name](https://github.com/fastforgedev/fastforge/tree/main/examples/custom_binary_name)** - 展示如何自定义二进制输出名称的示例。
+- **[desktop_flavors](https://github.com/fastforgedev/fastforge/tree/main/examples/desktop_flavors)** - 展示 Windows 与 Linux 桌面端 flavor 配置的示例。
 
-## 高级用法
+## CI/CD 集成
 
-### 环境变量
-
-Fastforge 支持在配置文件中使用环境变量，这对于 API 密钥等敏感信息非常有用：
-
-```yaml
-variables:
-  API_KEY: ${PGYER_API_KEY} # 使用 PGYER_API_KEY 环境变量
-```
-
-### CI/CD 集成
-
-Fastforge 在 CI/CD 环境中工作良好。例如，使用 GitHub Actions：
+Fastforge 可直接集成到 GitHub Actions 等 CI/CD 流程中：
 
 ```yaml
 jobs:
-  build-and-release:
+  build-and-publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
-      - name: 安装 Fastforge
-        run: dart pub global activate fastforge
-      - name: 构建并发布
-        run: fastforge release --name production
+      - name: Install Fastforge
+        run: curl -fsSL https://fastforge.dev/install.sh | sh
+      - name: Package APK
+        run: fastforge --no-version-check package --platform android --target apk
+      - name: Publish to GitHub Releases
+        run: fastforge --no-version-check publish --path dist/*.apk --target github
         env:
-          API_KEY: ${{ secrets.API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-更详细的 CI/CD 集成示例请查阅[文档](https://fastforge.dev/zh/)。
+更详细的 CI/CD 与发布配置请查阅[在线文档](https://fastforge.dev/zh/docs)。
 
 ## 谁在使用？
 
@@ -196,10 +208,10 @@ jobs:
 
 ## 参与贡献
 
-开发和 CI 使用 Flutter 3.47.6 稳定版及其自带的 Dart 3.13.5 SDK。
-将 Flutter SDK 的 `bin` 目录加入 `PATH`，直接运行 `flutter` 和 `dart`。
-CI 版本配置见 [ci.yml](.github/workflows/ci.yml)，仓库环境与验证命令见
-[AGENTS.md](AGENTS.md)。
+- **Rust 原生 CLI 与核心 crate**（`apps/cli/`、`crates/`）：需要支持 Rust 2024 edition 的 stable 工具链。
+- **旧版 Dart 包**（`packages/`）：开发和 CI 使用 Flutter 3.47.6 稳定版及其自带的 Dart 3.13.5 SDK（详见 [ci.yml](.github/workflows/ci.yml)）。
+
+仓库结构、环境配置与验证命令见 [AGENTS.md](AGENTS.md)。
 
 欢迎贡献代码！如果您想帮助改进 Fastforge：
 
