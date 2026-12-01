@@ -25,7 +25,7 @@ fastforge publish \
 
 `--app-version` 为需要版本号的 target 提供版本（例如 GitHub Release 的默认标题）；省略时，如果存在 `./pubspec.yaml`，会使用其中的 `version`。显式指定的版本（`--app-version` 或 `app-version` 参数）必须是语义化版本，例如 `1.0.0`、`1.2.3+45`，否则发布到任何 target 都会失败。
 
-同样支持 Dart CLI 的各发布器选项，例如 `--github-repo`、`--firebase-app`、`--pgyer-password`、`--playstore-track`，它们会以 `<target>-<name>` 形式转发；键相同时，`--publish-arg` 优先于该选项。任意参数键都可以带 `<target>-` 前缀：对该 target 会去掉前缀，且带前缀的键优先于不带前缀的同名键。一条命令发布到多个 target 时这很有用。
+同样支持各发布器专属选项，例如 `--github-repo`、`--firebase-app`、`--pgyer-password`、`--playstore-track`，它们会以 `<target>-<name>` 形式转发；键相同时，`--publish-arg` 优先于该选项。任意参数键都可以带 `<target>-` 前缀：对该 target 会去掉前缀，且带前缀的键优先于不带前缀的同名键。一条命令发布到多个 target 时这很有用。
 
 可用 target、各自的参数和凭证要求见[发布器总览](publishers/README.md)，也可以通过 `fastforge publish --help` 查看各发布器选项；其中 `--targets` 的取值占位只列出了部分 target，完整列表以总览为准。
 

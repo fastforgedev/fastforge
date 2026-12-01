@@ -105,9 +105,9 @@ fastforge package [OPTIONS]
 | `--notarize`                          | 公证并装订 macOS DMG、PKG 和 ZIP 产物                            |
 
 > [!WARNING]
-> `distribute_options.yaml` 已废弃。为兼容 Dart 版仍会读取，但不再增加新功能。`package` 请改用 `--output` 和环境变量，`release` 请改用[本地工作流](workflows.md)。
+> `distribute_options.yaml` 已废弃。仅为向后兼容继续读取，不再增加新功能。`package` 请改用 `--output` 和环境变量，`release` 请改用[本地工作流](workflows.md)。
 
-与 Dart 版一致，存在 `distribute_options.yaml` 时 `package` 会读取它：产物输出到其 `output` 目录（默认 `dist/`），其 `variables` 叠加在环境变量之上，传给构建、打包器（例如 `INNO_SETUP_PATH`）和 hook。值恰好写成 `${NAME}` 或 `$NAME` 时从环境变量读取，未设置或为空时该键改由环境变量提供，因此 `PGYER_API_KEY: ${PGYER_API_KEY}` 可以正常工作；`release` 对 release 级和 job 级的 `variables` 也这样处理。`flutter clean` 最多执行一次；非 Android 平台只构建一次并复用给所有 target。构建器无法在当前系统运行的 target 会打印警告并跳过。
+存在 `distribute_options.yaml` 时 `package` 会读取它：产物输出到其 `output` 目录（默认 `dist/`），其 `variables` 叠加在环境变量之上，传给构建、打包器（例如 `INNO_SETUP_PATH`）和 hook。值恰好写成 `${NAME}` 或 `$NAME` 时从环境变量读取，未设置或为空时该键改由环境变量提供，因此 `PGYER_API_KEY: ${PGYER_API_KEY}` 可以正常工作；`release` 对 release 级和 job 级的 `variables` 也这样处理。`flutter clean` 最多执行一次；非 Android 平台只构建一次并复用给所有 target。构建器无法在当前系统运行的 target 会打印警告并跳过。
 
 当前支持范围见[打包](packaging.md)。
 
@@ -126,7 +126,7 @@ fastforge publish [OPTIONS]
 | `--app-version <VERSION>`    | 传给发布器的应用版本                        |
 | `--publish-arg <KEY=VALUE>`  | 发布器参数；可重复                          |
 
-同时支持 Dart 版的各 provider 参数，会去掉前缀后传给对应发布器（例如 `github` 的 `--github-repo` 即 `repo`）：`--appgallery-app-id`、`--firebase-app`、`--firebase-release-notes[-file]`、`--firebase-testers[-file]`、`--firebase-groups[-file]`、`--firebase-hosting-project-id`、`--github-repo`、`--github-repo-owner`、`--github-repo-name`、`--github-release-title`、`--github-release-draft`、`--github-release-prerelease`、`--minio-endpoint`、`--minio-access-key`、`--minio-secret-key`、`--minio-region`、`--minio-bucket`、`--minio-savekey-prefix`、`--pgyer-*`、`--playstore-package-name`、`--playstore-track`、`--qiniu-bucket`、`--qiniu-bucket-domain`、`--qiniu-savekey-prefix`、`--vercel-org-id`、`--vercel-project-id`。发布到 `firebase` 时必须提供 `--firebase-app`。发布器从环境变量以及 `distribute_options.yaml` 的 `variables` 中读取凭证。
+同时支持各发布器的专属参数，会去掉前缀后传给对应发布器（例如 `github` 的 `--github-repo` 即 `repo`）：`--appgallery-app-id`、`--firebase-app`、`--firebase-release-notes[-file]`、`--firebase-testers[-file]`、`--firebase-groups[-file]`、`--firebase-hosting-project-id`、`--github-repo`、`--github-repo-owner`、`--github-repo-name`、`--github-release-title`、`--github-release-draft`、`--github-release-prerelease`、`--minio-endpoint`、`--minio-access-key`、`--minio-secret-key`、`--minio-region`、`--minio-bucket`、`--minio-savekey-prefix`、`--pgyer-*`、`--playstore-package-name`、`--playstore-track`、`--qiniu-bucket`、`--qiniu-bucket-domain`、`--qiniu-savekey-prefix`、`--vercel-org-id`、`--vercel-project-id`。发布到 `firebase` 时必须提供 `--firebase-app`。发布器从环境变量以及 `distribute_options.yaml` 的 `variables` 中读取凭证。
 
 各 target 的凭证和参数见[发布器总览](publishers/README.md)。
 

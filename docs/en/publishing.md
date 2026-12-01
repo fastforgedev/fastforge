@@ -25,7 +25,7 @@ fastforge publish \
 
 `--app-version` provides the version used by targets that need one (for example the default GitHub release title); when omitted, the `version` in `./pubspec.yaml` is used if present. An explicit version (`--app-version` or an `app-version` argument) must be a semantic version such as `1.0.0` or `1.2.3+45`, otherwise publishing fails for every target.
 
-The provider options of the Dart CLI are also accepted, such as `--github-repo`, `--firebase-app`, `--pgyer-password`, and `--playstore-track`. They are forwarded as `<target>-<name>` parameters; a `--publish-arg` with the same key takes precedence over the option. Any parameter key may use a `<target>-` prefix: for that target the prefix is stripped, and the prefixed key takes precedence over the unprefixed one. This is useful when one command publishes to several targets.
+Provider-specific options are also accepted, such as `--github-repo`, `--firebase-app`, `--pgyer-password`, and `--playstore-track`. They are forwarded as `<target>-<name>` parameters; a `--publish-arg` with the same key takes precedence over the option. Any parameter key may use a `<target>-` prefix: for that target the prefix is stripped, and the prefixed key takes precedence over the unprefixed one. This is useful when one command publishes to several targets.
 
 See the [publisher overview](publishers/README.md) for available targets, parameters, and credential requirements. You can also inspect the provider options in the `fastforge publish --help` output; the value placeholder of `--targets` there lists only some targets, and the overview is the complete list.
 
