@@ -22,7 +22,7 @@ error()   { printf "${RED}error${RESET} %s\n" "$1" >&2; exit 1; }
 main() {
   printf "\n${BOLD}fastforge uninstaller${RESET}\n\n"
 
-  if [ ! -f "$BINARY_PATH" ]; then
+  if [ ! -e "$BINARY_PATH" ] && [ ! -L "$BINARY_PATH" ]; then
     warn "${BINARY_NAME} not found at ${BINARY_PATH}. Nothing to uninstall."
     exit 0
   fi
@@ -30,7 +30,9 @@ main() {
   INSTALLED_VERSION="$("$BINARY_PATH" --version 2>/dev/null || true)"
   info "Found: ${INSTALLED_VERSION:-${BINARY_NAME}} at ${BINARY_PATH}"
 
-  if [ -w "$BINARY_PATH" ]; then
+  # Unlinking a file requires write permission on its parent directory, not the
+  # file itself (e.g. a user-owned binary moved into root-owned /usr/local/bin).
+  if [ -w "$INSTALL_DIR" ]; then
     rm -f "$BINARY_PATH"
   else
     info "Requesting elevated permissions to remove ${BINARY_PATH}..."
@@ -38,6 +40,11 @@ main() {
   fi
 
   success "Removed ${BINARY_PATH}"
+
+  REMAINING_PATH="$(command -v "$BINARY_NAME" 2>/dev/null || true)"
+  if [ -n "$REMAINING_PATH" ]; then
+    warn "Another '${BINARY_NAME}' still exists on your PATH at ${REMAINING_PATH}."
+  fi
 
   printf "\n${BOLD}${GREEN}fastforge uninstalled successfully.${RESET}\n\n"
 }
