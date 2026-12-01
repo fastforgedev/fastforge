@@ -45,7 +45,7 @@ fastforge appgallery release <app-id> --release-time "2026-08-20T08:00:00+0800"
 
 `--release-type` is passed through as the API's `releaseType` (default `1`).
 Uploading the package itself is not an `appgallery` subcommand — use
-`fastforge publish --target appgallery` (fastforge-publish skill), check
+`fastforge publish --target appgallery` (see [publishers.md](publishers.md)), check
 `package status`, then `release`.
 
 ## Catalog

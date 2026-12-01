@@ -1,150 +1,210 @@
 ---
 name: fastforge
 description: >-
-  Fastforge fundamentals: installing and upgrading the CLI, project configuration
-  (.fastforge/config.yaml), workflow file syntax and troubleshooting
-  (.fastforge/workflows/*.yml, "workflow validate" failures), app package analysis
-  (fastforge analyze for APK/AAB/IPA/DMG/.app size, tech stack, and signing reports),
-  and general "how do I use fastforge"
-  questions. Use this skill whenever fastforge is mentioned and the request is not
-  clearly one of the specialized scenarios: building/packaging apps is
-  fastforge-package, uploading artifacts to distribution services is
-  fastforge-publish, and App Store Connect / AppGallery Connect / Google Play
-  operations are fastforge-stores. Also use it when a fastforge command fails and
-  the cause is unclear, or when the user asks what fastforge can do.
+  Build, package, analyze, publish, and operate app stores with the Fastforge
+  CLI: installing/upgrading fastforge, project configuration
+  (.fastforge/config.yaml), packaging apps (APK/AAB, IPA, DMG/PKG/ZIP, EXE/MSIX,
+  AppImage/DEB/RPM/Pacman/Flatpak/Nix, HAP/APP, Web, tar.gz, custom), publishing
+  artifacts (S3/MinIO/Qiniu/OSS/COS, fir.im, PGYER, Firebase, GitHub/Gitea
+  Releases, App Store, Play Store, AppGallery, Vercel, APT/Pacman repos, AUR,
+  custom), local YAML workflows (.fastforge/workflows/*.yml), artifact analysis
+  (fastforge analyze for APK/AAB/IPA/DMG/.app), and store operations (App Store
+  Connect, Google Play Console, Huawei AppGallery Connect, catalog sync). Use
+  this skill whenever fastforge is mentioned or the user wants to build,
+  package ("打包"), publish/upload ("发布/上传"), analyze, submit for review
+  ("提审/上架"), push tracks, or sync store metadata/screenshots with fastforge.
 ---
 
 # Fastforge
 
-Fastforge is a CLI that builds, packages, and publishes apps (Flutter, native
-Android/iOS/macOS) with one configuration. This skill covers the CLI itself:
-installation, configuration, workflow files, artifact analysis, and routing to
-the right command or companion skill.
+Fastforge is a standalone CLI for building, packaging, analyzing, publishing,
+and operating app stores across Flutter and native projects (Android Gradle,
+iOS/macOS Xcode & CrossXcodeBuild, Windows .NET / WinUI 3).
 
-## Command map
+## Command map & references
 
-| Command | Purpose | Skill to consult |
+| Command | Purpose | Reference |
 | --- | --- | --- |
-| `fastforge package` / `build` | Build and package artifacts | `fastforge-package` |
-| `fastforge publish` | Upload an existing artifact to a distribution target | `fastforge-publish` |
-| `fastforge appstore` / `appgallery` / `googleplay` / `store` | Store operations: builds, versions, review, tracks, catalog | `fastforge-stores` |
-| `fastforge workflow` | Run local YAML workflows | this skill, [references/workflow.md](references/workflow.md) |
-| `fastforge analyze` | Inspect APK/AAB/IPA/DMG/.app artifacts | this skill, [references/analyze.md](references/analyze.md) |
-| `fastforge release` | Runs legacy `distribute_options.yaml` releases — prefer `workflow` | this skill |
-| `fastforge upgrade` | Self-update from GitHub releases (`--force` reinstalls) | this skill |
-| `fastforge version-check` | Check GitHub for a newer release (`--current-only`: local version, no network) | this skill |
+| `fastforge package` / `build` | Build and package distributable artifacts | [android.md](references/android.md), [ios.md](references/ios.md), [macos.md](references/macos.md), [other-platforms.md](references/other-platforms.md) |
+| `fastforge publish` | Upload an existing artifact to a distribution target | [publishers.md](references/publishers.md) |
+| `fastforge appstore` | App Store Connect: builds, versions, review submissions, catalog, raw API | [appstore.md](references/appstore.md) |
+| `fastforge googleplay` | Google Play Console: edits, AAB uploads, tracks, catalog, raw API | [googleplay.md](references/googleplay.md) |
+| `fastforge appgallery` | AppGallery Connect: app resolve, package status, release, raw API | [appgallery.md](references/appgallery.md) |
+| `fastforge store` | Multi-store listing & metadata/screenshot catalog sync | [config.md](references/config.md), [catalog.md](references/catalog.md) |
+| `fastforge workflow` | Discover, validate, and run local YAML workflows | [workflow.md](references/workflow.md) |
+| `fastforge analyze` | Inspect APK/AAB/IPA/DMG/.app identity, size, tech stack, signing | [analyze.md](references/analyze.md) |
+| `fastforge upgrade` / `version-check` | Self-update or check for newer releases | below |
+| `fastforge release` | Legacy `distribute_options.yaml` compatibility (prefer `workflow`) | — |
 
-## Installation
+Read the relevant file in `references/` before composing non-trivial commands or
+generating config/workflow files.
+
+## Installation & upgrades
 
 The CLI is a standalone binary; it does not bundle platform SDKs, build tools,
 signing tools, or third-party publishing clients.
 
-macOS / Linux (default path `/usr/local/bin/fastforge`; supports macOS
-arm64/x86_64, Linux aarch64/x86_64 GNU):
+macOS / Linux (default `$HOME/.local/bin/fastforge`, no `sudo`; auto-adds to
+shell `PATH` if missing):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.sh | sh
+curl -fsSL https://fastforge.dev/install.sh | sh
 ```
 
-Pin a version (e.g. `0.7.0`, no `v`) or change the directory with
-`FASTFORGE_VERSION` / `FASTFORGE_INSTALL_DIR`, set on the `sh` side of the pipe:
-`curl -fsSL …/install.sh | FASTFORGE_VERSION=0.7.0 sh`.
+Pin a version (no leading `v`) or override directory on the `sh` side of the
+pipe: `curl -fsSL https://fastforge.dev/install.sh | FASTFORGE_VERSION=0.7.0 sh`.
 
-Windows x86_64/ARM64 (PowerShell; installs to `%LOCALAPPDATA%\fastforge\bin` and adds it to
-the user PATH):
+Windows x86_64/ARM64 (PowerShell; installs to `%LOCALAPPDATA%\fastforge\bin`):
 
 ```powershell
-iwr https://raw.githubusercontent.com/fastforgedev/fastforge/main/install.ps1 | iex
+iwr https://fastforge.dev/install.ps1 | iex
 ```
 
-From source: `cargo install --path apps/cli` inside a clone of
-`https://github.com/fastforgedev/fastforge`. Locally built binaries print a
-startup warning to distinguish them from official release builds — expected,
-not an error.
+- **Upgrade:** `fastforge upgrade` (`--force` reinstalls).
+- **Version checks:** every command checks GitHub `/releases/latest` redirect
+  (5s timeout, stderr hint, never fails the command). Pass `--no-version-check`
+  in CI. `fastforge version-check --current-only` prints the local version
+  offline.
+- **Uninstall:** `https://fastforge.dev/uninstall.sh` / `uninstall.ps1`.
+- **Toolchain prerequisites:** Android SDK/Gradle (`aapt2` or `BUNDLETOOL` for
+  APK/AAB analysis), macOS + Xcode (`xcrun` for iOS/macOS builds, DMG/`.app`
+  analysis, App Store upload), .NET SDK (native Windows), Flutter SDK (Flutter
+  projects), Firebase CLI (`firebase` / `firebase-hosting`), Vercel CLI
+  (`vercel`).
 
-Verify with `fastforge --version`. If the shell cannot find the command, check
-that the install directory is in `PATH`.
+## Building & packaging
 
-To upgrade, run `fastforge upgrade`: it downloads the latest release archive for
-the platform and replaces the running binary (use `sudo` if the install directory
-is not writable, e.g. `/usr/local/bin`). To pin a version instead, re-run the
-install script with `FASTFORGE_VERSION`. Every command first checks GitHub for a
-newer release (stderr hint, 5s timeout, never fails the command); pass the global
-`--no-version-check` flag to skip it, e.g. in CI. Set `GITHUB_TOKEN` to avoid API
-rate limits.
+Always run `fastforge` from the actual project root.
 
-Uninstall with the matching `uninstall.sh` / `uninstall.ps1`, passing the same
-`FASTFORGE_INSTALL_DIR` if one was used at install time.
+### Builder routing (`fastforge package` / `fastforge/package`)
 
-## Toolchain prerequisites
+1. Flutter project (`pubspec.yaml` in root) → **Flutter Builder**
+2. Native `macos` / `ios` → **Xcode Builder** (`xcodebuild`)
+3. Native Xcode project targeting `windows`/`linux`/`web`/`android`/`ohos` → **Xcode Builder** via CrossXcodeBuild
+4. Native `android` → **Gradle Builder**
+5. Native `windows` → **.NET Builder**
+6. `fastforge build` does no routing — it always runs Flutter Builder.
 
-Fastforge shells out to platform tools. When a command fails, first check the
-dependency for that operation:
+### Platform / format matrix
 
-| Operation | Requires |
+Unsupported pairs fail fast before building:
+
+| Platform | Targets |
 | --- | --- |
-| Android build | Android SDK, Gradle toolchain |
-| APK/AAB analysis | `aapt2` under `ANDROID_HOME`/`ANDROID_SDK_ROOT` (AAB alternatively bundletool via `BUNDLETOOL` or `PATH`) |
-| iOS / macOS build, DMG/.app analysis | macOS, Xcode command-line tools |
-| Flutter build | Flutter SDK with `flutter` in `PATH` |
-| App Store upload | macOS, `xcrun`, App Store Connect credentials |
-| Firebase publishing | Firebase CLI |
-| Vercel publishing | Vercel CLI |
+| `android` | `aab`, `apk` |
+| `ios` | `ipa` |
+| `macos` | `dmg`, `pkg`, `zip`, `tar.gz` |
+| `windows` | `exe`, `msix`, `zip`, `tar.gz`, `direct` |
+| `linux` | `appimage`, `deb`, `rpm`, `pacman`, `flatpak`, `nix`, `zip`, `tar.gz`, `direct` |
+| `web` | `zip`, `tar.gz`, `direct` |
+| `ohos` | `hap`, `app` |
+| any | `custom` (script-driven — see [references/other-platforms.md](references/other-platforms.md)) |
 
-## Project configuration
+Key packaging rules:
 
-Per-project state lives under `.fastforge/` in the project root:
+- `--platform` is optional when targets are unambiguous (`apk` → android,
+  `dmg` → macos); ambiguous targets (`zip`, `tar.gz`, `direct`, `custom`) infer
+  from project layout and host OS.
+- In Flutter projects, a target whose builder cannot run on the current host is
+  *skipped with a warning* and exits 0 — check output, not just exit code.
+- Artifacts land in `<output>/<version>/<artifact name>` (default `dist/`).
+  Override with `--output`, `--channel`, `--artifact-name` (Mustache template),
+  `--skip-clean`, `--skip-build`, `--notarize` (macOS), `--build-flavor`,
+  `--build-dart-define KEY=VALUE`, `--flutter-build-args`.
+- Xcode (`project`, `scheme`) and .NET (`project`) arguments can be passed via
+  `--flutter-build-args project=...,scheme=...` or a workflow's `build-args`.
+- Lifecycle: detect builder → build → `--hook-pre` → package → `--hook-post`
+  (hooks run via `sh -c` with `PLATFORM`, `PACKAGE_FORMAT`, `BUILD_MODE`,
+  `OUTPUT_DIRECTORY`, `BUILD_OUTPUT_DIRECTORY`, `BUILD_OUTPUT_FILES`).
+- Optional per-format config lives at
+  `<platform>/packaging/<format>/make_config.yaml` or `.fastforge/packaging/`.
+
+## Publishing
+
+`fastforge publish` uploads one existing file or directory to one or more
+targets (`--path` and `--targets` required; repeatable `--publish-arg KEY=VALUE`
+and provider flags like `--github-repo`, `--firebase-app`, `--pgyer-*`). A
+`<target>-` prefixed key strips the prefix and wins over the unprefixed key.
+
+| Goal | Target |
+| --- | --- |
+| Object storage | `s3` / `minio`, `oss`, `cos`, `qiniu` |
+| Tester distribution | `fir`, `pgyer`, `firebase` |
+| Static web hosting | `firebase-hosting`, `vercel` (directory path) |
+| Git releases | `github`, `gitea` |
+| Linux package repos | `apt`, `pacman`, `aur` |
+| Store uploads | `appstore` (IPA/PKG, macOS `xcrun`), `playstore` (AAB), `appgallery` |
+| Custom | `custom` (shell command with `ARTIFACT_PATH` & `PUBLISH_ARG_*`) |
+
+Read [references/publishers.md](references/publishers.md) before publishing.
+Critical gotchas:
+
+- Prefer environment variables for credentials (never commit or leak in CLI
+  history).
+- **GitHub release selection:** matches a release **by name** (`release-title`,
+  else `v<app-version>`); if missing, creates it with `release-tag` (or title).
+  On the CLI use `--github-release-draft true` /
+  `--github-release-prerelease true` (plain `--publish-arg release-draft=true`
+  is overridden by the flag defaults).
+- `firebase` on the CLI requires `--firebase-app` and `FIREBASE_TOKEN`.
+- `playstore` accepts `.aab` only and needs `package-name` + service account
+  JSON file path (`PLAYSTORE_CREDENTIALS`).
+- **Publish vs. Store operations:** `fastforge publish` only uploads the
+  artifact (e.g. `--target appstore` does **not** submit for review). Use
+  `fastforge appstore` / `googleplay` / `appgallery` / `store` for review
+  submission, tracks, and metadata.
+
+## Store operations & catalog sync
+
+Read the store reference before composing commands:
+[appstore.md](references/appstore.md), [googleplay.md](references/googleplay.md),
+[appgallery.md](references/appgallery.md), [catalog.md](references/catalog.md).
+
+Credentials come from environment variables:
+
+- **App Store Connect:** `APP_STORE_CONNECT_KEY_ID`,
+  `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_KEY_PATH`
+- **Google Play:** `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` (file path or JSON)
+- **AppGallery:** `APP_GALLERY_SERVICE_ACCOUNT_JSON` (or
+  `APP_GALLERY_CLIENT_ID` + `APP_GALLERY_CLIENT_SECRET`)
+
+Canonical flows:
+
+```bash
+# App Store (version must already exist in App Store Connect)
+fastforge appstore build upload dist/MyApp.ipa --app com.example.myapp --wait
+fastforge appstore version submit 1.0.0 --app com.example.myapp --build latest --wait
+
+# Google Play (writes require an edit commit — don't forget --commit)
+fastforge googleplay bundle upload dist/app-release.aab \
+  --package-name com.example.myapp --track internal --release-name '1.0.0 (1)' --commit
+
+# AppGallery (upload with `fastforge publish --target appgallery`, then:)
+fastforge appgallery app resolve com.example.myapp
+fastforge appgallery package status <app-id> <package-id>
+fastforge appgallery release <app-id>
+```
+
+Catalog sync (`fastforge store catalog pull|push` for App Store & Google Play;
+AppGallery has no catalog) snapshots listings/screenshots under
+`.fastforge/stores/<store>/<id>/`. Push is destructive and has no dry-run —
+follow [references/catalog.md](references/catalog.md).
+
+## Project config, workflows & analysis
 
 ```text
 .fastforge/
-├── config.yaml      # store apps + auth for `fastforge store` and Studio
-├── workflows/       # local workflow YAML files
-└── stores/          # catalog data pulled from stores
+├── config.yaml      # store apps + auth for `fastforge store` (references/config.md)
+├── workflows/       # local workflow YAML files (references/workflow.md)
+└── stores/          # pulled store catalog data (references/catalog.md)
 ```
 
-Read [references/config.md](references/config.md) before writing or editing
-`.fastforge/config.yaml`. Two rules matter everywhere: credentials are passed
-through process environment variables (never CLI args, never committed), and
-`auth` values may reference them as a whole-value `${ENV_NAME}`.
-
-## Workflows
-
-`fastforge workflow` runs GitHub-Actions-style YAML, conventionally kept in
-`.fastforge/workflows/`. Workflows are the mechanism the other fastforge
-skills use for anything repeatable or multi-step — read
-[references/workflow.md](references/workflow.md) for the full syntax, the
-`fastforge/package` and `fastforge/publish` actions, and validation before
-generating or debugging any workflow file.
-
-Quick diagnostics for a failing workflow:
-
-1. `fastforge workflow validate <file>` — parses structure only; it does not
-   execute steps, so a valid file can still fail at run time.
-2. `build-args` and `publish-args` must be **JSON object strings**, not YAML
-   maps — this is the most common authoring mistake.
-3. Discovery covers `.fastforge/workflows/`, `.minact/workflows/` **and**
-   `.github/workflows/`; if more than one file is found, `workflow run` needs an
-   explicit `--file`. Files that fail to parse are silently left out of `list`.
-
-## Artifact analysis
-
-`fastforge analyze` reports identity, tech stack, size composition, and
-signing for `.apk`, `.aab`, `.ipa`, `.dmg`, and `.app` inputs, as JSON or a
-self-contained HTML report:
-
-```bash
-fastforge analyze dist/app.apk                 # JSON to stdout
-fastforge analyze dist --output report.html    # scan a directory, HTML report
-```
-
-DMG and `.app` analysis run only on macOS. Read
-[references/analyze.md](references/analyze.md) for per-format fields,
-dependencies, and CI usage before interpreting or scripting analysis output.
-
-## Known limitations to state plainly
-
-- `fastforge release` exists only for legacy compatibility — steer users to
-  workflows.
-- The `fastforge-package` skill has the authoritative platform/format matrix;
-  `--platform` is optional on `package`/`build` (inferred from targets and
-  project layout when unambiguous).
+- **Workflows:** Use `.fastforge/workflows/<name>.yml` for repeatable releases,
+  multi-step package+publish pipelines, CI, or native Xcode/.NET projects.
+  Validate with `fastforge workflow validate <file>`. Most common authoring bug:
+  `build-args` and `publish-args` must be **JSON object strings**, not YAML
+  maps. Read [references/workflow.md](references/workflow.md) first.
+- **Artifact analysis:** `fastforge analyze dist/app.apk` (JSON to stdout) or
+  `fastforge analyze dist --output report.html` (self-contained HTML report).
+  DMG/`.app` analysis runs only on macOS. See
+  [references/analyze.md](references/analyze.md).

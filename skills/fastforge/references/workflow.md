@@ -86,8 +86,8 @@ Unlike `fastforge package`, the action does not read `distribute_options.yaml`:
 output comes from `output`, variables from the process environment.
 
 Which `build-args` fields exist depends on the builder the project routes to
-(Gradle, Xcode, or Flutter) — the fastforge-package skill's references
-document them per platform.
+(Gradle, Xcode, .NET, or Flutter) — see [android.md](android.md),
+[ios.md](ios.md), [macos.md](macos.md), and [other-platforms.md](other-platforms.md).
 
 ```yaml
 - name: Package

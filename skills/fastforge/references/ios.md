@@ -64,10 +64,9 @@ Other Flutter build options (flavor, dart-define, obfuscation…) are listed in
 ## After the IPA exists
 
 - Upload to App Store Connect: `fastforge publish --path dist/<version>/MyApp-….ipa
-  --targets appstore` (fastforge-publish skill), or `fastforge appstore build
+  --targets appstore` ([publishers.md](publishers.md)), or `fastforge appstore build
   upload --app <APP> <IPA> --wait` when you want processing status and review
-  flow (fastforge-stores skill).
-- Ad-hoc distribution (fir.im, Firebase App Distribution): fastforge-publish
-  skill.
+  flow ([appstore.md](appstore.md)).
+- Ad-hoc distribution (fir.im, Firebase App Distribution): see [publishers.md](publishers.md).
 - Inspect device families, provisioning, entitlements: `fastforge analyze
   <path/to/app.ipa>` — works on any host, no unpacking.

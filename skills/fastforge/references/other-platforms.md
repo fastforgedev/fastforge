@@ -70,7 +70,7 @@ fastforge package --platform web --targets zip
 
 `zip` archives the contents of `build/web/`; `direct` copies the directory
 as-is to `dist/<version>/<name>` (no extension). Publish the result with
-`firebase-hosting`, `vercel`, or S3 (fastforge-publish skill).
+`firebase-hosting`, `vercel`, or S3 (see [publishers.md](publishers.md)).
 
 ## OpenHarmony — `hap`, `app`
 

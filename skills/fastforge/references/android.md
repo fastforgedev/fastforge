@@ -98,5 +98,5 @@ apk|aab`) skips the packaging stage; outputs land in
   needs `aapt2` under `ANDROID_HOME` (AAB: or `BUNDLETOOL`).
 - Upload options: `fastforge publish --targets playstore` for a straight
   AAB-to-track upload, or `fastforge googleplay` for full edit/track/rollout
-  control (fastforge-stores skill). fir.im / pgyer / Firebase / S3
-  distribution: fastforge-publish skill.
+  control ([googleplay.md](googleplay.md)). fir.im / pgyer / Firebase / S3
+  distribution: see [publishers.md](publishers.md).

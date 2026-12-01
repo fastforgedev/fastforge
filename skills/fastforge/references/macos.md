@@ -70,7 +70,7 @@ channel/flavor are not used in the artifact name.
   `fastforge publish --path dist/<version>/MyApp-….pkg --targets appstore`.
 - **ZIP** — copies the `.app` and compresses it with **`7z`** (must be on
   `PATH`); ideal for GitHub Releases, S3, or a download server via
-  fastforge-publish.
+  `fastforge publish` ([publishers.md](publishers.md)).
 
 ## Signing and notarization
 

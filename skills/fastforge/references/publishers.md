@@ -125,7 +125,7 @@ Creates an edit, uploads the bundle, optionally sets the track release
 (status `completed`, i.e. full rollout; name from the file name or app
 version), and commits. For track inspection use `fastforge googleplay`; staged
 rollouts and release notes need `googleplay api` or catalog track files
-(fastforge-stores skill).
+([googleplay.md](googleplay.md), [catalog.md](catalog.md)).
 
 ## `firebase` — Firebase App Distribution
 
@@ -221,7 +221,7 @@ Without a key path, altool looks for `AuthKey_<id>.p8` in its default
 Or username auth: `APPSTORE_USERNAME` + `APPSTORE_PASSWORD` (app-specific
 password), both required together. Args `key-id`/`api-key`,
 `issuer-id`/`api-issuer`, `key-path`, `username`, `password` also work.
-Upload ≠ review submission — continue in fastforge-stores.
+Upload ≠ review submission — continue with `fastforge appstore` ([appstore.md](appstore.md)).
 
 ## `appgallery` — Huawei AppGallery
 
