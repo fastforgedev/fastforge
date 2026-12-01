@@ -113,15 +113,71 @@ pub fn http_client(timeout: Option<Duration>) -> Result<reqwest::Client> {
     builder.build().context("failed to create HTTP client")
 }
 
+fn parse_tag_from_release_url(url: &str) -> Option<&str> {
+    let (_, rest) = url.rsplit_once("/releases/tag/")?;
+    let tag = rest.split(['?', '#']).next().unwrap_or_default().trim();
+    (!tag.is_empty()).then_some(tag)
+}
+
+async fn fetch_latest_release_from_redirect(client: &reqwest::Client) -> Option<Release> {
+    let target = release_target().ok()?;
+    let url = format!("https://github.com/{REPO}/releases/latest");
+    let response = client.head(&url).send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let tag_name = parse_tag_from_release_url(response.url().as_str())?.to_string();
+    let version = tag_name.trim_start_matches('v');
+    let name = archive_name(version, target);
+    let browser_download_url =
+        format!("https://github.com/{REPO}/releases/download/{tag_name}/{name}");
+    Some(Release {
+        tag_name,
+        draft: false,
+        prerelease: false,
+        assets: vec![ReleaseAsset {
+            name,
+            browser_download_url,
+            size: 0,
+        }],
+    })
+}
+
+fn resolve_github_token() -> Option<String> {
+    if let Some(token) = std::env::var("GITHUB_TOKEN").ok().filter(|t| !t.is_empty()) {
+        return Some(token);
+    }
+    let output = std::process::Command::new("gh")
+        .args(["auth", "token"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let token = String::from_utf8(output.stdout).ok()?.trim().to_string();
+    (!token.is_empty()).then_some(token)
+}
+
 /// Fetches the highest published (non-draft, non-prerelease) release that
-/// ships a prebuilt binary for this platform. Releases from the Dart era
-/// carry no binaries and are skipped.
+/// ships a prebuilt binary for this platform.
+///
+/// Prefers the GitHub web `/releases/latest` redirect when unauthenticated so
+/// shared IPs and CI runners avoid the 60 req/hr unauthenticated API limit,
+/// falling back to the GitHub API (with `GITHUB_TOKEN` or `gh auth token` if
+/// available).
 pub async fn fetch_latest_release(client: &reqwest::Client) -> Result<Option<Release>> {
+    let has_env_token = std::env::var("GITHUB_TOKEN")
+        .ok()
+        .is_some_and(|t| !t.is_empty());
+    if !has_env_token && let Some(release) = fetch_latest_release_from_redirect(client).await {
+        return Ok(Some(release));
+    }
+
     let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=100");
     let mut request = client
         .get(&url)
         .header("Accept", "application/vnd.github+json");
-    if let Some(token) = std::env::var("GITHUB_TOKEN").ok().filter(|t| !t.is_empty()) {
+    if let Some(token) = resolve_github_token() {
         request = request.bearer_auth(token);
     }
     let response = request
@@ -273,7 +329,7 @@ pub async fn execute(args: &VersionCheckArgs) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_newer;
+    use super::{is_newer, parse_tag_from_release_url};
 
     #[test]
     fn compares_versions_numerically() {
@@ -285,5 +341,25 @@ mod tests {
         assert!(!is_newer("0.6.9", "0.7.0"));
         assert!(!is_newer("1.0.0-beta.1", "1.0.0"));
         assert!(!is_newer("0.7", "0.7.0"));
+    }
+
+    #[test]
+    fn parses_tag_from_release_redirect_url() {
+        assert_eq!(
+            parse_tag_from_release_url(
+                "https://github.com/fastforgedev/fastforge/releases/tag/v0.7.0"
+            ),
+            Some("v0.7.0")
+        );
+        assert_eq!(
+            parse_tag_from_release_url(
+                "https://github.com/fastforgedev/fastforge/releases/tag/v0.7.1?foo=1#top"
+            ),
+            Some("v0.7.1")
+        );
+        assert_eq!(
+            parse_tag_from_release_url("https://github.com/fastforgedev/fastforge/releases"),
+            None
+        );
     }
 }
