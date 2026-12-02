@@ -54,13 +54,15 @@ Rust CLI 仍读取 `windows/packaging/<format>/make_config.yaml`；MSIX 还合�
 
 ## EXE
 
-### 为 Flutter 应用生成 Windows 安装程序
+### 生成 Windows 安装程序
 
-在 Windows 构建机上安装 Inno Setup 6，然后在 Flutter 项目根目录执行：
+在 Windows 构建机上安装 Inno Setup 6，然后在项目根目录执行：
 
 ```powershell
 fastforge package --targets exe
 ```
+
+EXE 是唯一被标记为安装包的 Windows 格式，默认产物名以 `-setup.exe` 结尾。原生 .NET 项目可通过 `build-args` 传入 `project`（见 [.NET Builder](../builders/dotnet.md)）；已预构建的目录也可通过 `--input-dir` 直接打包。
 
 以名称为 `my_app`、版本为 `1.2.3+4` 的项目为例，将 `dist/1.2.3+4/my_app-1.2.3+4-windows-setup.exe` 复制到与目标架构相同的干净 Windows 系统。运行安装程序并启动已安装的应用，确认插件和运行时 DLL 齐全。如需通过 Microsoft Store 分发，参见 [MSIX](#msix)。
 

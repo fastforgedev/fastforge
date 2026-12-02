@@ -32,16 +32,15 @@ Xcode 项目的工程参数建议通过工作流 `build-args` 传入，见 [Xcod
 
 ## DMG
 
-### 将 Flutter macOS 应用打包为 DMG
+### 创建 DMG 磁盘映像
 
-在 Mac 上进入 Flutter 项目根目录，先构建发布版 `.app`，再从 Flutter 构建目录读取这个应用包并生成 DMG：
+在 Mac 上进入项目根目录，构建并把发布版 `.app` 打包为 DMG：
 
 ```bash
-flutter build macos --release
-fastforge package --targets dmg --skip-build
+fastforge package --targets dmg
 ```
 
-如果当前项目已有发布版构建产物，直接执行第二条命令。也可以用 `fastforge package --targets dmg` 一次完成构建和打包。
+如果当前项目已经生成了发布版 `.app` 产物，可附加 `--skip-build` 直接对已有构建产物打包。原生 Xcode 项目建议通过工作流 `build-args` 传入 `project` 和 `scheme`（见 [Xcode Builder](../builders/xcode.md#macos)）。
 
 以名称为 `my_app`、版本为 `1.2.3+4` 的项目为例，在访达中打开 `dist/1.2.3+4/my_app-1.2.3+4-macos.dmg`。使用默认布局时，将应用拖到「应用程序」替身，推出磁盘映像，再启动已安装的副本。准备在 Mac App Store 之外分发时，参见[公证](#公证)。
 

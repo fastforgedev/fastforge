@@ -32,16 +32,15 @@ The configuration paths below (`macos/packaging/<format>/`) are the Flutter layo
 
 ## DMG
 
-### Create a DMG from a Flutter macOS app
+### Create a DMG disk image
 
-From the Flutter project root on a Mac, build the release `.app` once, then package that bundle from Flutter's build output:
+From the project root on a Mac, build and package the release `.app` bundle into a DMG:
 
 ```bash
-flutter build macos --release
-fastforge package --targets dmg --skip-build
+fastforge package --targets dmg
 ```
 
-If you already have the release build in this project, start with the second command. To build and package in one step, run `fastforge package --targets dmg`.
+If you already built the release `.app` bundle in this project, add `--skip-build` to package the existing build output directly. Native Xcode projects should pass `project` and `scheme` through workflow `build-args` (see [Xcode Builder](../builders/xcode.md#macos)).
 
 For a project named `my_app` at version `1.2.3+4`, open `dist/1.2.3+4/my_app-1.2.3+4-macos.dmg` in Finder. With the default layout, drag the app onto the Applications shortcut, eject the disk image and launch the installed copy. For distribution outside the Mac App Store, see [Notarization](#notarization).
 

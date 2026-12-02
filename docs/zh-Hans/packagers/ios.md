@@ -15,18 +15,18 @@ Fastforge 构建并整理 iOS 应用产物，输出格式为 [IPA](#ipa)。构�
 
 ## IPA
 
-### 为 TestFlight 构建签名的 Flutter IPA
+### 为 TestFlight 构建签名的 IPA
 
-在 Mac 上打开 Xcode，为 Runner target 选择 Apple 开发者团队，并使用已注册的 Bundle ID 配置签名。将[导出配置示例](#签名)保存为 `ios/ExportOptions.plist`。分发到 TestFlight 时，使用 App Store Connect 导出方式，并填写团队的签名配置。
+在 Mac 上打开 Xcode，为应用 target 选择 Apple 开发者团队，并使用已注册的 Bundle ID 配置签名。将[导出配置示例](#签名)保存到项目中（例如 `ExportOptions.plist` 或 Flutter 项目的 `ios/ExportOptions.plist`）。分发到 TestFlight 时，使用 App Store Connect 导出方式，并填写团队的签名配置。
 
-在 Flutter 项目根目录执行：
+在项目根目录执行：
 
 ```bash
 fastforge package --targets ipa \
   --build-export-options-plist ios/ExportOptions.plist
 ```
 
-以名称为 `my_app`、版本为 `1.2.3+4` 的项目为例，签名后的文件为 `dist/1.2.3+4/my_app-1.2.3+4-ios.ipa`。按[发布到 App Store](#发布到-app-store)中的步骤上传，等待 TestFlight 处理。
+原生 Xcode 项目还需传入 `project` 和 `scheme`（建议通过工作流 `build-args` 配置，见 [Xcode Builder](../builders/xcode.md)）。以名称为 `my_app`、版本为 `1.2.3+4` 的项目为例，签名后的文件为 `dist/1.2.3+4/my_app-1.2.3+4-ios.ipa`。按[发布到 App Store](#发布到-app-store)中的步骤上传，等待 TestFlight 处理。
 
 ### 其他导出方式
 

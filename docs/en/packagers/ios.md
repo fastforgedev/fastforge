@@ -15,18 +15,18 @@ Both paths require export configuration, except for an unsigned Flutter IPA. Xco
 
 ## IPA
 
-### Build a signed Flutter IPA for TestFlight
+### Build a signed IPA for TestFlight
 
-On a Mac with Xcode, configure signing for the Runner target using your Apple Developer team and the app's registered bundle ID. Save the [export options plist](#signing) as `ios/ExportOptions.plist`. For TestFlight, use the App Store Connect export method and your team's signing settings.
+On a Mac with Xcode, configure signing for your app target using your Apple Developer team and the app's registered bundle ID. Save the [export options plist](#signing) in your project (for example, `ExportOptions.plist` or `ios/ExportOptions.plist`). For TestFlight, use the App Store Connect export method and your team's signing settings.
 
-From the Flutter project root, run:
+From the project root, run:
 
 ```bash
 fastforge package --targets ipa \
   --build-export-options-plist ios/ExportOptions.plist
 ```
 
-For a project named `my_app` at version `1.2.3+4`, the signed file is `dist/1.2.3+4/my_app-1.2.3+4-ios.ipa`. Continue to [Publish to the App Store](#publish-to-the-app-store) to upload it for TestFlight processing.
+For native Xcode projects, also supply `project` and `scheme` (recommended through workflow `build-args`; see [Xcode Builder](../builders/xcode.md)). For a project named `my_app` at version `1.2.3+4`, the signed file is `dist/1.2.3+4/my_app-1.2.3+4-ios.ipa`. Continue to [Publish to the App Store](#publish-to-the-app-store) to upload it for TestFlight processing.
 
 ### Other export options
 
