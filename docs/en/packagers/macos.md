@@ -32,11 +32,22 @@ The configuration paths below (`macos/packaging/<format>/`) are the Flutter layo
 
 ## DMG
 
-DMG is a common disk image distribution format for macOS. The current release uses the built-in DMG maker and no longer requires the globally installed `appdmg` Node.js tool.
+### Create a DMG from a Flutter macOS app
+
+From the Flutter project root on a Mac, build the release `.app` once, then package that bundle from Flutter's build output:
 
 ```bash
-fastforge package --targets dmg
+flutter build macos --release
+fastforge package --targets dmg --skip-build
 ```
+
+If you already have the release build in this project, start with the second command. To build and package in one step, run `fastforge package --targets dmg`.
+
+For a project named `my_app` at version `1.2.3+4`, open `dist/1.2.3+4/my_app-1.2.3+4-macos.dmg` in Finder. With the default layout, drag the app onto the Applications shortcut, eject the disk image and launch the installed copy. For distribution outside the Mac App Store, see [Notarization](#notarization).
+
+### Customize the disk image
+
+Fastforge includes its own DMG maker and accepts an appdmg-style layout file.
 
 The contents of `macos/packaging/dmg/` (background, icons, and so on) are copied next to the `.app`. If `macos/packaging/dmg/make_config.yaml` exists, it is used as an appdmg-style specification, with paths relative to that directory. The keys are `title` and `contents` (both required), `icon`, `background`, `background-color`, `icon-size`, `window` (`position`, `size`), `format` (default `UDZO`), `filesystem` (`HFS+` or `APFS`), and `code-sign` (`signing-identity`, optional `identifier` and `timestamp`), which signs the DMG with `codesign`. Fastforge also reads `notarize` (see [Notarization](#notarization)). Unknown keys fail packaging; the older appdmg format with `app` and `icons` is also accepted. Otherwise Fastforge uses a default layout with the app and an `/Applications` link, plus `background.png` when present.
 

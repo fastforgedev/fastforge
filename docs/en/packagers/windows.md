@@ -54,9 +54,19 @@ The Rust CLI still reads `windows/packaging/<format>/make_config.yaml`, and MSIX
 
 ## EXE
 
-EXE creates an installer with Inno Setup. It is the only format marked as an installer, so the default artifact name ends in `-setup.exe`.
+### Build a Windows installer for a Flutter app
 
-Requires Inno Setup 6. Fastforge resolves `ISCC.exe` from `INNO_SETUP_PATH`, then `C:\Program Files (x86)\Inno Setup 6`, then `iscc` on `PATH`. `INNO_SETUP_PATH` can also be set in `.fastforge/config.yaml`'s `env:`. The compiler receives the output directory and file name explicitly, so a raw script uses the configured artifact name too.
+Install Inno Setup 6 on the Windows build machine. From the Flutter project root, run:
+
+```powershell
+fastforge package --targets exe
+```
+
+For a project named `my_app` at version `1.2.3+4`, copy `dist/1.2.3+4/my_app-1.2.3+4-windows-setup.exe` to a clean Windows machine of the target architecture. Run the installer and launch the installed app to check that its plugins and runtime DLLs are included. For Microsoft Store distribution, see [MSIX](#msix).
+
+### Customize the Inno Setup installer
+
+Fastforge resolves `ISCC.exe` from `INNO_SETUP_PATH`, then `C:\Program Files (x86)\Inno Setup 6`, then `iscc` on `PATH`. `INNO_SETUP_PATH` can also be set in `.fastforge/config.yaml`'s `env:`. The compiler receives the output directory and file name explicitly, so a raw script uses the configured artifact name too.
 
 A minimal `exe/setup.iss`:
 

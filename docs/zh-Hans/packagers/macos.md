@@ -32,11 +32,22 @@ Xcode 项目的工程参数建议通过工作流 `build-args` 传入，见 [Xcod
 
 ## DMG
 
-DMG 是 macOS 常用的磁盘映像分发格式。当前版本使用内置 DMG maker，不再要求全局安装 `appdmg` Node.js 工具。
+### 将 Flutter macOS 应用打包为 DMG
+
+在 Mac 上进入 Flutter 项目根目录，先构建发布版 `.app`，再从 Flutter 构建目录读取这个应用包并生成 DMG：
 
 ```bash
-fastforge package --targets dmg
+flutter build macos --release
+fastforge package --targets dmg --skip-build
 ```
+
+如果当前项目已有发布版构建产物，直接执行第二条命令。也可以用 `fastforge package --targets dmg` 一次完成构建和打包。
+
+以名称为 `my_app`、版本为 `1.2.3+4` 的项目为例，在访达中打开 `dist/1.2.3+4/my_app-1.2.3+4-macos.dmg`。使用默认布局时，将应用拖到「应用程序」替身，推出磁盘映像，再启动已安装的副本。准备在 Mac App Store 之外分发时，参见[公证](#公证)。
+
+### 自定义磁盘映像
+
+Fastforge 内置 DMG 制作工具，支持 appdmg 风格的布局文件。
 
 `macos/packaging/dmg/` 中的内容（背景图、图标等）会被复制到 `.app` 旁边。如果存在 `macos/packaging/dmg/make_config.yaml`，它会作为 appdmg 风格的规格使用，路径相对于该目录。可用的键为 `title` 和 `contents`（均为必填）、`icon`、`background`、`background-color`、`icon-size`、`window`（`position`、`size`）、`format`（默认 `UDZO`）、`filesystem`（`HFS+` 或 `APFS`），以及 `code-sign`（`signing-identity`，可选 `identifier` 和 `timestamp`），后者会用 `codesign` 为 DMG 签名。Fastforge 还会读取 `notarize`（见[公证](#公证)）。未知的键会导致打包失败；也接受带 `app` 和 `icons` 的旧版 appdmg 格式。否则使用默认布局：应用和 `/Applications` 链接，存在 `background.png` 时一并使用。
 

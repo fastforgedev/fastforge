@@ -15,14 +15,20 @@ Fastforge 构建并整理 iOS 应用产物，输出格式为 [IPA](#ipa)。构�
 
 ## IPA
 
-IPA 是 iOS 应用的归档分发格式。
+### 为 TestFlight 构建签名的 Flutter IPA
 
-Flutter 项目需要提供 export options plist：
+在 Mac 上打开 Xcode，为 Runner target 选择 Apple 开发者团队，并使用已注册的 Bundle ID 配置签名。将[导出配置示例](#签名)保存为 `ios/ExportOptions.plist`。分发到 TestFlight 时，使用 App Store Connect 导出方式，并填写团队的签名配置。
+
+在 Flutter 项目根目录执行：
 
 ```bash
 fastforge package --targets ipa \
   --build-export-options-plist ios/ExportOptions.plist
 ```
+
+以名称为 `my_app`、版本为 `1.2.3+4` 的项目为例，签名后的文件为 `dist/1.2.3+4/my_app-1.2.3+4-ios.ipa`。按[发布到 App Store](#发布到-app-store)中的步骤上传，等待 TestFlight 处理。
+
+### 其他导出方式
 
 也可以通过 `--flutter-build-args export-method=app-store` 指定导出方式。完整参数见 [Flutter Builder](../builders/flutter.md)。
 
@@ -79,8 +85,10 @@ fastforge build \
 
 ### 发布到 App Store
 
+先[配置 App Store Connect 凭证](../publishers/appstore.md)，再上传上例生成的签名 IPA：
+
 ```bash
-fastforge publish --path dist/<version>/<artifact>.ipa --targets appstore
+fastforge publish --path dist/1.2.3+4/my_app-1.2.3+4-ios.ipa --targets appstore
 ```
 
 凭证、上传和审核流程见 [App Store 发布器](../publishers/appstore.md)与 [App Store Connect](../stores/appstore.md)。

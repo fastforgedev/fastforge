@@ -15,16 +15,22 @@ Both paths require export configuration, except for an unsigned Flutter IPA. Xco
 
 ## IPA
 
-IPA is the archive distribution format for iOS applications.
+### Build a signed Flutter IPA for TestFlight
 
-For a Flutter project, provide an export options plist:
+On a Mac with Xcode, configure signing for the Runner target using your Apple Developer team and the app's registered bundle ID. Save the [export options plist](#signing) as `ios/ExportOptions.plist`. For TestFlight, use the App Store Connect export method and your team's signing settings.
+
+From the Flutter project root, run:
 
 ```bash
 fastforge package --targets ipa \
   --build-export-options-plist ios/ExportOptions.plist
 ```
 
-Or use an export method through `--flutter-build-args export-method=app-store`. See [Flutter Builder](../builders/flutter.md) for all options.
+For a project named `my_app` at version `1.2.3+4`, the signed file is `dist/1.2.3+4/my_app-1.2.3+4-ios.ipa`. Continue to [Publish to the App Store](#publish-to-the-app-store) to upload it for TestFlight processing.
+
+### Other export options
+
+You can also specify an export method through `--flutter-build-args export-method=app-store`. See [Flutter Builder](../builders/flutter.md) for all options.
 
 To package without signing, for example to sign the IPA later or for a CI check, use `--flutter-build-args no-codesign`. No export configuration is needed: Flutter stops after the Xcode archive, and Fastforge wraps its `.app` as `Payload/<name>.app` in the IPA.
 
@@ -79,8 +85,10 @@ fastforge build \
 
 ### Publish to the App Store
 
+[Configure App Store Connect credentials](../publishers/appstore.md), then upload the signed IPA from the example above:
+
 ```bash
-fastforge publish --path dist/<version>/<artifact>.ipa --targets appstore
+fastforge publish --path dist/1.2.3+4/my_app-1.2.3+4-ios.ipa --targets appstore
 ```
 
 See the [App Store publisher](../publishers/appstore.md) and [App Store Connect](../stores/appstore.md) for credentials, uploads, and review workflows.

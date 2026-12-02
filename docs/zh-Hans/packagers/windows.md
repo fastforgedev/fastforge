@@ -54,9 +54,19 @@ Rust CLI 仍读取 `windows/packaging/<format>/make_config.yaml`；MSIX 还合�
 
 ## EXE
 
-EXE 使用 Inno Setup 生成安装程序。它是唯一被标记为安装包的格式，因此默认产物名以 `-setup.exe` 结尾。
+### 为 Flutter 应用生成 Windows 安装程序
 
-需要 Inno Setup 6。Fastforge 依次从 `INNO_SETUP_PATH`、`C:\Program Files (x86)\Inno Setup 6`、`PATH` 中的 `iscc` 查找编译器。`INNO_SETUP_PATH` 也可放在 `.fastforge/config.yaml` 的 `env:` 中。编译时显式指定输出目录和文件名，因此原生脚本也使用配置的产物名。
+在 Windows 构建机上安装 Inno Setup 6，然后在 Flutter 项目根目录执行：
+
+```powershell
+fastforge package --targets exe
+```
+
+以名称为 `my_app`、版本为 `1.2.3+4` 的项目为例，将 `dist/1.2.3+4/my_app-1.2.3+4-windows-setup.exe` 复制到与目标架构相同的干净 Windows 系统。运行安装程序并启动已安装的应用，确认插件和运行时 DLL 齐全。如需通过 Microsoft Store 分发，参见 [MSIX](#msix)。
+
+### 自定义 Inno Setup 安装程序
+
+Fastforge 依次从 `INNO_SETUP_PATH`、`C:\Program Files (x86)\Inno Setup 6`、`PATH` 中的 `iscc` 查找编译器。`INNO_SETUP_PATH` 也可放在 `.fastforge/config.yaml` 的 `env:` 中。编译时显式指定输出目录和文件名，因此原生脚本也使用配置的产物名。
 
 最小 `exe/setup.iss` 示例：
 
