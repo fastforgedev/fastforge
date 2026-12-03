@@ -149,26 +149,48 @@ fn unsigned_pkg_path(output_file: &Path) -> PathBuf {
     output_file.with_file_name(format!("{}-unsigned.pkg", stem))
 }
 
-/// `xcrun` arguments for productbuild, in Dart's order: `--scripts` is
-/// appended after the output path.
+/// `xcrun` arguments for `pkgbuild --scripts` when install scripts are set.
+fn pkgbuild_args(
+    app_path: &Path,
+    install_path: Option<&str>,
+    scripts: &str,
+    component_path: &Path,
+) -> Vec<OsString> {
+    vec![
+        "pkgbuild".into(),
+        "--component".into(),
+        app_path.into(),
+        "--install-location".into(),
+        install_path.unwrap_or("/Applications/").into(),
+        "--scripts".into(),
+        scripts.into(),
+        component_path.into(),
+    ]
+}
+
+/// `xcrun` arguments for `productbuild`: wraps a `pkgbuild` component package
+/// when `scripts` is set, or packages the `.app` component directly otherwise.
 fn productbuild_args(
     app_path: &Path,
     install_path: Option<&str>,
     unsigned_path: &Path,
-    scripts: Option<&str>,
+    component_path: Option<&Path>,
 ) -> Vec<OsString> {
-    let mut args: Vec<OsString> = vec![
+    if let Some(component_path) = component_path {
+        return vec![
+            "productbuild".into(),
+            "--package".into(),
+            component_path.into(),
+            unsigned_path.into(),
+        ];
+    }
+    vec![
         "productbuild".into(),
         "--component".into(),
         app_path.into(),
         install_path.unwrap_or("/Applications/").into(),
         unsigned_path.into(),
-    ];
-    if let Some(scripts) = scripts {
-        args.push("--scripts".into());
-        args.push(scripts.into());
-    }
-    args
+    ]
 }
 
 /// `xcrun` arguments for the single productbuild run of App Store mode: the
@@ -344,12 +366,32 @@ impl AppPackager for MacOSPkgPackager {
         let output_file = config.output_file()?;
         let unsigned_path = unsigned_pkg_path(&output_file);
 
-        run(Command::new("xcrun").args(productbuild_args(
+        let component_path = if let Some(scripts) = self.scripts.as_deref() {
+            let path = output_file.with_file_name(format!(
+                "{}-component.pkg",
+                output_file.file_stem().unwrap_or_default().to_string_lossy()
+            ));
+            run(Command::new("xcrun").args(pkgbuild_args(
+                app_path,
+                self.install_path.as_deref(),
+                scripts,
+                &path,
+            )))?;
+            Some(path)
+        } else {
+            None
+        };
+
+        let build_result = run(Command::new("xcrun").args(productbuild_args(
             app_path,
             self.install_path.as_deref(),
             &unsigned_path,
-            self.scripts.as_deref(),
-        )))?;
+            component_path.as_deref(),
+        )));
+        if let Some(path) = &component_path {
+            let _ = std::fs::remove_file(path);
+        }
+        build_result?;
 
         // Fix the pkg metadata (expand → edit → flatten), mirroring Dart.
         // `productbuild --component` output has two problems:
@@ -651,27 +693,39 @@ mod tests {
     }
 
     #[test]
-    fn scripts_are_appended_after_output_like_dart() {
-        let args = productbuild_args(
+    fn scripts_use_pkgbuild_and_productbuild_package() {
+        let comp = pkgbuild_args(
+            Path::new("build/Demo.app"),
+            None,
+            "macos/packaging/pkg/scripts",
+            Path::new("dist/demo-component.pkg"),
+        );
+        assert_eq!(
+            strings(&comp),
+            vec![
+                "pkgbuild",
+                "--component",
+                "build/Demo.app",
+                "--install-location",
+                "/Applications/",
+                "--scripts",
+                "macos/packaging/pkg/scripts",
+                "dist/demo-component.pkg",
+            ]
+        );
+        let prod = productbuild_args(
             Path::new("build/Demo.app"),
             None,
             Path::new("dist/demo-unsigned.pkg"),
-            Some("macos/packaging/pkg/scripts"),
+            Some(Path::new("dist/demo-component.pkg")),
         );
-        let args: Vec<String> = args
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
         assert_eq!(
-            args,
+            strings(&prod),
             vec![
                 "productbuild",
-                "--component",
-                "build/Demo.app",
-                "/Applications/",
+                "--package",
+                "dist/demo-component.pkg",
                 "dist/demo-unsigned.pkg",
-                "--scripts",
-                "macos/packaging/pkg/scripts",
             ]
         );
     }

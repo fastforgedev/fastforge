@@ -32,16 +32,44 @@ class AppPackageMakerPkg extends AppPackageMaker {
       ),
     );
 
-    final pkgBuild = [
+    File? componentPkgFile;
+    var pkgBuild = [
       'productbuild',
       '--component',
       appFile.path,
       makeConfig.installPath ?? '/Applications/',
       unsignedPkgFile.path,
     ];
-    if (null != makeConfig.scriptsPath) {
-      pkgBuild.add('--scripts');
-      pkgBuild.add(makeConfig.scriptsPath!);
+    if (makeConfig.scriptsPath != null) {
+      componentPkgFile = File(
+        outputFile.path.replaceFirst(
+          '.$packageFormat',
+          '-component.$packageFormat',
+        ),
+      );
+      await $('xcrun', [
+        'pkgbuild',
+        '--component',
+        appFile.path,
+        '--install-location',
+        makeConfig.installPath ?? '/Applications/',
+        '--scripts',
+        makeConfig.scriptsPath!,
+        componentPkgFile.path,
+      ]).then((result) {
+        if (result.exitCode != 0) {
+          throw MakeError(
+            'pkgbuild failed with exit code ${result.exitCode}: '
+            '${result.stderr ?? result.stdout}',
+          );
+        }
+      });
+      pkgBuild = [
+        'productbuild',
+        '--package',
+        componentPkgFile.path,
+        unsignedPkgFile.path,
+      ];
     }
 
     await $('xcrun', pkgBuild).then((result) {
@@ -52,6 +80,9 @@ class AppPackageMakerPkg extends AppPackageMaker {
         );
       }
     });
+    if (componentPkgFile != null && componentPkgFile.existsSync()) {
+      componentPkgFile.deleteSync();
+    }
 
     // 修复 pkg 元数据：expand → 编辑 → flatten
     // productbuild --component 生成的包有两个问题：
