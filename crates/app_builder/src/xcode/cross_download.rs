@@ -12,7 +12,6 @@ use std::time::Duration;
 /// GitHub repository hosting prebuilt `crossxcodebuild` releases.
 pub const CROSSXCODEBUILD_REPO: &str = "crossswift/crossswift";
 
-const GITHUB_API_BASE: &str = "https://api.github.com";
 const GITHUB_RELEASE_BASE: &str = "https://github.com";
 const USER_AGENT: &str = concat!("fastforge/", env!("CARGO_PKG_VERSION"));
 
@@ -400,11 +399,21 @@ fn build_http_client(token: Option<&str>) -> Result<reqwest::blocking::Client, B
         .map_err(|e| BuildError::Io(format!("Failed to create HTTP client: {e}")))
 }
 
+/// Extracts the release tag from a redirected GitHub release URL such as
+/// `https://github.com/crossswift/crossswift/releases/tag/v0.0.1`.
+fn parse_tag_from_release_url(url: &str) -> Option<String> {
+    let (_, rest) = url.split_once("/releases/tag/")?;
+    let tag = rest.split(['?', '#']).next()?.trim().trim_end_matches('/');
+    (!tag.is_empty()).then(|| tag.to_string())
+}
+
 fn fetch_latest_tag(client: &reqwest::blocking::Client) -> Result<String, BuildError> {
-    let url = format!("{GITHUB_API_BASE}/repos/{CROSSXCODEBUILD_REPO}/releases/latest");
+    // Follow the public `/releases/latest` redirect instead of hitting
+    // `api.github.com` so unauthenticated local builds are not subject to the
+    // 60 req/hr GitHub REST API rate limit.
+    let url = format!("{GITHUB_RELEASE_BASE}/{CROSSXCODEBUILD_REPO}/releases/latest");
     let resp = client
         .get(&url)
-        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .send()
         .map_err(|e| {
             BuildError::Io(format!(
@@ -412,22 +421,14 @@ fn fetch_latest_tag(client: &reqwest::blocking::Client) -> Result<String, BuildE
             ))
         })?
         .error_for_status()
-        .map_err(|e| BuildError::Io(format!("GitHub API error querying {url}: {e}")))?;
+        .map_err(|e| BuildError::Io(format!("HTTP error querying {url}: {e}")))?;
 
-    let json: serde_json::Value = resp
-        .json()
-        .map_err(|e| BuildError::Io(format!("Failed to parse GitHub release response: {e}")))?;
-
-    json.get("tag_name")
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .ok_or_else(|| {
-            BuildError::Io(format!(
-                "Latest release response from {CROSSXCODEBUILD_REPO} did not contain a `tag_name`"
-            ))
-        })
+    let final_url = resp.url().as_str();
+    parse_tag_from_release_url(final_url).ok_or_else(|| {
+        BuildError::Io(format!(
+            "Could not determine latest crossxcodebuild release tag from '{final_url}'"
+        ))
+    })
 }
 
 fn download_in_thread(
@@ -483,7 +484,7 @@ fn download_in_thread(
         ))
     })?;
 
-    let tmp_archive = version_dir.join(format!(".{asset_name}.part-{}", std::process::id()));
+    let tmp_archive = version_dir.join(format!(".part-{}-{asset_name}", std::process::id()));
     let download_result = (|| -> Result<String, BuildError> {
         let mut out = std::fs::File::create(&tmp_archive).map_err(|e| {
             BuildError::Io(format!(
@@ -589,6 +590,28 @@ mod tests {
         assert_eq!(normalize_release_tag("latest"), None);
         assert_eq!(normalize_release_tag("LATEST"), None);
         assert_eq!(normalize_release_tag("   "), None);
+    }
+
+    #[test]
+    fn parses_tag_from_release_redirect_url() {
+        assert_eq!(
+            parse_tag_from_release_url(
+                "https://github.com/crossswift/crossswift/releases/tag/v0.0.1"
+            )
+            .as_deref(),
+            Some("v0.0.1")
+        );
+        assert_eq!(
+            parse_tag_from_release_url(
+                "https://github.com/crossswift/crossswift/releases/tag/v0.1.0?foo=1#top"
+            )
+            .as_deref(),
+            Some("v0.1.0")
+        );
+        assert_eq!(
+            parse_tag_from_release_url("https://github.com/crossswift/crossswift/releases"),
+            None
+        );
     }
 
     #[test]
