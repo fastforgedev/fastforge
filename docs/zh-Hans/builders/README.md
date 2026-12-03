@@ -21,7 +21,7 @@
 
 1. Flutter 项目（根目录含 `pubspec.yaml`）：选择 Flutter Builder。
 2. 原生 `macos` 或 `ios` 项目：选择 Xcode Builder（Apple `xcodebuild`）。
-3. 原生 Xcode 工程（含 `.xcodeproj` / `.xcworkspace` 或传入 Xcode 构建参数）面向 `windows`、`linux`、`web`、`android` 或 `ohos`：通过 CrossXcodeBuild（`libnativeapi/crossswift`）选择 Xcode Builder。
+3. 原生 Xcode 工程（含 `.xcodeproj` / `.xcworkspace` 或传入 Xcode 构建参数）面向 `windows`、`linux`、`web`、`android` 或 `ohos`：通过 CrossXcodeBuild（`crossswift/crossswift`）选择 Xcode Builder。
 4. 原生 `android` 项目：选择 Gradle Builder。
 5. 原生 `windows` 项目：选择 .NET Builder。
 6. 其他非 Flutter 平台：报错，这些平台需要 Flutter 或 Xcode 项目。

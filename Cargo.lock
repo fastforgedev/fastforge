@@ -723,13 +723,19 @@ dependencies = [
 name = "fastforge_app_builder"
 version = "0.1.0"
 dependencies = [
+ "dirs",
  "fastforge_core",
+ "flate2",
  "glob",
+ "reqwest 0.13.4",
  "serde",
  "serde_json",
  "serde_yaml",
  "serial_test",
+ "sha2 0.10.9",
+ "tar",
  "tempfile",
+ "zip",
 ]
 
 [[package]]
@@ -2445,6 +2451,7 @@ checksum = "219c5811de6525e5416c7d5d53bb656d3afdbc6c5af816e0802bcfa42dbdc1c3"
 dependencies = [
  "base64",
  "bytes",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "http",

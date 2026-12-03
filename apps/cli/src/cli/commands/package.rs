@@ -1354,10 +1354,10 @@ fn read_app_name_from_ipa(ipa_path: &std::path::Path) -> Result<(String, String,
     Ok((name, version, build_number))
 }
 
-// ─── CrossXcodeBuild (libnativeapi/crossswift) project support ───────────────
+// ─── CrossXcodeBuild (crossswift/crossswift) project support ─────────────────
 
 /// Whether a non-Flutter project targeting `platform` should be built with
-/// CrossXcodeBuild (`libnativeapi/crossswift`) instead of Gradle/.NET.
+/// CrossXcodeBuild (`crossswift/crossswift`) instead of Gradle/.NET.
 pub(crate) fn is_cross_xcode_project(build_args: &Map<String, Value>, platform: Platform) -> bool {
     is_cross_xcode_project_in(build_args, platform, Path::new("."))
 }
@@ -1402,6 +1402,7 @@ fn is_cross_xcode_project_in(
         "nativeapi-path",
         "xcodebuild-path",
         "crossxcodebuild-path",
+        "crossxcodebuild-version",
         "scheme",
         "xcode-target",
     ]
@@ -1444,7 +1445,7 @@ fn is_cross_xcode_project_in(
 }
 
 /// Package an Xcode project for a non-Apple platform (`windows`, `linux`,
-/// `web`, `android`, `ohos`) using CrossXcodeBuild (`libnativeapi/crossswift`).
+/// `web`, `android`, `ohos`) using CrossXcodeBuild (`crossswift/crossswift`).
 #[allow(clippy::too_many_arguments)]
 pub fn package_cross_xcode_artifact(
     platform_str: &str,

@@ -1,4 +1,5 @@
 pub mod cross;
+pub mod cross_download;
 pub mod helpers;
 pub mod ios;
 pub mod macos;

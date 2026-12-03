@@ -1,5 +1,5 @@
 //! Cross-platform Xcode project builder powered by CrossXcodeBuild
-//! (`libnativeapi/crossswift`).
+//! (`crossswift/crossswift`).
 //!
 //! Compiles unmodified `.xcodeproj` / `.xcworkspace` projects for non-Apple
 //! targets: Windows, Linux, WebAssembly (`web`), Android, and HarmonyOS
@@ -15,6 +15,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::str::FromStr;
 
+use super::cross_download::{
+    CROSSXCODEBUILD_REPO, ensure_crossxcodebuild_downloaded, find_cached_binary,
+    is_auto_download_disabled, normalize_release_tag, tools_cache_dir,
+};
 use super::helpers::{extract_optional_str, run};
 
 /// Supported non-Apple target platforms for CrossXcodeBuild.
@@ -57,7 +61,7 @@ pub fn builder_name(platform: Platform) -> Option<&'static str> {
 
 /// Whether `host` can execute a CrossXcodeBuild build for `target`.
 ///
-/// Mirrors `TargetPlatform.canBuildOnCurrentHost` in `libnativeapi/crossswift`:
+/// Mirrors `TargetPlatform.canBuildOnCurrentHost` in `crossswift/crossswift`:
 /// Windows and Linux desktop binaries build natively on the matching host;
 /// WebAssembly, Android, and HarmonyOS cross-compile from macOS or Linux.
 pub fn is_host_supported(target: Platform, host: Option<Platform>) -> bool {
@@ -71,7 +75,7 @@ pub fn is_host_supported(target: Platform, host: Option<Platform>) -> bool {
     }
 }
 
-/// Resolved command invocation for CrossXcodeBuild (`libnativeapi/crossswift`).
+/// Resolved command invocation for CrossXcodeBuild (`crossswift/crossswift`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CrossXcodeBuildCommand {
     pub program: PathBuf,
@@ -243,13 +247,20 @@ fn is_crossswift_xcodebuild(path: &Path, environment: Option<&HashMap<String, St
 /// Resolution order:
 /// 1. `xcodebuild-path` / `crossxcodebuild-path` build argument.
 /// 2. `CROSSXCODEBUILD_PATH` / `CROSSXCODEBUILD` environment variable.
-/// 3. `crossxcodebuild` executable on `PATH`.
-/// 4. `xcodebuild` executable on `PATH` (directly on Windows/Linux; on macOS
+/// 3. Pinned version via `crossxcodebuild-version` build argument or
+///    `CROSSXCODEBUILD_VERSION` environment variable (resolved from the local
+///    tool cache `~/.fastforge/tools/crossxcodebuild/<tag>/`, downloading from
+///    `crossswift/crossswift` GitHub Releases if not cached).
+/// 4. `crossxcodebuild` executable on `PATH`.
+/// 5. `xcodebuild` executable on `PATH` (directly on Windows/Linux; on macOS
 ///    only when `xcodebuild -version` reports `CrossSwift` so Apple's
 ///    `/usr/bin/xcodebuild` is never invoked by mistake).
-/// 5. `swift run --package-path <crossswift-path> xcodebuild` using the
+/// 6. `swift run --package-path <crossswift-path> xcodebuild` using the
 ///    `crossswift-path` build argument or `CROSS_SWIFTUI_PATH` environment
 ///    variable.
+/// 7. Cached binary under `~/.fastforge/tools/crossxcodebuild/` or automatic
+///    download of the latest release from `crossswift/crossswift` (unless
+///    `CROSSXCODEBUILD_NO_DOWNLOAD=1` is set).
 pub fn resolve_cross_xcodebuild_command(
     config: &BuildConfig,
     environment: Option<&HashMap<String, String>>,
@@ -270,6 +281,34 @@ pub fn resolve_cross_xcodebuild_command(
     {
         return Ok(CrossXcodeBuildCommand {
             program: PathBuf::from(explicit),
+            prefix_args: Vec::new(),
+        });
+    }
+
+    let pinned_tag = extract_optional_str(config, "crossxcodebuild-version")
+        .map(ToString::to_string)
+        .or_else(|| lookup_env("CROSSXCODEBUILD_VERSION", environment))
+        .and_then(|raw| normalize_release_tag(&raw));
+
+    if let Some(tag) = pinned_tag {
+        if let Some(cache_dir) = tools_cache_dir(environment)
+            && let Some(cached) = find_cached_binary(&cache_dir, Some(&tag))
+        {
+            return Ok(CrossXcodeBuildCommand {
+                program: cached,
+                prefix_args: Vec::new(),
+            });
+        }
+        if is_auto_download_disabled(environment) {
+            return Err(BuildError::Io(format!(
+                "CrossXcodeBuild {tag} is not cached and automatic download is disabled \
+                 (`CROSSXCODEBUILD_NO_DOWNLOAD`). Install `crossxcodebuild` {tag} from \
+                 https://github.com/{CROSSXCODEBUILD_REPO}/releases or unset `CROSSXCODEBUILD_NO_DOWNLOAD`."
+            )));
+        }
+        let downloaded = ensure_crossxcodebuild_downloaded(Some(&tag), environment)?;
+        return Ok(CrossXcodeBuildCommand {
+            program: downloaded,
             prefix_args: Vec::new(),
         });
     }
@@ -315,12 +354,29 @@ pub fn resolve_cross_xcodebuild_command(
         });
     }
 
-    Err(BuildError::Io(
-        "Could not locate CrossXcodeBuild (`libnativeapi/crossswift`). \
-         Install `crossxcodebuild` (or CrossSwift's `xcodebuild` on Windows/Linux) on PATH, \
-         pass `xcodebuild-path` / `CROSSXCODEBUILD_PATH`, or set `crossswift-path` / `CROSS_SWIFTUI_PATH`."
-            .to_string(),
-    ))
+    if let Some(cache_dir) = tools_cache_dir(environment)
+        && let Some(cached) = find_cached_binary(&cache_dir, None)
+    {
+        return Ok(CrossXcodeBuildCommand {
+            program: cached,
+            prefix_args: Vec::new(),
+        });
+    }
+
+    if !is_auto_download_disabled(environment) {
+        let downloaded = ensure_crossxcodebuild_downloaded(None, environment)?;
+        return Ok(CrossXcodeBuildCommand {
+            program: downloaded,
+            prefix_args: Vec::new(),
+        });
+    }
+
+    Err(BuildError::Io(format!(
+        "Could not locate CrossXcodeBuild (`{CROSSXCODEBUILD_REPO}`). \
+         Install `crossxcodebuild` from https://github.com/{CROSSXCODEBUILD_REPO}/releases on PATH, \
+         pass `xcodebuild-path` / `CROSSXCODEBUILD_PATH`, set `crossswift-path` / `CROSS_SWIFTUI_PATH`, \
+         or unset `CROSSXCODEBUILD_NO_DOWNLOAD` to allow automatic download."
+    )))
 }
 
 fn parse_optional_bool(config: &BuildConfig, key: &str) -> Result<bool, BuildError> {
@@ -365,7 +421,7 @@ fn validate_optional_nonempty_str<'a>(
 // ─── CrossXcodeBuilder ────────────────────────────────────────────────────────
 
 /// An [`AppBuilder`] for building Xcode projects for non-Apple platforms via
-/// CrossXcodeBuild (`libnativeapi/crossswift`).
+/// CrossXcodeBuild (`crossswift/crossswift`).
 ///
 /// Supported platforms: `windows`, `linux`, `web` (WebAssembly), `android`,
 /// and `ohos` (HarmonyOS).
@@ -699,7 +755,7 @@ impl AppBuilder for CrossXcodeBuilder {
 
 // ─── CrossXcodeAppBuilder ─────────────────────────────────────────────────────
 
-/// High-level runner for CrossXcodeBuild (`libnativeapi/crossswift`).
+/// High-level runner for CrossXcodeBuild (`crossswift/crossswift`).
 #[derive(Default)]
 pub struct CrossXcodeAppBuilder;
 
@@ -711,8 +767,18 @@ impl CrossXcodeAppBuilder {
         config: &BuildConfig,
         environment: Option<&HashMap<String, String>>,
     ) -> Option<CrossXcodeProjectMetadata> {
-        let builder = CrossXcodeBuilder::new(platform);
         let tool = resolve_cross_xcodebuild_command(config, environment).ok()?;
+        self.inspect_metadata_with_command(platform, &tool, config, environment)
+    }
+
+    fn inspect_metadata_with_command(
+        &self,
+        platform: Platform,
+        tool: &CrossXcodeBuildCommand,
+        config: &BuildConfig,
+        environment: Option<&HashMap<String, String>>,
+    ) -> Option<CrossXcodeProjectMetadata> {
+        let builder = CrossXcodeBuilder::new(platform);
         let common = builder.common_arguments(config).ok()?;
 
         let mut cmd = tool.to_command();
@@ -766,7 +832,7 @@ impl CrossXcodeAppBuilder {
         // Query build settings before building so we know the staged product
         // name, executable name, version, and effective BUILT_PRODUCTS_DIR.
         let metadata = self
-            .inspect_metadata(parsed_platform, &config, environment.as_ref())
+            .inspect_metadata_with_command(parsed_platform, &tool, &config, environment.as_ref())
             .unwrap_or_else(|| CrossXcodeProjectMetadata::fallback(&config));
 
         let mut cmd = tool.to_command();
@@ -1065,6 +1131,61 @@ mod tests {
         let from_path = resolve_cross_xcodebuild_command(&config(&[]), Some(&path_env)).unwrap();
         assert_eq!(from_path.program, bin_path);
         assert!(from_path.prefix_args.is_empty());
+
+        // Cached binary under FASTFORGE_TOOLS_DIR is resolved when PATH has no binary.
+        let tools_dir = tempfile::tempdir().unwrap();
+        let cached_bin = tools_dir
+            .path()
+            .join("crossxcodebuild")
+            .join("v0.0.1")
+            .join(bin_name);
+        std::fs::create_dir_all(cached_bin.parent().unwrap()).unwrap();
+        std::fs::write(&cached_bin, b"").unwrap();
+
+        let cache_env = HashMap::from([
+            ("PATH".to_string(), "".to_string()),
+            (
+                "FASTFORGE_TOOLS_DIR".to_string(),
+                tools_dir.path().to_string_lossy().to_string(),
+            ),
+            ("CROSSXCODEBUILD_NO_DOWNLOAD".to_string(), "1".to_string()),
+        ]);
+
+        // Pinned version prefers the cached version even when PATH also has a binary.
+        let pinned_env = HashMap::from([
+            (
+                "PATH".to_string(),
+                bin_dir.path().to_string_lossy().to_string(),
+            ),
+            (
+                "FASTFORGE_TOOLS_DIR".to_string(),
+                tools_dir.path().to_string_lossy().to_string(),
+            ),
+            ("CROSSXCODEBUILD_NO_DOWNLOAD".to_string(), "1".to_string()),
+        ]);
+        let pinned = resolve_cross_xcodebuild_command(
+            &config(&[("crossxcodebuild-version", json!("0.0.1"))]),
+            Some(&pinned_env),
+        )
+        .unwrap();
+        assert_eq!(pinned.program, cached_bin);
+
+        // Unpinned fallback uses the cached binary when PATH is empty.
+        let cached = resolve_cross_xcodebuild_command(&config(&[]), Some(&cache_env)).unwrap();
+        assert_eq!(cached.program, cached_bin);
+
+        // Disabled auto-download fails cleanly when nothing is cached or on PATH.
+        let empty_tools = tempfile::tempdir().unwrap();
+        let offline_env = HashMap::from([
+            ("PATH".to_string(), "".to_string()),
+            (
+                "FASTFORGE_TOOLS_DIR".to_string(),
+                empty_tools.path().to_string_lossy().to_string(),
+            ),
+            ("CROSSXCODEBUILD_NO_DOWNLOAD".to_string(), "1".to_string()),
+        ]);
+        let err = resolve_cross_xcodebuild_command(&config(&[]), Some(&offline_env)).unwrap_err();
+        assert!(err.to_string().contains("crossswift/crossswift"));
     }
 
     #[test]

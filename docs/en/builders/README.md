@@ -21,7 +21,7 @@ Builders select a project's build tool, run the build command, and locate genera
 
 1. Flutter project (`pubspec.yaml` in project root): select Flutter Builder.
 2. Native `macos` or `ios` project: select Xcode Builder (Apple `xcodebuild`).
-3. Native Xcode project (`.xcodeproj` / `.xcworkspace` or Xcode build arguments) targeting `windows`, `linux`, `web`, `android`, or `ohos`: select Xcode Builder via CrossXcodeBuild (`libnativeapi/crossswift`).
+3. Native Xcode project (`.xcodeproj` / `.xcworkspace` or Xcode build arguments) targeting `windows`, `linux`, `web`, `android`, or `ohos`: select Xcode Builder via CrossXcodeBuild (`crossswift/crossswift`).
 4. Native `android` project: select Gradle Builder.
 5. Native `windows` project: select .NET Builder.
 6. Any other non-Flutter platform: fail, because those platforms require a Flutter or Xcode project.

@@ -5,7 +5,7 @@
 Xcode Builder 用于原生 Xcode 项目：
 
 - **iOS 和 macOS** 在安装了 Xcode 命令行工具的 macOS 上调用 Apple `xcodebuild`。
-- **Windows、Linux、Web（WebAssembly）、Android 和 HarmonyOS（`ohos`）** 通过 [CrossXcodeBuild](https://github.com/libnativeapi/crossswift)（`libnativeapi/crossswift`）编译未修改的 `.xcodeproj` / `.xcworkspace` 工程。
+- **Windows、Linux、Web（WebAssembly）、Android 和 HarmonyOS（`ohos`）** 通过 [CrossXcodeBuild](https://github.com/crossswift/crossswift)（`crossswift/crossswift`）编译未修改的 `.xcodeproj` / `.xcworkspace` 工程。
 
 ## 当前接入范围
 
@@ -100,7 +100,7 @@ iOS 构建分为两个步骤：
 
 ## CrossXcodeBuild（Windows、Linux、Web、Android、HarmonyOS）
 
-当原生项目包含 `.xcodeproj` / `.xcworkspace`（或传入 `project=*.xcodeproj`、`workspace=*.xcworkspace`、`crossswift-path`、`xcodebuild-path` 等参数）时，Fastforge 会将非 Apple 平台（`windows`、`linux`、`web`、`android`、`ohos`）路由到 [CrossXcodeBuild](https://github.com/libnativeapi/crossswift)。
+当原生项目包含 `.xcodeproj` / `.xcworkspace`（或传入 `project=*.xcodeproj`、`workspace=*.xcworkspace`、`crossswift-path`、`xcodebuild-path`、`crossxcodebuild-version` 等参数）时，Fastforge 会将非 Apple 平台（`windows`、`linux`、`web`、`android`、`ohos`）路由到 [CrossXcodeBuild](https://github.com/crossswift/crossswift)。
 
 ```yaml
 - name: 使用 CrossXcodeBuild 打包 Windows 应用
@@ -112,15 +112,19 @@ iOS 构建分为两个步骤：
     build-args: '{"project":"MyApp.xcodeproj","scheme":"MyApp","configuration":"Release","derived-data-path":"build"}'
 ```
 
-### 工具查找顺序
+### 工具查找与自动下载
 
 Fastforge 按以下顺序查找 CrossXcodeBuild：
 
 1. `xcodebuild-path`（或别名 `crossxcodebuild-path`）构建参数。
 2. `CROSSXCODEBUILD_PATH`（或 `CROSSXCODEBUILD`）环境变量。
-3. `PATH` 中的 `crossxcodebuild` 可执行文件。
-4. `PATH` 中的 `xcodebuild` 可执行文件（Windows 与 Linux 直接使用；macOS 上仅在 `xcodebuild -version` 输出包含 `CrossSwift` 时使用，避免误调用 Apple `/usr/bin/xcodebuild`）。
-5. 使用 `crossswift-path` 参数或 `CROSS_SWIFTUI_PATH` 环境变量执行 `swift run --package-path <目录> xcodebuild`。
+3. 通过 `crossxcodebuild-version` 构建参数或 `CROSSXCODEBUILD_VERSION` 环境变量锁定版本（从 `~/.fastforge/tools/crossxcodebuild/<tag>/` 缓存查找；未命中时自动从 [`crossswift/crossswift` Releases](https://github.com/crossswift/crossswift/releases) 下载并校验 `SHA256SUMS.txt`）。
+4. `PATH` 中的 `crossxcodebuild` 可执行文件。
+5. `PATH` 中的 `xcodebuild` 可执行文件（Windows 与 Linux 直接使用；macOS 上仅在 `xcodebuild -version` 输出包含 `CrossSwift` 时使用，避免误调用 Apple `/usr/bin/xcodebuild`）。
+6. 使用 `crossswift-path` 参数或 `CROSS_SWIFTUI_PATH` 环境变量执行 `swift run --package-path <目录> xcodebuild`。
+7. `~/.fastforge/tools/crossxcodebuild/`（或 `$FASTFORGE_TOOLS_DIR/crossxcodebuild`）中的本地缓存；未命中时自动从 `crossswift/crossswift` 下载最新版本并校验 `SHA256SUMS.txt`。在离线环境中可设置 `CROSSXCODEBUILD_NO_DOWNLOAD=1` 禁用自动下载。
+
+在 GitHub Actions 中，也可以通过 `fastforgedev/actions/setup@main` 传入 `crossxcodebuild: true`（或 `crossxcodebuild-version: "0.0.1"`）预先安装 `crossxcodebuild`。
 
 ### 输出目录与元数据
 
@@ -142,8 +146,9 @@ Fastforge 按以下顺序查找 CrossXcodeBuild：
 | `sdk`               |  否  | 传给 `-sdk`（设置后不再自动附加默认 `-destination`）                             |
 | `arch`              |  否  | 架构提示（以 `-arch` 传入）                                                      |
 | `xcconfig-override` |  否  | 额外 `.xcconfig` 文件                                                            |
-| `xcodebuild-path`   |  否  | 显式指定 CrossXcodeBuild 可执行文件路径（别名：`crossxcodebuild-path`）          |
-| `crossswift-path`   |  否  | `libnativeapi/crossswift` 源码目录路径（以 `--crossswift-path` 传入）            |
+| `xcodebuild-path`         |  否  | 显式指定 CrossXcodeBuild 可执行文件路径（别名：`crossxcodebuild-path`）          |
+| `crossxcodebuild-version` |  否  | 锁定要自动下载的 `crossswift/crossswift` Release 版本（如 `0.0.1` 或 `v0.0.1`）  |
+| `crossswift-path`         |  否  | `crossswift/crossswift` 源码目录路径（以 `--crossswift-path` 传入）              |
 | `nativeapi-path`    |  否  | `nativeapi/bindings/swift` 目录路径（以 `--nativeapi-path` 传入）                |
 | `scratch-path`      |  否  | SwiftPM 中间构建目录（以 `--scratch-path` 传入）                                 |
 | `console`           |  否  | 布尔值；保留 Windows 控制台子系统（`--console`）                                 |
