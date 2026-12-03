@@ -23,7 +23,7 @@ Recommended: pass the project through `build-args` in a workflow:
 
 ```yaml
 - name: Package macOS app
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: macos
     target: zip

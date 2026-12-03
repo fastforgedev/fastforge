@@ -8,8 +8,8 @@ Gradle Builder builds APK and AAB artifacts for native Android projects. It pref
 
 | Type                  | Target                       | Entry point                              |
 | --------------------- | ---------------------------- | ---------------------------------------- |
-| Android               | `apk`                        | `package` and `fastforge/package` action |
-| Android               | `aab`                        | `package` and `fastforge/package` action |
+| Android               | `apk`                        | `package` and `fastforgedev/actions/package` action |
+| Android               | `aab`                        | `package` and `fastforgedev/actions/package` action |
 | Multiplatform Android | `android-apk`, `android-aab` | Library API                              |
 | Multiplatform Desktop | `desktop`                    | Library API                              |
 | Multiplatform iOS     | `ios-framework`              | Library API                              |
@@ -40,7 +40,7 @@ On the CLI, `--build-flavor` sets the flavor, and string arguments can be passed
 
 ```yaml
 - name: Package Android APK
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: android
     target: apk

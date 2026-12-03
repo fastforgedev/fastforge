@@ -1,5 +1,5 @@
 # Test fixture: packages the native .NET project through the
-# `fastforge/package` action (`fastforge workflow run package`), passing the
+# `fastforgedev/actions/package` action (`fastforge workflow run package`), passing the
 # .NET Builder's `project` argument through `build-args`.
 name: .NET Builder Windows smoke package
 
@@ -11,7 +11,7 @@ jobs:
     name: Windows ZIP
     steps:
       - name: Package ZIP
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: windows
           target: zip

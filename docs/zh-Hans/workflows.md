@@ -32,7 +32,7 @@ jobs:
     name: Package Android app
     steps:
       - name: Create APK
-        uses: fastforge/package
+        uses: fastforgedev/actions/package
         with:
           platform: android
           target: apk
@@ -96,7 +96,7 @@ fastforge workflow run \
   --workspace /path/to/project
 ```
 
-## `fastforge/package` action
+## `fastforgedev/actions/package` action
 
 必填 input：
 
@@ -129,7 +129,7 @@ fastforge workflow run \
 
 ```yaml
 - name: Package
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: android
     target: aab
@@ -144,7 +144,7 @@ Action 输出：
 - `artifact-count`
 - `artifact-paths`（逗号分隔）
 
-## `fastforge/publish` action
+## `fastforgedev/actions/publish` action
 
 必填 input：
 
@@ -157,7 +157,7 @@ Action 输出：
 
 ```yaml
 - name: Publish
-  uses: fastforge/publish
+  uses: fastforgedev/actions/publish
   with:
     path: dist/app.zip
     target: github
@@ -168,7 +168,7 @@ Action 输出：
 
 ```yaml
 - name: Publish
-  uses: fastforge/publish
+  uses: fastforgedev/actions/publish
   with:
     path: dist/app.zip
     target: github
@@ -180,15 +180,15 @@ Action 输出为 `message`。
 
 ## 支持的语法
 
-引擎遵循 GitHub Actions 语法。除两个 Fastforge action 外，还支持：
+引擎遵循 GitHub Actions 语法。除三个 Fastforge 内置 action（`fastforgedev/actions/setup`、`fastforgedev/actions/package`、`fastforgedev/actions/publish`，同时兼容不带 `@ref` 与带 `@main` 等后缀的写法，方便同一份工作流在本地和 GitHub Actions 复用）外，还支持：
 
 - `run` step（支持 `shell`、`working-directory`、`env`），以及 step 上的 `if`、`continue-on-error` 和 `timeout-minutes`
 - job 的 `needs`、`if`、`outputs` 和 `strategy.matrix`；`${{ }}` 表达式可访问 `inputs`、`env`、`steps`、`needs`、`matrix`、`strategy`、`job`、`runner` 和 `github`（`secrets` 和 `vars` 始终为空字符串）
-- `uses:` 依次解析为内置 action（`fastforge/package`、`fastforge/publish`、`actions/checkout`、`actions/cache`、`actions/upload-artifact`、`actions/download-artifact`）、带 `action.yml` 的本地 `./path` action、`docker://image`，或远程 `owner/repo@ref` action。远程 action 需要联网获取，并缓存在 `~/.minact/actions`。
+- `uses:` 依次解析为内置 action（`fastforgedev/actions/setup`、`fastforgedev/actions/package`、`fastforgedev/actions/publish`、`actions/checkout`、`actions/cache`、`actions/upload-artifact`、`actions/download-artifact`）、带 `action.yml` 的本地 `./path` action、`docker://image`，或远程 `owner/repo@ref` action。远程 action 需要联网获取，并缓存在 `~/.minact/actions`。
 
 job 在本机运行。`runs-on` 不会选择 runner：与本机不符的标签只会输出警告。带 `container:` 的 job 会在对应的 Docker 镜像中执行 step，`services:` 不会启动。引擎把临时文件放在工作区下的 `.minact/_work/` 中。
 
-Fastforge 尚未集成的构建系统可以作为 `run` step 执行，再把产物路径交给 `fastforge/publish` step。
+Fastforge 尚未集成的构建系统可以作为 `run` step 执行，再把产物路径交给 `fastforgedev/actions/publish` step。
 
 ## 执行结果
 
@@ -198,5 +198,5 @@ Fastforge 尚未集成的构建系统可以作为 `run` step 执行，再把产�
 
 - `build-args` 和 `publish-args` 必须是有效 JSON，不是 YAML object。
 - 工作流内置 package action 与 CLI 使用相同的当前打包覆盖范围。
-- 发布凭证应通过运行进程的环境变量传入。`fastforge/publish` 只读取进程环境变量，不读取工作流中的 `env:`；`with` 的值会打印在运行日志中。
+- 发布凭证应通过运行进程的环境变量传入。`fastforgedev/actions/publish` 只读取进程环境变量，不读取工作流中的 `env:`；`with` 的值会打印在运行日志中。
 - 多个工作流并存时显式使用 `--file`，避免选择歧义。

@@ -11,7 +11,7 @@ jobs:
     name: iOS IPA
     steps:
       - name: Package IPA
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: ios
           target: ipa

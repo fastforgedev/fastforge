@@ -18,7 +18,7 @@
 
 ```yaml
 - name: Package Windows app
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: windows
     target: msix

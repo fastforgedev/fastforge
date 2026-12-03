@@ -31,7 +31,7 @@ jobs:
     name: Package Android app
     steps:
       - name: Create APK
-        uses: fastforge/package
+        uses: fastforgedev/actions/package
         with:
           platform: android
           target: apk
@@ -65,7 +65,7 @@ fastforge workflow run --file <file> --event push --workspace /path/to/project
   anything or check action inputs — missing `platform`, or `build-args` that is
   not JSON, only fails at run time.
 
-## `fastforge/package` action
+## `fastforgedev/actions/package` action
 
 Required: `platform`, `target`.
 
@@ -91,7 +91,7 @@ Which `build-args` fields exist depends on the builder the project routes to
 
 ```yaml
 - name: Package
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: android
     target: aab
@@ -101,7 +101,7 @@ Which `build-args` fields exist depends on the builder the project routes to
     hook-post: ./scripts/verify-artifact.sh
 ```
 
-## `fastforge/publish` action
+## `fastforgedev/actions/publish` action
 
 Required: `path`, `target`. Parameters go either in a `publish-args` JSON
 object string whose values are **all strings** (`'{"draft":"true"}'`, not
@@ -110,7 +110,7 @@ object string whose values are **all strings** (`'{"draft":"true"}'`, not
 
 ```yaml
 - name: Publish
-  uses: fastforge/publish
+  uses: fastforgedev/actions/publish
   with:
     path: dist/app.zip
     target: github
@@ -148,6 +148,6 @@ CI.
   non-sensitive parameters belong in `with`.
 - Steps may also be plain shell commands (`run:` instead of `uses:`), which is
   how unsupported build systems are integrated today: run the custom build as a
-  shell step, then pass its artifact path to a `fastforge/publish` step.
+  shell step, then pass its artifact path to a `fastforgedev/actions/publish` step.
 - A YAML map under `with` does not error at parse time — it is serialized back
   to YAML text and then fails as invalid JSON when the step runs.

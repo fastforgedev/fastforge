@@ -59,7 +59,7 @@ fastforge publish --path dist/app.zip --target github \
   --github-release-prerelease true
 ```
 
-In the `fastforge/publish` workflow action, `release-draft: "true"` works directly.
+In the `fastforgedev/actions/publish` workflow action, `release-draft: "true"` works directly.
 
 ## Result
 

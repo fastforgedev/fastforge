@@ -32,7 +32,7 @@ jobs:
     name: Package Android app
     steps:
       - name: Create APK
-        uses: fastforge/package
+        uses: fastforgedev/actions/package
         with:
           platform: android
           target: apk
@@ -96,7 +96,7 @@ fastforge workflow run \
   --workspace /path/to/project
 ```
 
-## `fastforge/package` Action
+## `fastforgedev/actions/package` Action
 
 Required inputs:
 
@@ -129,7 +129,7 @@ Example:
 
 ```yaml
 - name: Package
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: android
     target: aab
@@ -144,7 +144,7 @@ Action outputs:
 - `artifact-count`
 - `artifact-paths` (comma-separated)
 
-## `fastforge/publish` Action
+## `fastforgedev/actions/publish` Action
 
 Required inputs:
 
@@ -157,7 +157,7 @@ Publishing parameters can be grouped in a JSON object whose values are all strin
 
 ```yaml
 - name: Publish
-  uses: fastforge/publish
+  uses: fastforgedev/actions/publish
   with:
     path: dist/app.zip
     target: github
@@ -168,7 +168,7 @@ If `publish-args` is omitted, every other `with` field except `path` and `target
 
 ```yaml
 - name: Publish
-  uses: fastforge/publish
+  uses: fastforgedev/actions/publish
   with:
     path: dist/app.zip
     target: github
@@ -180,15 +180,15 @@ The action outputs `message`.
 
 ## Supported Syntax
 
-The engine follows GitHub Actions syntax. Besides the two Fastforge actions it supports:
+The engine follows GitHub Actions syntax. Besides the three Fastforge actions (`fastforgedev/actions/setup`, `fastforgedev/actions/package`, `fastforgedev/actions/publish`) — which match both bare names and `@ref` forms such as `fastforgedev/actions/package@main` so the same workflow runs locally and on GitHub Actions — it supports:
 
 - `run` steps (with `shell`, `working-directory`, `env`), plus `if`, `continue-on-error`, and `timeout-minutes` on steps
 - job `needs`, `if`, `outputs`, and `strategy.matrix`; `${{ }}` expressions over `inputs`, `env`, `steps`, `needs`, `matrix`, `strategy`, `job`, `runner`, and `github` (`secrets` and `vars` always evaluate to empty strings)
-- `uses:` resolves, in order, to a built-in action (`fastforge/package`, `fastforge/publish`, `actions/checkout`, `actions/cache`, `actions/upload-artifact`, `actions/download-artifact`), a local `./path` action with an `action.yml`, a `docker://image`, or a remote `owner/repo@ref` action. Remote actions are fetched over the network and cached in `~/.minact/actions`.
+- `uses:` resolves, in order, to a built-in action (`fastforgedev/actions/setup`, `fastforgedev/actions/package`, `fastforgedev/actions/publish`, `actions/checkout`, `actions/cache`, `actions/upload-artifact`, `actions/download-artifact`), a local `./path` action with an `action.yml`, a `docker://image`, or a remote `owner/repo@ref` action. Remote actions are fetched over the network and cached in `~/.minact/actions`.
 
 Jobs run on this machine. `runs-on` does not select a runner: a label that doesn't match this machine only prints a warning. A job with `container:` runs its steps in that Docker image, and `services:` are not started. The engine keeps its scratch files in `.minact/_work/` under the workspace.
 
-A build system Fastforge does not integrate can run as a `run` step, with its artifact path passed to a `fastforge/publish` step.
+A build system Fastforge does not integrate can run as a `run` step, with its artifact path passed to a `fastforgedev/actions/publish` step.
 
 ## Execution Result
 
@@ -198,5 +198,5 @@ The workflow engine creates execution layers from dependencies and reports job, 
 
 - `build-args` and `publish-args` must be valid JSON, not YAML objects.
 - The built-in package action has the same current packaging coverage as the CLI.
-- Pass publishing credentials through environment variables on the running process. `fastforge/publish` reads only the process environment, not `env:` from the workflow, and `with` values are printed in the run log.
+- Pass publishing credentials through environment variables on the running process. `fastforgedev/actions/publish` reads only the process environment, not `env:` from the workflow, and `with` values are printed in the run log.
 - When multiple workflows exist, use `--file` explicitly to avoid ambiguity.

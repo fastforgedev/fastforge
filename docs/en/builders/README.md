@@ -8,16 +8,16 @@ Builders select a project's build tool, run the build command, and locate genera
 
 | Builder              | Platforms or targets                                  | Entry point                                                | Documentation                             |
 | -------------------- | ----------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------- |
-| Gradle Android       | Android APK, AAB                                      | `package` and `fastforge/package` action                   | [Gradle](gradle.md)                       |
+| Gradle Android       | Android APK, AAB                                      | `package` and `fastforgedev/actions/package` action                   | [Gradle](gradle.md)                       |
 | Gradle Multiplatform | Android, desktop, iOS framework                       | Library API (use workflow `run` steps from the CLI)        | [Gradle](gradle.md#multiplatform-builder) |
-| Xcode                | iOS IPA, macOS `.app`, plus Windows/Linux/Web/Android/HarmonyOS via CrossXcodeBuild | `package` and `fastforge/package` action | [Xcode](xcode.md) |
-| .NET                 | Windows `dotnet publish` directory                    | `package` and `fastforge/package` action                   | [.NET](dotnet.md)                         |
-| Flutter              | Android, iOS, macOS, Windows, Linux, Web, OpenHarmony | `build`, `package`, and `fastforge/package` action         | [Flutter Builder](flutter.md)             |
+| Xcode                | iOS IPA, macOS `.app`, plus Windows/Linux/Web/Android/HarmonyOS via CrossXcodeBuild | `package` and `fastforgedev/actions/package` action | [Xcode](xcode.md) |
+| .NET                 | Windows `dotnet publish` directory                    | `package` and `fastforgedev/actions/package` action                   | [.NET](dotnet.md)                         |
+| Flutter              | Android, iOS, macOS, Windows, Linux, Web, OpenHarmony | `build`, `package`, and `fastforgedev/actions/package` action         | [Flutter Builder](flutter.md)             |
 | Custom               | User-defined commands and artifact rules              | Library API (use workflow `run` steps from the CLI)        | [Custom Builder](custom.md)               |
 
 ## Routing
 
-`fastforge package` and the `fastforge/package` action select a builder based on the project type and target platform (given with `--platform` or inferred from the targets):
+`fastforge package` and the `fastforgedev/actions/package` action select a builder based on the project type and target platform (given with `--platform` or inferred from the targets):
 
 1. Flutter project (`pubspec.yaml` in project root): select Flutter Builder.
 2. Native `macos` or `ios` project: select Xcode Builder (Apple `xcodebuild`).

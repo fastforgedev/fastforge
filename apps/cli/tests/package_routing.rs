@@ -2,7 +2,7 @@
 //! against the fixtures under `fixtures/`. Each test spawns the real compiled
 //! `fastforge` binary and asserts on real produced artifacts, exercising the
 //! same routing functions (`package_native_*` / `package_flutter_artifact`)
-//! that back both `fastforge package` and the `fastforge/package` workflow
+//! that back both `fastforge package` and the `fastforgedev/actions/package` workflow
 //! action (see `apps/cli/src/cli/commands/{package,workflow}.rs`).
 
 mod support;

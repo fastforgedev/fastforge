@@ -142,7 +142,7 @@ Apps distributed outside the Mac App Store must be signed with a Developer ID an
 fastforge package --platform macos --targets dmg,zip --notarize
 ```
 
-or for one format with `notarize: true` in its `macos/packaging/<dmg|pkg|zip>/make_config.yaml` (the ZIP packager reads only this key from its file). In a workflow, set the `fastforge/package` input `notarize: "true"`.
+or for one format with `notarize: true` in its `macos/packaging/<dmg|pkg|zip>/make_config.yaml` (the ZIP packager reads only this key from its file). In a workflow, set the `fastforgedev/actions/package` input `notarize: "true"`.
 
 Fastforge does not sign the app: the `.app` from the build must already be signed with a "Developer ID Application" identity, with the hardened runtime and a secure timestamp (set the macOS Release signing in Xcode). This is checked before anything is submitted, so a missing requirement fails in seconds with a message instead of after a notary round-trip.
 

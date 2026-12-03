@@ -59,7 +59,7 @@ fastforge publish --path dist/app.zip --target github \
   --github-release-prerelease true
 ```
 
-在 `fastforge/publish` 工作流 action 中，可以直接使用 `release-draft: "true"`。
+在 `fastforgedev/actions/publish` 工作流 action 中，可以直接使用 `release-draft: "true"`。
 
 ## 结果
 

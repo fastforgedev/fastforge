@@ -64,7 +64,7 @@ Xcode 项目通过工作流打包：
 
 ```yaml
 - name: Package IPA
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: ios
     target: ipa

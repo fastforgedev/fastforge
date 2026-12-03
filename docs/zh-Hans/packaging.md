@@ -41,7 +41,7 @@ fastforge package --platform macos --targets dmg,zip
 | Flutter Builder | 含 `pubspec.yaml` | Web         | `zip`、`tar.gz`、`direct`、`custom`                                     |
 | Flutter Builder | 含 `pubspec.yaml` | OpenHarmony | `hap`、`app`、`custom`                                        |
 
-原生项目的自动构建路由覆盖 `android`、`ios`、`macos` 和 `windows`。CLI 和 `fastforge/package` action 也可以直接打包已构建的 Windows 或 Linux 应用目录。
+原生项目的自动构建路由覆盖 `android`、`ios`、`macos` 和 `windows`。CLI 和 `fastforgedev/actions/package` action 也可以直接打包已构建的 Windows 或 Linux 应用目录。
 
 在 Flutter 项目中，不支持的平台/格式组合会在构建前被拒绝；每次调用最多执行一次 `flutter clean`；除 Android 外，所有平台只构建一次并在多个 target 间复用构建结果。
 
@@ -188,6 +188,6 @@ fastforge package --targets zip \
 
 ## 自动化
 
-需要组合多个打包目标、发布或其他命令时，使用[本地工作流](workflows.md)。`fastforge/package` action 要求提供 `platform` 和单个 `target`，并接受 `output`（默认 `dist/`）、`artifact-name`、`channel`、`skip-clean`、`build-target`、`hook-pre`、`hook-post`、`notarize` 和 `build-args`（JSON object 字符串，承载其他所有构建参数，如 `{"flavor":"dev","dart-define":{"APP_ENV":"dev"}}`）。
+需要组合多个打包目标、发布或其他命令时，使用[本地工作流](workflows.md)。`fastforgedev/actions/package` action 要求提供 `platform` 和单个 `target`，并接受 `output`（默认 `dist/`）、`artifact-name`、`channel`、`skip-clean`、`build-target`、`hook-pre`、`hook-post`、`notarize` 和 `build-args`（JSON object 字符串，承载其他所有构建参数，如 `{"flavor":"dev","dart-define":{"APP_ENV":"dev"}}`）。
 
 产物模板会拒绝未知变量、未闭合或不匹配的区块、partial 及分隔符修改；已知可选变量（`flavor`、`channel`、`build_number`、`ext`）允许缺失。仍支持注释、嵌套／反向区块和不转义变量。打包 JSON 使用统一的公共字段，反映最终公共配置。

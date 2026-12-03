@@ -35,6 +35,6 @@ fastforge publish \
 
 ## 多步骤自动化
 
-需要组合构建、打包、发布和 shell 命令时，使用[本地工作流](workflows.md)。`fastforge/publish` action 每次只发布到一个 `target`。非敏感参数可以写成 `publish-args` JSON 字符串（值只能是字符串），也可以直接写成 `with` 字段；提供 `publish-args` 时，其他 `with` 字段会被忽略。action 只从 `fastforge workflow run` 进程的环境变量读取凭证。
+需要组合构建、打包、发布和 shell 命令时，使用[本地工作流](workflows.md)。`fastforgedev/actions/publish` action 每次只发布到一个 `target`。非敏感参数可以写成 `publish-args` JSON 字符串（值只能是字符串），也可以直接写成 `with` 字段；提供 `publish-args` 时，其他 `with` 字段会被忽略。action 只从 `fastforge workflow run` 进程的环境变量读取凭证。
 
 旧版 `fastforge release` 命令运行 `distribute_options.yaml` 中的 releases：每个 job 先打包，设置了 `publish_to` 或 `publish.target` 时，再用 `publish.args` 中的参数发布第一个产物。发布器可读取进程环境变量以及全局、release 和 job 级别的 `variables`；`publish.args` 未设置时，`APPSTORE_*`、`APP_STORE_CONNECT_*` 变量也会复制为对应的 `appstore` 参数。`release` 不传递应用版本，需要版本号的 target 会回退到 `./pubspec.yaml`。该命令已废弃，仅为兼容保留；新的自动化请使用工作流。

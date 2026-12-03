@@ -11,7 +11,7 @@ jobs:
     name: macOS ZIP
     steps:
       - name: Package ZIP
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: macos
           target: zip

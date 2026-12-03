@@ -19,7 +19,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Package Android AAB
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: android
           target: aab
@@ -32,7 +32,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Package Android APK
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: android
           target: apk
@@ -47,7 +47,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Package iOS IPA
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: ios
           target: ipa
@@ -60,7 +60,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Package Linux AppImage
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: linux
           target: appimage
@@ -72,7 +72,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Package Linux DEB
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: linux
           target: deb
@@ -84,7 +84,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Package Linux ZIP
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: linux
           target: zip
@@ -96,7 +96,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Package macOS DMG
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: macos
           target: dmg
@@ -109,7 +109,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Package macOS PKG
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: macos
           target: pkg

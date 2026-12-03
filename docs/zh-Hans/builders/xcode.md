@@ -27,7 +27,7 @@ Xcode Builder 已经接入 package 流程。顶层 `fastforge package` 没有 `p
 
 ```yaml
 - name: Package macOS app
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: macos
     target: zip
@@ -68,7 +68,7 @@ DMG、PKG 和 ZIP 打包器读取 `<打包配置目录>/<format>/make_config.yam
 
 ```yaml
 - name: Package iOS app
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: ios
     target: ipa
@@ -104,7 +104,7 @@ iOS 构建分为两个步骤：
 
 ```yaml
 - name: 使用 CrossXcodeBuild 打包 Windows 应用
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: windows
     target: zip

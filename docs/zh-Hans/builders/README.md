@@ -8,16 +8,16 @@
 
 | 构建器               | 平台或目标                                            | 入口                                             | 文档                                      |
 | -------------------- | ----------------------------------------------------- | ------------------------------------------------ | ----------------------------------------- |
-| Gradle Android       | Android APK、AAB                                      | `package` 与 `fastforge/package` action          | [Gradle](gradle.md)                       |
+| Gradle Android       | Android APK、AAB                                      | `package` 与 `fastforgedev/actions/package` action          | [Gradle](gradle.md)                       |
 | Gradle Multiplatform | Android、桌面、iOS framework                          | 库 API（CLI 中请使用工作流 `run` 步骤）          | [Gradle](gradle.md#multiplatform-builder) |
-| Xcode                | iOS IPA、macOS `.app`，以及基于 CrossXcodeBuild 的 Windows/Linux/Web/Android/HarmonyOS | `package` 与 `fastforge/package` action | [Xcode](xcode.md) |
-| .NET                 | Windows `dotnet publish` 目录                         | `package` 与 `fastforge/package` action          | [.NET](dotnet.md)                         |
-| Flutter              | Android、iOS、macOS、Windows、Linux、Web、OpenHarmony | `build`、`package` 与 `fastforge/package` action | [Flutter Builder](flutter.md)             |
+| Xcode                | iOS IPA、macOS `.app`，以及基于 CrossXcodeBuild 的 Windows/Linux/Web/Android/HarmonyOS | `package` 与 `fastforgedev/actions/package` action | [Xcode](xcode.md) |
+| .NET                 | Windows `dotnet publish` 目录                         | `package` 与 `fastforgedev/actions/package` action          | [.NET](dotnet.md)                         |
+| Flutter              | Android、iOS、macOS、Windows、Linux、Web、OpenHarmony | `build`、`package` 与 `fastforgedev/actions/package` action | [Flutter Builder](flutter.md)             |
 | Custom               | 用户自定义命令和产物规则                              | 库 API（CLI 中请使用工作流 `run` 步骤）          | [Custom Builder](custom.md)               |
 
 ## 路由方式
 
-`fastforge package` 和 `fastforge/package` action 按项目类型与目标平台（通过 `--platform` 指定或根据 target 推断）选择构建器：
+`fastforge package` 和 `fastforgedev/actions/package` action 按项目类型与目标平台（通过 `--platform` 指定或根据 target 推断）选择构建器：
 
 1. Flutter 项目（根目录含 `pubspec.yaml`）：选择 Flutter Builder。
 2. 原生 `macos` 或 `ios` 项目：选择 Xcode Builder（Apple `xcodebuild`）。

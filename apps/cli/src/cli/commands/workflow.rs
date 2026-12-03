@@ -148,6 +148,7 @@ async fn cmd_run(
     let reporter: Arc<dyn Reporter> = Arc::new(PrettyReporter::default());
     let mut engine =
         Engine::with_actions_and_reporter(workspace.clone(), ActionRegistry::new(), reporter);
+    engine.register_action(Box::new(FastforgeSetupAction));
     engine.register_action(Box::new(FastforgePackageAction));
     engine.register_action(Box::new(FastforgePublishAction));
     let result = engine.run_workflow(&workflow, event, inputs).await?;
@@ -474,7 +475,106 @@ impl Drop for WorkingDirectoryGuard {
 }
 
 // ---------------------------------------------------------------------------
-// Built-in action: fastforge/package
+// Built-in action: fastforgedev/actions/setup
+// ---------------------------------------------------------------------------
+
+struct FastforgeSetupAction;
+
+#[async_trait]
+impl Action for FastforgeSetupAction {
+    fn id(&self) -> &'static str {
+        "fastforgedev/actions/setup"
+    }
+
+    fn validate(&self, _ctx: &ActionContext) -> Result<(), WorkflowError> {
+        Ok(())
+    }
+
+    async fn run(&self, ctx: &ActionContext) -> Result<ActionOutput, WorkflowError> {
+        let version = env!("FASTFORGE_BUILD_VERSION").to_string();
+        let install_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_string_lossy().to_string()))
+            .unwrap_or_default();
+
+        tracing::info!(
+            "[fastforgedev/actions/setup] Using local fastforge {} ({})",
+            version,
+            install_dir
+        );
+
+        let want_cxb = ctx
+            .inputs
+            .get("crossxcodebuild")
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+            || ctx
+                .inputs
+                .get("crossxcodebuild-version")
+                .is_some_and(|v| !v.trim().is_empty());
+
+        let mut cxb_version = String::new();
+        if want_cxb {
+            let requested_tag = ctx
+                .inputs
+                .get("crossxcodebuild-version")
+                .and_then(|raw| fastforge_app_builder::normalize_crossxcodebuild_tag(raw));
+
+            let mut env = ctx.env.clone();
+            if let Some(token) = ctx
+                .inputs
+                .get("token")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+            {
+                env.entry("GITHUB_TOKEN".to_string())
+                    .or_insert_with(|| token.to_string());
+            }
+
+            let bin_path = fastforge_app_builder::ensure_crossxcodebuild_downloaded(
+                requested_tag.as_deref(),
+                Some(&env),
+            )
+            .map_err(|e| WorkflowError::Other(format!("CrossXcodeBuild setup failed: {e}")))?;
+
+            if let Ok(output) = std::process::Command::new(&bin_path)
+                .arg("-version")
+                .output()
+                && output.status.success()
+            {
+                cxb_version = String::from_utf8_lossy(&output.stdout)
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+            }
+
+            tracing::info!(
+                "[fastforgedev/actions/setup] CrossXcodeBuild ready at '{}'{}",
+                bin_path.display(),
+                if cxb_version.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({cxb_version})")
+                }
+            );
+        }
+
+        Ok(ActionOutput {
+            success: true,
+            conclusion: StepConclusion::Success,
+            outputs: HashMap::from([
+                ("version".to_string(), version),
+                ("path".to_string(), install_dir),
+                ("crossxcodebuild-version".to_string(), cxb_version),
+            ]),
+            artifacts: vec![],
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Built-in action: fastforgedev/actions/package
 // ---------------------------------------------------------------------------
 
 struct FastforgePackageAction;
@@ -482,18 +582,18 @@ struct FastforgePackageAction;
 #[async_trait]
 impl Action for FastforgePackageAction {
     fn id(&self) -> &'static str {
-        "fastforge/package"
+        "fastforgedev/actions/package"
     }
 
     fn validate(&self, ctx: &ActionContext) -> Result<(), WorkflowError> {
         if !ctx.inputs.contains_key("platform") {
             return Err(WorkflowError::Other(
-                "fastforge/package requires 'platform' input".to_string(),
+                "fastforgedev/actions/package requires 'platform' input".to_string(),
             ));
         }
         if !ctx.inputs.contains_key("target") {
             return Err(WorkflowError::Other(
-                "fastforge/package requires 'target' input".to_string(),
+                "fastforgedev/actions/package requires 'target' input".to_string(),
             ));
         }
         Ok(())
@@ -550,7 +650,7 @@ impl Action for FastforgePackageAction {
         };
 
         tracing::info!(
-            "[fastforge/package] Packaging platform={} target={}...",
+            "[fastforgedev/actions/package] Packaging platform={} target={}...",
             platform,
             target
         );
@@ -577,7 +677,7 @@ impl Action for FastforgePackageAction {
             let input = |key: &str| {
                 ctx.inputs.get(key).map(String::as_str).ok_or_else(|| {
                     WorkflowError::Other(format!(
-                        "fastforge/package with input-dir requires '{key}'"
+                        "fastforgedev/actions/package with input-dir requires '{key}'"
                     ))
                 })
             };
@@ -597,7 +697,7 @@ impl Action for FastforgePackageAction {
             .map_err(|e| WorkflowError::Other(format!("Package failed: {e}")))?
         } else if is_native && platform == "macos" {
             tracing::info!(
-                "[fastforge/package] Detected native macOS Xcode project (no pubspec.yaml)"
+                "[fastforgedev/actions/package] Detected native macOS Xcode project (no pubspec.yaml)"
             );
             super::package::package_native_macos_artifact(
                 target,
@@ -610,7 +710,7 @@ impl Action for FastforgePackageAction {
             .map_err(|e| WorkflowError::Other(format!("Package failed: {}", e)))?
         } else if is_native && platform == "ios" {
             tracing::info!(
-                "[fastforge/package] Detected native iOS Xcode project (no pubspec.yaml)"
+                "[fastforgedev/actions/package] Detected native iOS Xcode project (no pubspec.yaml)"
             );
             super::package::package_native_ios_artifact(
                 target,
@@ -627,7 +727,7 @@ impl Action for FastforgePackageAction {
                 fastforge_app_builder::Platform::Android,
             ) {
                 tracing::info!(
-                    "[fastforge/package] Detected Xcode project for Android via CrossXcodeBuild (no pubspec.yaml)"
+                    "[fastforgedev/actions/package] Detected Xcode project for Android via CrossXcodeBuild (no pubspec.yaml)"
                 );
                 super::package::package_cross_xcode_artifact(
                     "android",
@@ -641,7 +741,7 @@ impl Action for FastforgePackageAction {
                 .map_err(|e| WorkflowError::Other(format!("Package failed: {}", e)))?
             } else {
                 tracing::info!(
-                    "[fastforge/package] Detected native Android project (no pubspec.yaml)"
+                    "[fastforgedev/actions/package] Detected native Android project (no pubspec.yaml)"
                 );
                 super::package::package_native_android_artifact(
                     target,
@@ -659,7 +759,7 @@ impl Action for FastforgePackageAction {
                 fastforge_app_builder::Platform::Windows,
             ) {
                 tracing::info!(
-                    "[fastforge/package] Detected Xcode project for Windows via CrossXcodeBuild (no pubspec.yaml)"
+                    "[fastforgedev/actions/package] Detected Xcode project for Windows via CrossXcodeBuild (no pubspec.yaml)"
                 );
                 super::package::package_cross_xcode_artifact(
                     "windows",
@@ -673,7 +773,7 @@ impl Action for FastforgePackageAction {
                 .map_err(|e| WorkflowError::Other(format!("Package failed: {}", e)))?
             } else {
                 tracing::info!(
-                    "[fastforge/package] Detected native Windows .NET project (no pubspec.yaml)"
+                    "[fastforgedev/actions/package] Detected native Windows .NET project (no pubspec.yaml)"
                 );
                 super::package::package_native_windows_artifact(
                     target,
@@ -692,7 +792,7 @@ impl Action for FastforgePackageAction {
                 .is_ok_and(|p| super::package::is_cross_xcode_project(&build_args, p))
         {
             tracing::info!(
-                "[fastforge/package] Detected Xcode project for {} via CrossXcodeBuild (no pubspec.yaml)",
+                "[fastforgedev/actions/package] Detected Xcode project for {} via CrossXcodeBuild (no pubspec.yaml)",
                 platform
             );
             super::package::package_cross_xcode_artifact(
@@ -726,7 +826,7 @@ impl Action for FastforgePackageAction {
             .collect();
 
         tracing::info!(
-            "[fastforge/package] Package completed: {} artifact(s)",
+            "[fastforgedev/actions/package] Package completed: {} artifact(s)",
             artifacts.len()
         );
 
@@ -753,7 +853,7 @@ impl Action for FastforgePackageAction {
 }
 
 // ---------------------------------------------------------------------------
-// Built-in action: fastforge/publish
+// Built-in action: fastforgedev/actions/publish
 // ---------------------------------------------------------------------------
 
 struct FastforgePublishAction;
@@ -761,18 +861,18 @@ struct FastforgePublishAction;
 #[async_trait]
 impl Action for FastforgePublishAction {
     fn id(&self) -> &'static str {
-        "fastforge/publish"
+        "fastforgedev/actions/publish"
     }
 
     fn validate(&self, ctx: &ActionContext) -> Result<(), WorkflowError> {
         if !ctx.inputs.contains_key("path") {
             return Err(WorkflowError::Other(
-                "fastforge/publish requires 'path' input".to_string(),
+                "fastforgedev/actions/publish requires 'path' input".to_string(),
             ));
         }
         if !ctx.inputs.contains_key("target") {
             return Err(WorkflowError::Other(
-                "fastforge/publish requires 'target' input (e.g. s3, qiniu, oss, fir, firebase, github, appstore)"
+                "fastforgedev/actions/publish requires 'target' input (e.g. s3, qiniu, oss, fir, firebase, github, appstore)"
                     .to_string(),
             ));
         }
@@ -812,7 +912,7 @@ impl Action for FastforgePublishAction {
         };
 
         tracing::info!(
-            "[fastforge/publish] Publishing '{}' to target '{}'...",
+            "[fastforgedev/actions/publish] Publishing '{}' to target '{}'...",
             artifact_path,
             target
         );
@@ -820,7 +920,10 @@ impl Action for FastforgePublishAction {
         let message = super::publish::publish_artifact(artifact_path, target, publish_arguments)
             .map_err(|e| WorkflowError::Other(format!("Publish failed: {}", e)))?;
 
-        tracing::info!("[fastforge/publish] Publish completed: {}", message);
+        tracing::info!(
+            "[fastforgedev/actions/publish] Publish completed: {}",
+            message
+        );
 
         Ok(ActionOutput {
             success: true,
@@ -828,5 +931,36 @@ impl Action for FastforgePublishAction {
             outputs: HashMap::from([("message".to_string(), message)]),
             artifacts: vec![],
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use minact_core::actions::registry_name;
+
+    #[test]
+    fn builtin_action_ids_match_github_actions_names() {
+        let mut registry = ActionRegistry::new();
+        registry.register(Box::new(FastforgeSetupAction));
+        registry.register(Box::new(FastforgePackageAction));
+        registry.register(Box::new(FastforgePublishAction));
+
+        for uses in [
+            "fastforgedev/actions/setup",
+            "fastforgedev/actions/setup@main",
+            "fastforgedev/actions/package",
+            "fastforgedev/actions/package@main",
+            "fastforgedev/actions/publish",
+            "fastforgedev/actions/publish@v1",
+        ] {
+            assert!(
+                registry.has_action(registry_name(uses)),
+                "expected built-in action for `{uses}`"
+            );
+        }
+
+        assert!(!registry.has_action(registry_name("fastforge/package")));
+        assert!(!registry.has_action(registry_name("fastforge/publish")));
     }
 }

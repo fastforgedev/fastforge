@@ -51,7 +51,7 @@ on: workflow_dispatch
 jobs:
   package:
     steps:
-      - uses: fastforge/package
+      - uses: fastforgedev/actions/package
         with:
           platform: linux
           target: zip

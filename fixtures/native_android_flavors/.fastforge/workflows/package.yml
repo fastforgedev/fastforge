@@ -15,7 +15,7 @@ jobs:
     name: Android APK (flavor)
     steps:
       - name: Package APK
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: android
           target: apk
@@ -26,7 +26,7 @@ jobs:
     name: Android AAB (flavor)
     steps:
       - name: Package AAB
-        uses: fastforge/package@v1
+        uses: fastforgedev/actions/package@v1
         with:
           platform: android
           target: aab

@@ -142,7 +142,7 @@ fastforge publish --path dist/<version>/<artifact>.zip --targets github \
 fastforge package --platform macos --targets dmg,zip --notarize
 ```
 
-也可以在对应格式的 `macos/packaging/<dmg|pkg|zip>/make_config.yaml` 中设置 `notarize: true`，只为该格式开启（ZIP 打包器的这个文件只读取这一个键）。在工作流中，为 `fastforge/package` 设置输入 `notarize: "true"`。
+也可以在对应格式的 `macos/packaging/<dmg|pkg|zip>/make_config.yaml` 中设置 `notarize: true`，只为该格式开启（ZIP 打包器的这个文件只读取这一个键）。在工作流中，为 `fastforgedev/actions/package` 设置输入 `notarize: "true"`。
 
 Fastforge 不会为应用签名：构建产出的 `.app` 必须已经用 "Developer ID Application" 身份签名，并启用 hardened runtime、带有安全时间戳（在 Xcode 中配置 macOS Release 签名）。提交前会先检查这些条件，缺少某项时几秒内就会失败并给出说明，而不必等一次公证往返。
 

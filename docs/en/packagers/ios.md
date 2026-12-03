@@ -64,7 +64,7 @@ Package an Xcode project through a workflow:
 
 ```yaml
 - name: Package IPA
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: ios
     target: ipa

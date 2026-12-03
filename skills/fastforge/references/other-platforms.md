@@ -2,7 +2,7 @@
 
 All of these route through Flutter Builder (`pubspec.yaml` projects only; a
 project without `pubspec.yaml` errors for these platforms) and are available
-from the CLI and the `fastforge/package` action. Host restrictions: Windows
+from the CLI and the `fastforgedev/actions/package` action. Host restrictions: Windows
 builds run on Windows, Linux builds on Linux; web and ohos builds run on any
 host with their toolchain. On the wrong host the target is skipped with a
 warning (exit 0).

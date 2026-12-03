@@ -39,7 +39,7 @@ fastforge package --targets apk \
 
 ```yaml
 - name: Package APK
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: android
     target: apk

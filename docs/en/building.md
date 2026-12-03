@@ -20,13 +20,13 @@ Fastforge includes Gradle, Xcode, Flutter, and Custom builders, but they are exp
 | Builder              | Current entry point                             | Status                             |
 | -------------------- | ----------------------------------------------- | ---------------------------------- |
 | Flutter Builder      | `fastforge build`, `fastforge package`, action  | All Flutter platforms connected    |
-| Gradle Android       | `fastforge package`, `fastforge/package` action | APK and AAB are connected          |
-| Xcode iOS / macOS    | `fastforge/package` action, `fastforge package` | IPA and macOS `.app` are connected |
+| Gradle Android       | `fastforge package`, `fastforgedev/actions/package` action | APK and AAB are connected          |
+| Xcode iOS / macOS    | `fastforgedev/actions/package` action, `fastforge package` | IPA and macOS `.app` are connected |
 | Gradle Multiplatform | No top-level command                            | Build module only                  |
 | Custom Builder       | No top-level command                            | Build module only                  |
 
 > [!IMPORTANT]
-> `fastforge build` always uses Flutter Builder and requires a Flutter project. Gradle and Xcode Builder are reached only through `fastforge package` or the `fastforge/package` action; see the [builder overview](builders/README.md).
+> `fastforge build` always uses Flutter Builder and requires a Flutter project. Gradle and Xcode Builder are reached only through `fastforge package` or the `fastforgedev/actions/package` action; see the [builder overview](builders/README.md).
 
 ## Run a Build Separately
 

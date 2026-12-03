@@ -41,7 +41,7 @@ Routing depends on `pubspec.yaml` in the project root and the platform:
 | Flutter Builder | Contains `pubspec.yaml` | Web         | `zip`, `tar.gz`, `direct`, `custom`                               |
 | Flutter Builder | Contains `pubspec.yaml` | OpenHarmony | `hap`, `app`, `custom`                                  |
 
-Automatic build routing for native projects covers `android`, `ios`, `macos`, and `windows`. Both the CLI and the `fastforge/package` action can also package a prebuilt Windows or Linux application directory.
+Automatic build routing for native projects covers `android`, `ios`, `macos`, and `windows`. Both the CLI and the `fastforgedev/actions/package` action can also package a prebuilt Windows or Linux application directory.
 
 In Flutter projects, an unsupported platform/format pair is rejected before building, `flutter clean` runs at most once per invocation, and every platform except Android builds once and reuses the output for all targets.
 
@@ -188,6 +188,6 @@ Hooks also receive the [packaging variables](#packaging-variables) that apply to
 
 ## Automation
 
-Use [Local Workflows](workflows.md) to combine multiple packaging targets, publishing operations, or other commands. The `fastforge/package` action requires `platform` and a single `target`, and accepts `output` (default `dist/`), `artifact-name`, `channel`, `skip-clean`, `build-target`, `hook-pre`, `hook-post`, `notarize`, and `build-args` (a JSON object string for all other build arguments, such as `{"flavor":"dev","dart-define":{"APP_ENV":"dev"}}`).
+Use [Local Workflows](workflows.md) to combine multiple packaging targets, publishing operations, or other commands. The `fastforgedev/actions/package` action requires `platform` and a single `target`, and accepts `output` (default `dist/`), `artifact-name`, `channel`, `skip-clean`, `build-target`, `hook-pre`, `hook-post`, `notarize`, and `build-args` (a JSON object string for all other build arguments, such as `{"flavor":"dev","dart-define":{"APP_ENV":"dev"}}`).
 
 Artifact templates reject unknown names, unclosed/mismatched sections, partials and delimiter changes. Known optional variables (`flavor`, `channel`, `build_number`, `ext`) may be empty. Comments, nested sections, inverted sections and unescaped variables remain supported. Package result JSON uses a stable common schema and effective common settings.

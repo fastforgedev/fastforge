@@ -18,7 +18,7 @@ For native projects, each target runs its own build and `flutter clean` is not r
 
 ```yaml
 - name: Package Windows app
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: windows
     target: msix

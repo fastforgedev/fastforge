@@ -5,11 +5,11 @@ Building and packaging require macOS with Xcode command-line tools.
 ## Native Xcode projects (no `pubspec.yaml`)
 
 The CLI has no dedicated flags for `project`/`scheme`, so the recommended path
-is a workflow `fastforge/package` action:
+is a workflow `fastforgedev/actions/package` action:
 
 ```yaml
 - name: Package IPA
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: ios
     target: ipa

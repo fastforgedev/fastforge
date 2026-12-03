@@ -85,7 +85,7 @@ fastforge package --targets apk \
 steps:
   - id: time
     run: echo "now=$(date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_OUTPUT"
-  - uses: fastforge/package
+  - uses: fastforgedev/actions/package
     with:
       platform: android
       target: apk

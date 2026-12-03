@@ -76,7 +76,7 @@ iwr https://fastforge.dev/install.ps1 | iex
 
 Always run `fastforge` from the actual project root.
 
-### Builder routing (`fastforge package` / `fastforge/package`)
+### Builder routing (`fastforge package` / `fastforgedev/actions/package`)
 
 1. Flutter project (`pubspec.yaml` in root) → **Flutter Builder**
 2. Native `macos` / `ios` → **Xcode Builder** (`xcodebuild`)

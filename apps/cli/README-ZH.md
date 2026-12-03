@@ -66,7 +66,7 @@ jobs:
     name: Package Android APK
     steps:
       - name: Build APK
-        uses: fastforge/package
+        uses: fastforgedev/actions/package
         with:
           platform: android
           target: apk

@@ -27,7 +27,7 @@ For native projects, each target runs its own build, `flutter clean` is not run,
 
 ```yaml
 - name: Package macOS app
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: macos
     target: zip
@@ -68,7 +68,7 @@ So a project at `apps/desktop/macos/MyApp.xcodeproj` with `apps/desktop/macos/pa
 
 ```yaml
 - name: Package iOS app
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: ios
     target: ipa
@@ -104,7 +104,7 @@ When a native project contains a `.xcodeproj` or `.xcworkspace` (or passes Xcode
 
 ```yaml
 - name: Package Windows app from Xcode project
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: windows
     target: zip

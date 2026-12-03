@@ -20,13 +20,13 @@ Fastforge 已包含 Gradle、Xcode、Flutter 和 Custom Builder，但它们接�
 | 构建器               | 当前入口                                        | 状态                        |
 | -------------------- | ----------------------------------------------- | --------------------------- |
 | Flutter Builder      | `fastforge build`、`fastforge package`、action  | 所有 Flutter 平台均已接通   |
-| Gradle Android       | `fastforge package`、`fastforge/package` action | APK、AAB 已接通             |
-| Xcode iOS / macOS    | `fastforge/package` action、`fastforge package` | IPA、macOS `.app` 已接通    |
+| Gradle Android       | `fastforge package`、`fastforgedev/actions/package` action | APK、AAB 已接通             |
+| Xcode iOS / macOS    | `fastforgedev/actions/package` action、`fastforge package` | IPA、macOS `.app` 已接通    |
 | Gradle Multiplatform | 暂无顶层命令                                    | 仅构建模块可用              |
 | Custom Builder       | 暂无顶层命令                                    | 仅构建模块可用              |
 
 > [!IMPORTANT]
-> `fastforge build` 始终使用 Flutter Builder，只适用于 Flutter 项目。Gradle Builder 和 Xcode Builder 只能通过 `fastforge package` 或 `fastforge/package` action 使用，详见[构建器总览](builders/README.md)。
+> `fastforge build` 始终使用 Flutter Builder，只适用于 Flutter 项目。Gradle Builder 和 Xcode Builder 只能通过 `fastforge package` 或 `fastforgedev/actions/package` action 使用，详见[构建器总览](builders/README.md)。
 
 ## 单独执行构建
 

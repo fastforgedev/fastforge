@@ -8,8 +8,8 @@ Gradle Builder 用于原生 Android 项目的 APK 和 AAB 构建。它优先使�
 
 | 类型                  | target                       | 入口                                    |
 | --------------------- | ---------------------------- | --------------------------------------- |
-| Android               | `apk`                        | `package` 与 `fastforge/package` action |
-| Android               | `aab`                        | `package` 与 `fastforge/package` action |
+| Android               | `apk`                        | `package` 与 `fastforgedev/actions/package` action |
+| Android               | `aab`                        | `package` 与 `fastforgedev/actions/package` action |
 | Multiplatform Android | `android-apk`、`android-aab` | 库 API                                  |
 | Multiplatform Desktop | `desktop`                    | 库 API                                  |
 | Multiplatform iOS     | `ios-framework`              | 库 API                                  |
@@ -40,7 +40,7 @@ fastforge package --targets apk,aab --build-flavor dev
 
 ```yaml
 - name: Package Android APK
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: android
     target: apk

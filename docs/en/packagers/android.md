@@ -39,7 +39,7 @@ Workflow example:
 
 ```yaml
 - name: Package APK
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: android
     target: apk

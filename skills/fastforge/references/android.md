@@ -31,7 +31,7 @@ object arguments need the package action's `build-args`:
 
 ```yaml
 - name: Package Android APK
-  uses: fastforge/package
+  uses: fastforgedev/actions/package
   with:
     platform: android
     target: apk

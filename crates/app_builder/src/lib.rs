@@ -24,7 +24,8 @@ pub use crate::gradle::{
 pub use crate::xcode::ios::{IOSXcodeAppBuilder, IOSXcodeBuilder};
 pub use crate::xcode::{
     CrossXcodeAppBuilder, CrossXcodeBuildCommand, CrossXcodeBuilder, CrossXcodeProjectMetadata,
-    MacOSXcodeAppBuilder, MacOSXcodeBuilder,
+    MacOSXcodeAppBuilder, MacOSXcodeBuilder, ensure_crossxcodebuild_downloaded,
+    normalize_crossxcodebuild_tag,
 };
 
 pub struct FlutterAppBuilder {
