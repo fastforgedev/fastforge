@@ -369,7 +369,10 @@ impl AppPackager for MacOSPkgPackager {
         let component_path = if let Some(scripts) = self.scripts.as_deref() {
             let path = output_file.with_file_name(format!(
                 "{}-component.pkg",
-                output_file.file_stem().unwrap_or_default().to_string_lossy()
+                output_file
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
             ));
             run(Command::new("xcrun").args(pkgbuild_args(
                 app_path,
