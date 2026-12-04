@@ -24,6 +24,7 @@ fastforge [OPTIONS] <COMMAND>
 | `analyze`       | 分析应用包，或整个目录        |
 | `build`         | 使用 Flutter Builder 构建项目 |
 | `doctor`        | 一键检查环境与工具链就绪状态  |
+| `init`          | 初始化 `.fastforge` 配置与工作流 |
 | `package`       | 构建并打包项目                |
 | `publish`       | 发布现有产物                  |
 | `release`       | 兼容旧版发布流程              |
@@ -105,6 +106,33 @@ fastforge doctor
 fastforge doctor --targets dmg,pkg
 fastforge doctor --all -v
 fastforge doctor --json
+```
+
+## `init`
+
+```text
+fastforge init [OPTIONS]
+```
+
+通过交互式向导（或 `-y/--yes` 非交互模式）根据项目结构自动生成 `.fastforge/workflows/*.yml` 工作流与可选的 `.fastforge/config.yaml` 商店配置骨架。
+
+| 参数                          | 说明                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------ |
+| `--dir <DIR>`                 | 目标项目目录（默认当前目录）                                                         |
+| `-p, --platform <PLATFORM>`   | 指定目标平台（逗号分隔或重复传入）                                                   |
+| `-t, --targets <TARGET,...>`  | 指定打包格式（如 `apk,aab`、`dmg,pkg`）                                              |
+| `--publisher <PUBLISHER,...>` | 可选添加发布步骤（`github`、`appstore`、`playstore`、`fir` 等）                      |
+| `--store <STORE,...>`         | 在 `.fastforge/config.yaml` 中生成商店配置骨架（`appstore`、`appgallery`、`googleplay`） |
+| `--workflow <NAME>`           | 工作流文件名，位于 `.fastforge/workflows/` 下（默认：`release`）                     |
+| `-y, --yes`                   | 非交互模式，直接使用自动探测和命令行默认值                                           |
+| `--force`                     | 覆盖已存在的文件                                                                     |
+| `--dry-run`                   | 仅预览将生成的文件内容，不写入磁盘                                                   |
+
+```bash
+fastforge init
+fastforge init -y
+fastforge init -y -p android,macos -t apk,dmg --publisher github
+fastforge init --store appstore,googleplay -y --dry-run
 ```
 
 ## `package`

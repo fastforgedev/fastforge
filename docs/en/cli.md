@@ -24,6 +24,7 @@ Top-level commands:
 | `analyze`       | Analyze app packages, or a directory of them       |
 | `build`         | Build a project with Flutter Builder               |
 | `doctor`        | Check environment and toolchain readiness          |
+| `init`          | Initialize `.fastforge` config and workflow files  |
 | `package`       | Build and package a project                        |
 | `publish`       | Publish an existing artifact                       |
 | `release`       | Preserve compatibility with legacy releases        |
@@ -105,6 +106,33 @@ fastforge doctor
 fastforge doctor --targets dmg,pkg
 fastforge doctor --all -v
 fastforge doctor --json
+```
+
+## `init`
+
+```text
+fastforge init [OPTIONS]
+```
+
+Interactively (or non-interactively with `--yes`) scaffold `.fastforge/workflows/*.yml` and optional `.fastforge/config.yaml` store configuration based on the detected project layout.
+
+| Option                        | Description                                                                             |
+| ----------------------------- | --------------------------------------------------------------------------------------- |
+| `--dir <DIR>`                 | Target project directory (defaults to current directory)                                |
+| `-p, --platform <PLATFORM>`   | Target platform(s) to scaffold (comma-separated or repeatable)                          |
+| `-t, --targets <TARGET,...>`  | Package target(s) to scaffold (e.g. `apk,aab`, `dmg,pkg`)                               |
+| `--publisher <PUBLISHER,...>` | Optional publisher step(s) to include (`github`, `appstore`, `playstore`, `fir`, ...)   |
+| `--store <STORE,...>`         | Optional store section(s) in `.fastforge/config.yaml` (`appstore`, `appgallery`, `googleplay`) |
+| `--workflow <NAME>`           | Workflow file name under `.fastforge/workflows/` (default: `release`)                   |
+| `-y, --yes`                   | Non-interactive mode; use detected/default values without prompting                     |
+| `--force`                     | Overwrite existing files                                                                |
+| `--dry-run`                   | Preview generated files without writing to disk                                         |
+
+```bash
+fastforge init
+fastforge init -y
+fastforge init -y -p android,macos -t apk,dmg --publisher github
+fastforge init --store appstore,googleplay -y --dry-run
 ```
 
 ## `package`
