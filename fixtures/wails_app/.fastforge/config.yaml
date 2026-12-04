@@ -1,0 +1,7 @@
+project:
+  display_name: Wails App Fixture
+  app_id: dev.fastforge.wails-app-fixture
+  description: Minimal Wails v3 desktop application fixture for Fastforge
+  homepage: https://fastforge.dev
+  license: MIT
+  maintainer: Fastforge <team@fastforge.dev>

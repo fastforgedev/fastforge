@@ -88,6 +88,12 @@ Pass optional Go build arguments through `build-args` in `fastforgedev/actions/p
 - **Windows**: Stages `<bin>.exe` and `resources` under `build/fastforge/windows/<arch>/`. `-H=windowsgui` is added automatically unless `windows-gui: false` is set or `-H=` is already present in `ldflags`.
 - **Linux**: Stages `<bin>` and `resources` under `build/fastforge/linux/<arch>/`.
 
-## Fixture
+## Fixtures
 
-A minimal baseline fixture that exercises this builder lives in [`fixtures/go_app`](../../../fixtures/go_app/).
+Reference fixtures for mainstream Go GUI frameworks live under [`fixtures/`](../../../fixtures/):
+
+- [`fixtures/go_app`](../../../fixtures/go_app/) (zero-dependency baseline)
+- [`fixtures/fyne_app`](../../../fixtures/fyne_app/) (Fyne)
+- [`fixtures/gio_app`](../../../fixtures/gio_app/) (Gio)
+- [`fixtures/ebitengine_app`](../../../fixtures/ebitengine_app/) (Ebitengine)
+- [`fixtures/wails_app`](../../../fixtures/wails_app/) (Wails v3)

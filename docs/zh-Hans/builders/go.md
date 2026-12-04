@@ -88,6 +88,12 @@ fastforge package --targets deb,appimage
 - **Windows**：将 `<bin>.exe` 与 `resources` 暂存于 `build/fastforge/windows/<arch>/`。默认自动追加 `-H=windowsgui`，除非显式设置 `windows-gui: false` 或 `ldflags` 中已指定 `-H=`。
 - **Linux**：将 `<bin>` 与 `resources` 暂存于 `build/fastforge/linux/<arch>/`。
 
-## 示例 Fixture
+## 示例 Fixtures
 
-[`fixtures/go_app`](../../../fixtures/go_app/) 中提供了用于验证该构建器的最小 Go 桌面项目。
+[`fixtures/`](../../../fixtures/) 下提供了主流 Go GUI 框架的最小可运行示例：
+
+- [`fixtures/go_app`](../../../fixtures/go_app/)（零依赖基准项目）
+- [`fixtures/fyne_app`](../../../fixtures/fyne_app/)（Fyne）
+- [`fixtures/gio_app`](../../../fixtures/gio_app/)（Gio）
+- [`fixtures/ebitengine_app`](../../../fixtures/ebitengine_app/)（Ebitengine）
+- [`fixtures/wails_app`](../../../fixtures/wails_app/)（Wails v3）

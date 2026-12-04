@@ -1,0 +1,7 @@
+project:
+  display_name: Ebitengine App Fixture
+  app_id: dev.fastforge.ebitengine-app-fixture
+  description: Minimal Ebitengine desktop application fixture for Fastforge
+  homepage: https://fastforge.dev
+  license: MIT
+  maintainer: Fastforge <team@fastforge.dev>
