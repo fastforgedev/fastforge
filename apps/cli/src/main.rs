@@ -49,7 +49,7 @@ enum Commands {
                       Use --input-dir for a prebuilt Windows or Linux application.\n\
                       Flutter build options are described in the 'flutter build' documentation."
     )]
-    Package(PackageArgs),
+    Package(Box<PackageArgs>),
     #[command(
         about = "Publish built application artifacts to distribution platforms",
         long_about = "Publish built application artifacts to distribution platforms\n\n\
