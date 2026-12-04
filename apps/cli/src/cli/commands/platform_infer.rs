@@ -10,7 +10,7 @@
 //!    when several candidates remain.
 
 use anyhow::{Result, anyhow};
-use fastforge_app_builder::Platform;
+use fastforge_engine::builder::Platform;
 use std::path::Path;
 
 /// Platforms a package/build target can belong to, mirroring the

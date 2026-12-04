@@ -28,7 +28,7 @@ Stable. This crate defines the shared abstractions for the entire Fastforge buil
 use fastforge_core::{AppAnalyzer, AppBuilder, AppPackager, AppPublisher};
 ```
 
-Each trait is intended to be consumed generically — concrete implementations live in their respective crates (`fastforge_app_analyzer`, `fastforge_app_packager`, etc.).
+Each trait is intended to be consumed generically — concrete implementations live in `fastforge_engine` (`analyzer`, `builder`, `packager`, `publisher`).
 
 ## Run Tests
 

@@ -63,7 +63,7 @@ struct BuildState {
 }
 
 /// `create` rejects every non-macOS platform up front, so the DMG body below
-/// is unreachable there. It still has to *compile*: `fastforge_app_packager`
+/// is unreachable there. It still has to *compile*: `fastforge_engine::packager`
 /// depends on this crate unconditionally, so the Windows targets of the CLI
 /// build it as well, and `std::os::unix` does not exist there. The Unix-only
 /// pieces are therefore cfg-gated and fall back to this error.

@@ -12,7 +12,7 @@ Fastforge 用于构建、打包和发布应用，核心实现已从 Dart 迁移�
 | --- | --- |
 | `apps/cli/` | Rust 原生 CLI，Cargo 包名 `fastforge_cli`，二进制名 `fastforge` |
 | `crates/core/` | Rust 核心类型与配置 |
-| `crates/app_analyzer/`、`app_builder/`、`app_packager/`、`app_publisher/` | 应用分析、构建、打包和发布能力，均位于 `crates/` 下 |
+| `crates/engine/` | 核心执行引擎（`analyzer`、`builder`、`packager`、`publisher` 模块） |
 | `crates/dmg_maker/` | macOS DMG 制作 |
 | `crates/stores/` | App Store Connect、AppGallery Connect 和 Google Play 客户端 |
 | `packages/` 中的 Dart 包 | 现有 Dart CLI、构建器、打包器、发布器及辅助库 |
@@ -36,11 +36,11 @@ cargo check --workspace --all-targets
 cargo clippy --workspace --all-targets -- -D warnings
 cargo build --workspace --all-targets
 
-# 按修改范围运行测试，例如构建器的单元测试：
-cargo test -p fastforge_app_builder --lib
+# 按修改范围运行测试，例如引擎的单元测试：
+cargo test -p fastforge_engine --lib
 ```
 
-`crates/app_builder/tests/` 中的集成测试会实际调用 Flutter、Gradle 或 Xcode，部分需要平台 SDK、签名身份和匹配的操作系统。运行前阅读 `crates/app_builder/tests/README.md`；不要把缺少本机工具链造成的失败当成代码回归，也不要提交机器专属的签名配置。
+`crates/engine/tests/` 中的集成测试会实际调用 Flutter、Gradle 或 Xcode，部分需要平台 SDK、签名身份和匹配的操作系统。运行前阅读 `crates/engine/tests/README.md`；不要把缺少本机工具链造成的失败当成代码回归，也不要提交机器专属的签名配置。
 
 ### 文档网站
 

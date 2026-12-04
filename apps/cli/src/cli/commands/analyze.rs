@@ -1,6 +1,6 @@
 use anyhow::{Result, anyhow};
 use clap::{Args, ValueEnum};
-use fastforge_app_analyzer::{
+use fastforge_engine::analyzer::{
     AnalyzeConfig, AndroidAabAnalyzer, AndroidApkAnalyzer, AppAnalyzer, IOSIpaAnalyzer,
     MacOSAppAnalyzer, MacOSDmgAnalyzer,
 };

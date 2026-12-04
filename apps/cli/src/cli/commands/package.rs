@@ -1,11 +1,14 @@
 use anyhow::{Context, Result, anyhow};
 use clap::Args;
-use fastforge_app_builder::{
+use fastforge_core::{
+    ProjectSettings, default_packaging_root, environment_variables, resolve_packaging_root,
+};
+use fastforge_engine::builder::{
     AppBuilder, BuildConfig, BuildError, BuildResult, CargoAppBuilder, CrossXcodeAppBuilder,
     CrossXcodeBuilder, DesktopAppMeta, DotnetAppBuilder, DotnetProject, FlutterAppBuilder,
     GoAppBuilder, GradleAppBuilder, IOSXcodeAppBuilder, MacOSXcodeAppBuilder, Platform,
 };
-use fastforge_app_packager::{
+use fastforge_engine::packager::{
     AndroidAabPackager, AndroidApkPackager, AppPackager, AppxManifest, CustomPackager,
     IOSIpaPackager, LinuxAppImagePackager, LinuxDebPackager, LinuxDirectPackager,
     LinuxFlatpakPackager, LinuxNixPackager, LinuxPacmanPackager, LinuxRpmPackager,
@@ -13,9 +16,6 @@ use fastforge_app_packager::{
     OHOSAppPackager, OHOSHapPackager, PackageConfig, TarGzPackager, WebDirectPackager,
     WebZipPackager, WindowsDirectPackager, WindowsExePackager, WindowsMsixPackager,
     WindowsZipPackager,
-};
-use fastforge_core::{
-    ProjectSettings, default_packaging_root, environment_variables, resolve_packaging_root,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};

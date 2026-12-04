@@ -1,6 +1,6 @@
 use anyhow::{Result, anyhow};
 use clap::Args;
-use fastforge_app_builder::{FlutterAppBuilder, Platform};
+use fastforge_engine::builder::{FlutterAppBuilder, Platform};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::str::FromStr;

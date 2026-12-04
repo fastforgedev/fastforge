@@ -517,7 +517,7 @@ impl Action for FastforgeSetupAction {
             let requested_tag = ctx
                 .inputs
                 .get("crossxcodebuild-version")
-                .and_then(|raw| fastforge_app_builder::normalize_crossxcodebuild_tag(raw));
+                .and_then(|raw| fastforge_engine::builder::normalize_crossxcodebuild_tag(raw));
 
             let mut env = ctx.env.clone();
             if let Some(token) = ctx
@@ -530,7 +530,7 @@ impl Action for FastforgeSetupAction {
                     .or_insert_with(|| token.to_string());
             }
 
-            let bin_path = fastforge_app_builder::ensure_crossxcodebuild_downloaded(
+            let bin_path = fastforge_engine::builder::ensure_crossxcodebuild_downloaded(
                 requested_tag.as_deref(),
                 Some(&env),
             )
@@ -663,7 +663,7 @@ impl Action for FastforgePackageAction {
             .is_some_and(|value| value == "true")
         {
             environment.insert(
-                fastforge_app_packager::NOTARIZE_ENV.to_string(),
+                fastforge_engine::packager::NOTARIZE_ENV.to_string(),
                 "true".to_string(),
             );
         }

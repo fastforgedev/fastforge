@@ -1,0 +1,39 @@
+[package]
+name = "fastforge_engine"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "App analysis, building, packaging, and publishing engine for fastforge"
+license.workspace = true
+
+[dependencies]
+fastforge_core = { path = "../core" }
+dmg_maker = { path = "../dmg_maker" }
+base64.workspace = true
+chrono = { workspace = true, features = ["clock"] }
+crc32fast = "1"
+dirs = "5"
+flate2.workspace = true
+glob = "0.3.3"
+hex = "0.4"
+hmac = "0.12"
+image = { version = "0.25", default-features = false, features = ["ico", "png"] }
+jsonwebtoken.workspace = true
+liquid = "0.26"
+log.workspace = true
+md-5.workspace = true
+percent-encoding = "2.3"
+plist = "1.7"
+regex = "1.0"
+reqwest = { workspace = true, features = ["blocking", "form", "json", "multipart", "query", "rustls"] }
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+serde_yaml.workspace = true
+sha1 = "0.10"
+sha2.workspace = true
+tar = "0.4"
+zip.workspace = true
+
+[dev-dependencies]
+serial_test.workspace = true
+tempfile.workspace = true

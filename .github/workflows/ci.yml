@@ -44,10 +44,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Run native library and CLI regressions
         run: |
-          cargo test -p fastforge_core -p fastforge_app_analyzer -p fastforge_app_builder -p fastforge_app_packager -p fastforge_app_publisher --lib
+          cargo test -p fastforge_core -p fastforge_engine --lib
           cargo test -p fastforge_cli --bin fastforge
-          cargo test -p fastforge_app_analyzer --test ios_analyzer
-          cargo test -p fastforge_app_packager --test windows_packagers
+          cargo test -p fastforge_engine --test ios_analyzer
+          cargo test -p fastforge_engine --test windows_packagers
 
   linux-packages:
     runs-on: ubuntu-latest
@@ -59,8 +59,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools zlib1g-dev
       - name: Check packages and install, upgrade, remove in temporary roots
         run: |
-          sudo env "PATH=$PATH" "RUSTUP_HOME=$HOME/.rustup" "CARGO_HOME=$HOME/.cargo" FASTFORGE_REQUIRE_NATIVE_TESTS=1 cargo test -p fastforge_app_packager --test linux_packagers deb_ -- --ignored --nocapture --test-threads=1
-          sudo env "PATH=$PATH" "RUSTUP_HOME=$HOME/.rustup" "CARGO_HOME=$HOME/.cargo" FASTFORGE_REQUIRE_NATIVE_TESTS=1 cargo test -p fastforge_app_packager --test linux_packagers rpm_ -- --ignored --nocapture --test-threads=1
+          sudo env "PATH=$PATH" "RUSTUP_HOME=$HOME/.rustup" "CARGO_HOME=$HOME/.cargo" FASTFORGE_REQUIRE_NATIVE_TESTS=1 cargo test -p fastforge_engine --test linux_packagers deb_ -- --ignored --nocapture --test-threads=1
+          sudo env "PATH=$PATH" "RUSTUP_HOME=$HOME/.rustup" "CARGO_HOME=$HOME/.cargo" FASTFORGE_REQUIRE_NATIVE_TESTS=1 cargo test -p fastforge_engine --test linux_packagers rpm_ -- --ignored --nocapture --test-threads=1
 
   arch-package:
     runs-on: ubuntu-latest
@@ -72,7 +72,7 @@ jobs:
       - name: Check pacman install, upgrade and remove
         env:
           FASTFORGE_REQUIRE_NATIVE_TESTS: "1"
-        run: cargo test -p fastforge_app_packager --test linux_packagers pacman_follows -- --ignored --nocapture --test-threads=1
+        run: cargo test -p fastforge_engine --test linux_packagers pacman_follows -- --ignored --nocapture --test-threads=1
 
   build:
     needs: check
@@ -111,7 +111,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          cargo test -p fastforge_core -p fastforge_app_builder -p fastforge_app_packager -p fastforge_app_publisher --lib
+          cargo test -p fastforge_core -p fastforge_engine --lib
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Fastforge CI' -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature -HashAlgorithm SHA256 -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}CA=false')
           $pfx = Join-Path $env:RUNNER_TEMP 'fastforge-ci.pfx'
@@ -125,9 +125,9 @@ jobs:
             $env:MSIX_CERTIFICATE_PASSWORD = 'ci-only'
             $env:MSIX_PUBLISHER = 'CN=Fastforge CI'
             $env:FASTFORGE_TEST_MSIX_INSTALL = '1'
-            cargo test -p fastforge_app_packager --test windows_native -- --ignored --nocapture --test-threads=1
+            cargo test -p fastforge_engine --test windows_native -- --ignored --nocapture --test-threads=1
             if ($LASTEXITCODE) { throw 'Windows native installer checks failed' }
-            cargo test -p fastforge_app_builder --test dotnet_builder -- --ignored --nocapture
+            cargo test -p fastforge_engine --test dotnet_builder -- --ignored --nocapture
             if ($LASTEXITCODE) { throw '.NET Builder checks failed' }
             # Native .NET project end to end: dotnet publish, then ZIP and a
             # signed MSIX adapted from the fixture's Package.appxmanifest.
@@ -181,18 +181,18 @@ jobs:
           echo "$RUNNER_TEMP/appimage-tools" >> "$GITHUB_PATH"
       - name: Build real Linux Flutter bundle
         if: runner.os == 'Linux'
-        run: cargo test -p fastforge_app_builder --test flutter_builder builds_linux -- --ignored --nocapture --test-threads=1
+        run: cargo test -p fastforge_engine --test flutter_builder builds_linux -- --ignored --nocapture --test-threads=1
       - name: Package, launch and replace AppImage versions
         if: runner.os == 'Linux'
         env:
           GDK_BACKEND: x11
           LIBGL_ALWAYS_SOFTWARE: "1"
-        run: xvfb-run -a -s '-screen 0 1280x800x24' cargo test -p fastforge_app_packager --test flutter_desktop appimage_flutter -- --ignored --nocapture --test-threads=1
+        run: xvfb-run -a -s '-screen 0 1280x800x24' cargo test -p fastforge_engine --test flutter_desktop appimage_flutter -- --ignored --nocapture --test-threads=1
       - name: Build real Windows Flutter bundle
         if: runner.os == 'Windows'
-        run: cargo test -p fastforge_app_builder --test flutter_builder builds_windows -- --ignored --nocapture --test-threads=1
+        run: cargo test -p fastforge_engine --test flutter_builder builds_windows -- --ignored --nocapture --test-threads=1
       - name: Package and launch DMG and PKG; install and upgrade on an isolated volume
         if: runner.os == 'macOS'
         env:
           FASTFORGE_TEST_PKG_INSTALL: "1"
-        run: cargo test -p fastforge_app_packager --test flutter_desktop macos_flutter -- --ignored --nocapture --test-threads=1
+        run: cargo test -p fastforge_engine --test flutter_desktop macos_flutter -- --ignored --nocapture --test-threads=1
