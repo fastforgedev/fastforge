@@ -23,6 +23,7 @@ fastforge [OPTIONS] <COMMAND>
 | --------------- | ----------------------------- |
 | `analyze`       | 分析应用包，或整个目录        |
 | `build`         | 使用 Flutter Builder 构建项目 |
+| `doctor`        | 一键检查环境与工具链就绪状态  |
 | `package`       | 构建并打包项目                |
 | `publish`       | 发布现有产物                  |
 | `release`       | 兼容旧版发布流程              |
@@ -78,6 +79,33 @@ fastforge build [OPTIONS]
 | `--build-profile`                     | 使用 profile 模式          |
 
 当前 `build` 命令的适用范围和构建器状态见[构建](building.md)。
+
+## `doctor`
+
+```text
+fastforge doctor [OPTIONS]
+```
+
+在执行构建、打包或发布前，一键检查当前机器上的 SDK、构建器、打包工具链、产物分析器以及发布器工具/凭证配置是否就绪。
+
+| 参数                          | 说明                                                                                     |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| `-p, --platform <PLATFORM>`   | 指定要检查的目标平台（逗号分隔或重复传入）                                               |
+| `-t, --targets <TARGET,...>`  | 定向检查指定打包格式（如 `dmg,pkg`、`deb,rpm`）；缺失必需工具时返回非零退出码（exit 1）  |
+| `--builder <BUILDER,...>`     | 定向检查构建器工具链（`flutter`、`cargo`、`go`、`xcode`、`gradle`、`dotnet`）            |
+| `--publisher <PUBLISHER,...>` | 定向检查发布器 CLI 工具或凭证环境（`appstore`、`firebase`、`vercel`、`aur` 等）          |
+| `--all`                       | 检查当前宿主机所有支持的工具链，不按当前项目裁剪                                         |
+| `--format <FORMAT>`           | 输出格式：`text`（默认）或 `json`                                                        |
+| `--json`                      | `--format json` 的快捷开关                                                               |
+| `-v, --verbose`               | 显示解析到的完整可执行路径、环境变量明细与修复建议                                       |
+| `--strict`                    | 存在任意警告时也以退出码 `1` 退出（适用于 CI 门禁）                                      |
+
+```bash
+fastforge doctor
+fastforge doctor --targets dmg,pkg
+fastforge doctor --all -v
+fastforge doctor --json
+```
 
 ## `package`
 

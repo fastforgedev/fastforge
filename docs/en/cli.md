@@ -23,6 +23,7 @@ Top-level commands:
 | --------------- | -------------------------------------------------- |
 | `analyze`       | Analyze app packages, or a directory of them       |
 | `build`         | Build a project with Flutter Builder               |
+| `doctor`        | Check environment and toolchain readiness          |
 | `package`       | Build and package a project                        |
 | `publish`       | Publish an existing artifact                       |
 | `release`       | Preserve compatibility with legacy releases        |
@@ -78,6 +79,33 @@ fastforge build [OPTIONS]
 | `--build-profile`                     | Use profile mode                     |
 
 See [Building](building.md) for the current scope of the `build` command and builder status.
+
+## `doctor`
+
+```text
+fastforge doctor [OPTIONS]
+```
+
+Check whether required SDKs, builders, packagers, analyzers, and publisher tools are available on the current machine before running a build or release.
+
+| Option                        | Description                                                                              |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| `-p, --platform <PLATFORM>`   | Target platform(s) to check (comma-separated or repeatable)                              |
+| `-t, --targets <TARGET,...>`  | Package target(s) to check (e.g. `dmg,pkg`, `deb,rpm`); missing required tools fail (exit 1) |
+| `--builder <BUILDER,...>`     | Builder toolchain(s) to check (`flutter`, `cargo`, `go`, `xcode`, `gradle`, `dotnet`)    |
+| `--publisher <PUBLISHER,...>` | Publisher CLI tools / credentials to check (`appstore`, `firebase`, `vercel`, `aur`, ...) |
+| `--all`                       | Check all supported toolchains on the current host instead of scoping to the project     |
+| `--format <FORMAT>`           | Output format: `text` (default) or `json`                                                |
+| `--json`                      | Shorthand for `--format json`                                                            |
+| `-v, --verbose`               | Print resolved executable paths, environment details, and remediation hints              |
+| `--strict`                    | Exit with status `1` when any warning is reported                                        |
+
+```bash
+fastforge doctor
+fastforge doctor --targets dmg,pkg
+fastforge doctor --all -v
+fastforge doctor --json
+```
 
 ## `package`
 

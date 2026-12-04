@@ -77,7 +77,7 @@ Name: "{userstartup}\{{DISPLAY_NAME}}"; Filename: "{app}\{{EXECUTABLE_NAME}}"; W
 Filename: "{app}\{{EXECUTABLE_NAME}}"; Description: "{cm:LaunchProgram,{{DISPLAY_NAME}}}"; Flags: {% if PRIVILEGES_REQUIRED == 'admin' %}runascurrentuser{% endif %} nowait postinstall skipifsilent
 "#;
 
-const INNO_SETUP_ENV_VAR: &str = "INNO_SETUP_PATH";
+pub(crate) const INNO_SETUP_ENV_VAR: &str = "INNO_SETUP_PATH";
 const DEFAULT_INNO_SETUP_PATH: &str = r"C:\Program Files (x86)\Inno Setup 6";
 
 /// Maps locale codes to Inno Setup language files, mirroring Dart's
@@ -158,7 +158,7 @@ impl ExeMakeConfig {
 /// 1. `INNO_SETUP_PATH` (a directory containing ISCC.exe)
 /// 2. The default install path (`C:\Program Files (x86)\Inno Setup 6`)
 /// 3. `iscc` found in `PATH`
-fn resolve_iscc_path(inno_setup_path: Option<&str>) -> String {
+pub(crate) fn resolve_iscc_path(inno_setup_path: Option<&str>) -> String {
     if let Some(dir) = inno_setup_path.filter(|p| !p.is_empty()) {
         let iscc = Path::new(dir).join("ISCC.exe");
         if iscc.is_file() {
