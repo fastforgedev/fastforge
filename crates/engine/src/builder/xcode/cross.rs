@@ -175,11 +175,32 @@ impl CrossXcodeProjectMetadata {
             .unwrap_or("App")
             .to_string();
 
+        let settings_map = config
+            .arguments
+            .get("build-settings")
+            .and_then(Value::as_object);
+        let setting_str = |key: &str| {
+            settings_map
+                .and_then(|m| m.get(key))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        };
+
+        let marketing_version = setting_str("MARKETING_VERSION")
+            .or_else(|| extract_optional_str(config, "build-name"))
+            .unwrap_or("0.1.0")
+            .to_string();
+        let build_version = setting_str("CURRENT_PROJECT_VERSION")
+            .or_else(|| extract_optional_str(config, "build-number"))
+            .map(ToString::to_string)
+            .or_else(|| Some("1".to_string()));
+
         Self {
             executable_name: product_name.clone(),
             product_name,
-            marketing_version: "0.1.0".to_string(),
-            build_version: Some("1".to_string()),
+            marketing_version,
+            build_version,
             bundle_identifier: None,
             built_products_dir: None,
         }
@@ -501,6 +522,9 @@ impl CrossXcodeBuilder {
             args.push("--console".to_string());
         }
 
+        let mut has_marketing_version = false;
+        let mut has_project_version = false;
+
         if let Some(settings) = config.arguments.get("build-settings") {
             let Some(map) = settings.as_object() else {
                 return Err(BuildError::InvalidArgument(
@@ -508,12 +532,28 @@ impl CrossXcodeBuilder {
                 ));
             };
             for (key, value) in map {
+                if key == "MARKETING_VERSION" {
+                    has_marketing_version = true;
+                } else if key == "CURRENT_PROJECT_VERSION" {
+                    has_project_version = true;
+                }
                 let val = match value {
                     Value::String(s) => s.clone(),
                     other => other.to_string(),
                 };
                 args.push(format!("{key}={val}"));
             }
+        }
+
+        if !has_marketing_version
+            && let Some(build_name) = validate_optional_nonempty_str(config, "build-name")?
+        {
+            args.push(format!("MARKETING_VERSION={build_name}"));
+        }
+        if !has_project_version
+            && let Some(build_number) = validate_optional_nonempty_str(config, "build-number")?
+        {
+            args.push(format!("CURRENT_PROJECT_VERSION={build_number}"));
         }
 
         Ok(args)
@@ -926,6 +966,26 @@ mod tests {
 
         assert!(!is_host_supported(Platform::MacOS, Some(Platform::MacOS)));
         assert!(!is_host_supported(Platform::IOS, Some(Platform::MacOS)));
+    }
+
+    #[test]
+    fn build_arguments_map_build_name_and_build_number() {
+        let builder = CrossXcodeBuilder::new(Platform::Linux);
+        let cfg = config(&[
+            ("project", json!("App.xcodeproj")),
+            ("scheme", json!("App")),
+            ("build-name", json!("1.2.3")),
+            ("build-number", json!("99")),
+            ("build-settings", json!({"CODE_SIGNING_ALLOWED": "NO"})),
+        ]);
+        let args = builder.build_arguments(&cfg).unwrap();
+        assert!(args.contains(&"CODE_SIGNING_ALLOWED=NO".to_string()));
+        assert!(args.contains(&"MARKETING_VERSION=1.2.3".to_string()));
+        assert!(args.contains(&"CURRENT_PROJECT_VERSION=99".to_string()));
+        assert_eq!(
+            CrossXcodeProjectMetadata::fallback(&cfg).app_version(),
+            "1.2.3+99"
+        );
     }
 
     #[test]

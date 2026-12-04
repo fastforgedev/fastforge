@@ -54,7 +54,39 @@ pub fn is_app_store_installer_identity(identity: &str) -> bool {
         .any(|prefix| identity.starts_with(prefix))
 }
 
+/// Environment variable fallback for the macOS `.pkg` signing identity when
+/// `make_config.yaml` does not specify `sign-identity`.
+const PKG_SIGN_IDENTITY_ENV: &str = "MACOS_PKG_SIGN_IDENTITY";
+
 impl MacOSPkgPackager {
+    /// Resolves the effective installer signing identity (from `make_config.yaml`,
+    /// else `MACOS_PKG_SIGN_IDENTITY`).
+    fn effective_sign_identity(&self, config: &PackageConfig) -> Option<String> {
+        self.sign_identity
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                config
+                    .env_var(PKG_SIGN_IDENTITY_ENV)
+                    .filter(|s| !s.trim().is_empty())
+            })
+    }
+
+    /// Whether this package should use Mac App Store mode: explicit `app_store`
+    /// flag, or auto-detected from `MACOS_PKG_SIGN_IDENTITY` when `sign_identity`
+    /// was not configured in `make_config.yaml`.
+    fn effective_app_store(&self, config: &PackageConfig) -> bool {
+        if self.app_store {
+            return true;
+        }
+        if self.sign_identity.is_none()
+            && let Some(env_id) = config.env_var(PKG_SIGN_IDENTITY_ENV)
+        {
+            return is_app_store_installer_identity(&env_id);
+        }
+        false
+    }
+
     /// Load configuration from a YAML file (e.g. `macos/packaging/pkg/make_config.yaml`).
     /// Returns `Self::default()` if the file does not exist.
     pub fn from_yaml_file(path: &Path) -> Result<Self, PackageError> {
@@ -95,13 +127,13 @@ impl MacOSPkgPackager {
     }
 
     /// Checks the App Store mode settings, returning the installer identity.
-    fn app_store_identity(&self, config: &PackageConfig) -> Result<&str, PackageError> {
+    fn app_store_identity(&self, config: &PackageConfig) -> Result<String, PackageError> {
         let make_config = config.make_config_path("pkg");
-        let identity = self.sign_identity.as_deref().ok_or_else(|| {
+        let identity = self.effective_sign_identity(config).ok_or_else(|| {
             PackageError::General(format!(
                 "A Mac App Store package needs `sign-identity` (a \"3rd Party Mac Developer \
                  Installer\" or \"Mac Installer Distribution\" identity) in {}, or \
-                 `app-store: false` for a direct-download installer",
+                 `{PKG_SIGN_IDENTITY_ENV}`, or `app-store: false` for a direct-download installer",
                 make_config.display()
             ))
         })?;
@@ -329,7 +361,7 @@ impl AppPackager for MacOSPkgPackager {
             .first_build_output_file()
             .ok_or_else(|| PackageError::General("no build output files".into()))?;
 
-        if self.app_store {
+        if self.effective_app_store(config) {
             // App Store Connect validates the package against what productbuild
             // wrote (ITMS-90229, ITMS-90270), so hand over its output untouched:
             // one run that also signs, no expand/edit/flatten, no productsign.
@@ -341,18 +373,20 @@ impl AppPackager for MacOSPkgPackager {
             run(Command::new("xcrun").args(app_store_productbuild_args(
                 app_path,
                 self.install_path.as_deref(),
-                identity,
+                &identity,
                 &output_file,
             )))?;
             return config.resolve_result(output_file);
         }
 
+        let effective_identity = self.effective_sign_identity(config);
+
         // Fail before building anything the notary service would reject.
         let credentials = if notarize::enabled(self.notarize, config) {
-            if self.sign_identity.is_none() {
+            if effective_identity.is_none() {
                 return Err(PackageError::General(format!(
                     "Notarizing the PKG needs `sign-identity` (a \"Developer ID Installer\" \
-                     identity) in {}",
+                     identity) in {} or `{PKG_SIGN_IDENTITY_ENV}`",
                     config.make_config_path("pkg").display()
                 )));
             }
@@ -444,7 +478,7 @@ impl AppPackager for MacOSPkgPackager {
         ]))?;
         std::fs::remove_dir_all(&expand_dir)?;
 
-        if let Some(identity) = &self.sign_identity {
+        if let Some(identity) = &effective_identity {
             run(Command::new("xcrun").args(productsign_args(
                 identity,
                 credentials.is_some(),

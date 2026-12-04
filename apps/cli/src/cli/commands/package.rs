@@ -5,8 +5,9 @@ use fastforge_core::{
 };
 use fastforge_engine::builder::{
     AppBuilder, BuildConfig, BuildError, BuildResult, CargoAppBuilder, CrossXcodeAppBuilder,
-    CrossXcodeBuilder, DesktopAppMeta, DotnetAppBuilder, DotnetProject, FlutterAppBuilder,
-    GoAppBuilder, GradleAppBuilder, IOSXcodeAppBuilder, MacOSXcodeAppBuilder, Platform,
+    CrossXcodeBuilder, CrossXcodeProjectMetadata, DesktopAppMeta, DotnetAppBuilder, DotnetProject,
+    FlutterAppBuilder, GoAppBuilder, GradleAppBuilder, IOSXcodeAppBuilder, MacOSXcodeAppBuilder,
+    Platform,
 };
 use fastforge_engine::packager::{
     AndroidAabPackager, AndroidApkPackager, AppPackager, AppxManifest, CustomPackager,
@@ -99,6 +100,18 @@ pub struct PackageArgs {
     /// You may add multiple '--build-dart-define key=value' pairs
     #[arg(long = "build-dart-define", value_name = "foo=bar")]
     pub build_dart_define: Vec<String>,
+    /// Marketing version override (e.g. `1.2.3`), mapped to `MARKETING_VERSION`
+    /// for native Xcode / CrossXcodeBuild projects and `--build-name` for Flutter.
+    #[arg(long = "build-name", value_name = "version")]
+    pub build_name: Option<String>,
+    /// Build number override (e.g. `42`), mapped to `CURRENT_PROJECT_VERSION`
+    /// for native Xcode / CrossXcodeBuild projects and `--build-number` for Flutter.
+    #[arg(long = "build-number", value_name = "number")]
+    pub build_number: Option<String>,
+    /// Xcode / CrossXcodeBuild build setting override (`KEY=VALUE`).
+    /// May be repeated multiple times.
+    #[arg(long = "build-setting", value_name = "KEY=VALUE")]
+    pub build_setting: Vec<String>,
 
     /// Shell command to run before packaging.
     #[arg(long = "hook-pre")]
@@ -137,6 +150,26 @@ impl PackageArgs {
         if !self.build_dart_define.is_empty() {
             let defines = parse_dart_defines(&self.build_dart_define);
             build_args.insert("dart-define".to_string(), Value::Object(defines));
+        }
+        if let Some(value) = &self.build_name {
+            build_args.insert("build-name".to_string(), Value::String(value.clone()));
+        }
+        if let Some(value) = &self.build_number {
+            build_args.insert("build-number".to_string(), Value::String(value.clone()));
+        }
+        if !self.build_setting.is_empty() {
+            let mut settings = Map::new();
+            for item in &self.build_setting {
+                if let Some((key, value)) = item.split_once('=') {
+                    let key = key.trim();
+                    if !key.is_empty() {
+                        settings.insert(key.to_string(), Value::String(value.to_string()));
+                    }
+                }
+            }
+            if !settings.is_empty() {
+                build_args.insert("build-settings".to_string(), Value::Object(settings));
+            }
         }
         for arg in self
             .flutter_build_args
@@ -445,9 +478,10 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
                 "--skip-build is only supported for Flutter projects"
             ));
         }
+        let mut cached_cross_xcode_build: Option<(BuildResult, CrossXcodeProjectMetadata)> = None;
         for target in request.targets {
             println!("Packaging as {}:", target);
-            let artifacts = package_native_artifact(
+            let artifacts = package_native_artifact_with_cache(
                 request.platform,
                 target,
                 request.build_arguments.clone(),
@@ -455,6 +489,7 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
                 request.output,
                 request.artifact_name.clone(),
                 request.hooks,
+                &mut cached_cross_xcode_build,
             )?;
             results.push(PackagedTarget { artifacts });
         }
@@ -1350,7 +1385,7 @@ fn is_cross_xcode_project_in(
 /// Package an Xcode project for a non-Apple platform (`windows`, `linux`,
 /// `web`, `android`, `ohos`) using CrossXcodeBuild (`crossswift/crossswift`).
 #[allow(clippy::too_many_arguments)]
-pub fn package_cross_xcode_artifact(
+fn package_cross_xcode_artifact_with_cache(
     platform_str: &str,
     target: &str,
     build_args: Map<String, Value>,
@@ -1358,6 +1393,7 @@ pub fn package_cross_xcode_artifact(
     output: &str,
     artifact_name: Option<String>,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
+    cached_build: &mut Option<(BuildResult, CrossXcodeProjectMetadata)>,
 ) -> Result<Vec<PathBuf>> {
     let platform = Platform::from_str(platform_str)
         .map_err(|e| anyhow!("Invalid platform '{}': {}", platform_str, e))?;
@@ -1398,15 +1434,25 @@ pub fn package_cross_xcode_artifact(
         ));
     }
 
-    let (build, metadata) = CrossXcodeAppBuilder
-        .build_with_metadata(
-            platform_str,
-            Some(target),
-            build_args.clone(),
-            Some(environment.clone()),
-        )
-        .map_err(|e| anyhow!("CrossXcodeBuild failed: {}", e))?;
-    print_build_result(&build)?;
+    let (build, metadata) = if let Some(cached) = cached_build.as_ref() {
+        log::info!(
+            "Reusing cached CrossXcodeBuild output at {}",
+            cached.0.output_directory.display()
+        );
+        cached.clone()
+    } else {
+        let built = CrossXcodeAppBuilder
+            .build_with_metadata(
+                platform_str,
+                Some(target),
+                build_args.clone(),
+                Some(environment.clone()),
+            )
+            .map_err(|e| anyhow!("CrossXcodeBuild failed: {}", e))?;
+        print_build_result(&built.0)?;
+        *cached_build = Some(built.clone());
+        built
+    };
 
     let build_mode = build_args
         .get("configuration")
@@ -1667,6 +1713,30 @@ pub fn package_native_artifact(
     artifact_name: Option<String>,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
 ) -> Result<Vec<PathBuf>> {
+    let mut cached = None;
+    package_native_artifact_with_cache(
+        platform_str,
+        target,
+        build_args,
+        environment,
+        output,
+        artifact_name,
+        hooks,
+        &mut cached,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn package_native_artifact_with_cache(
+    platform_str: &str,
+    target: &str,
+    build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+    cached_cross_xcode_build: &mut Option<(BuildResult, CrossXcodeProjectMetadata)>,
+) -> Result<Vec<PathBuf>> {
     match platform_str {
         "macos" => {
             if is_cargo_project(&build_args) {
@@ -1717,7 +1787,7 @@ pub fn package_native_artifact(
         "android" => {
             if is_cross_xcode_project(&build_args, Platform::Android) {
                 log::info!("Detected Xcode project for Android via CrossXcodeBuild");
-                package_cross_xcode_artifact(
+                package_cross_xcode_artifact_with_cache(
                     "android",
                     target,
                     build_args,
@@ -1725,6 +1795,7 @@ pub fn package_native_artifact(
                     output,
                     artifact_name,
                     hooks,
+                    cached_cross_xcode_build,
                 )
             } else {
                 log::info!("Detected native Android project");
@@ -1741,7 +1812,7 @@ pub fn package_native_artifact(
         "windows" => {
             if is_cross_xcode_project(&build_args, Platform::Windows) {
                 log::info!("Detected Xcode project for Windows via CrossXcodeBuild");
-                package_cross_xcode_artifact(
+                package_cross_xcode_artifact_with_cache(
                     "windows",
                     target,
                     build_args,
@@ -1749,6 +1820,7 @@ pub fn package_native_artifact(
                     output,
                     artifact_name,
                     hooks,
+                    cached_cross_xcode_build,
                 )
             } else if is_cargo_project(&build_args) {
                 log::info!("Detected Cargo/Rust project for Windows");
@@ -1792,7 +1864,7 @@ pub fn package_native_artifact(
                     "Detected Xcode project for {} via CrossXcodeBuild",
                     platform_str
                 );
-                package_cross_xcode_artifact(
+                package_cross_xcode_artifact_with_cache(
                     platform_str,
                     target,
                     build_args,
@@ -1800,6 +1872,7 @@ pub fn package_native_artifact(
                     output,
                     artifact_name,
                     hooks,
+                    cached_cross_xcode_build,
                 )
             } else if parsed == Platform::Linux && is_cargo_project(&build_args) {
                 log::info!("Detected Cargo/Rust project for Linux");

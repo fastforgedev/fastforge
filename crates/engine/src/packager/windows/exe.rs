@@ -377,6 +377,13 @@ impl liquid::ObjectView for LenientGlobals {
 /// `<packagingDir>.iss` (Dart: `File('${packagingDirectory.path}.iss')`).
 /// Appending avoids `with_extension`, which would cut the name at the last
 /// dot of the version.
+fn create_short_staging_dir() -> Result<tempfile::TempDir, PackageError> {
+    tempfile::Builder::new()
+        .prefix("ff-")
+        .tempdir()
+        .map_err(|e| PackageError::General(format!("Failed to create temp staging dir: {e}")))
+}
+
 fn iss_path_for(pkg_dir: &Path) -> PathBuf {
     let mut path = pkg_dir.as_os_str().to_owned();
     path.push(".iss");
@@ -413,8 +420,17 @@ impl AppPackager for WindowsExePackager {
 
     fn package(&self, config: &PackageConfig) -> Result<PackageResult, PackageError> {
         let make_config = ExeMakeConfig::load()?;
-        let pkg_dir = config.packaging_dir()?;
         let output_file = config.output_file()?;
+        if let Some(parent) = output_file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        // Stage Inno Setup inputs in a short temporary directory so deep
+        // resource trees (for example SwiftPM `.resources` bundles) do not
+        // exceed the 260-character Windows MAX_PATH limit inside 32-bit
+        // `ISCC.exe`.
+        let staging_temp = create_short_staging_dir()?;
+        let pkg_dir = staging_temp.path().join("s");
+        std::fs::create_dir_all(&pkg_dir)?;
         let mut raw = RawPackaging::load(config, &pkg_dir)?;
         let iscc_path = resolve_iscc_path(
             raw.value(INNO_SETUP_ENV_VAR)
@@ -452,13 +468,7 @@ impl AppPackager for WindowsExePackager {
                 ),
             });
         }
-        let result = config.resolve_result(output_file);
-        if result.is_ok() {
-            std::fs::remove_file(&iss_path).ok();
-            std::fs::remove_file(setup_icon_path_for(&pkg_dir)).ok();
-            std::fs::remove_dir_all(&pkg_dir).ok();
-        }
-        result
+        config.resolve_result(output_file)
     }
 }
 
