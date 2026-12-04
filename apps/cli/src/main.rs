@@ -5,8 +5,8 @@ mod config;
 mod utils;
 
 use cli::{
-    AnalyzeArgs, BuildArgs, PackageArgs, PublishArgs, ReleaseArgs, StoreArgs, UpgradeArgs,
-    VersionCheckArgs, WorkflowArgs,
+    AnalyzeArgs, BuildArgs, DoctorArgs, PackageArgs, PublishArgs, ReleaseArgs, StoreArgs,
+    UpgradeArgs, VersionCheckArgs, WorkflowArgs,
 };
 use fastforge_app_gallery_connect::cli::AppGalleryConnectArgs;
 use fastforge_app_store_connect::cli::AppStoreConnectArgs;
@@ -41,6 +41,8 @@ enum Commands {
     Analyze(AnalyzeArgs),
     #[command(about = "Build your project")]
     Build(BuildArgs),
+    #[command(about = "Check environment and toolchain readiness")]
+    Doctor(DoctorArgs),
     #[command(
         about = "Package an application for distribution",
         long_about = "Package an application for distribution.\n\n\
@@ -145,6 +147,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Commands::Build(args) => {
             cli::build::execute(args).await?;
+        }
+        Commands::Doctor(args) => {
+            cli::doctor::execute(args).await?;
         }
         Commands::Package(args) => {
             cli::package::execute(args).await?;

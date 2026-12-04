@@ -860,6 +860,18 @@ fn windows_kits_roots() -> Vec<PathBuf> {
     )
 }
 
+pub(crate) fn find_windows_sdk_tool(tool: &str, path_env: Option<&OsStr>) -> Option<PathBuf> {
+    if let Some(found) = find_tool_in_path(tool, path_env) {
+        return Some(found);
+    }
+    for kits_root in windows_kits_roots() {
+        if let Some(found) = find_tool_in_kits_root(tool, &kits_root, std::env::consts::ARCH) {
+            return Some(found);
+        }
+    }
+    None
+}
+
 fn resolve_windows_sdk_tool_with(
     tool: &str,
     path_env: Option<&OsStr>,

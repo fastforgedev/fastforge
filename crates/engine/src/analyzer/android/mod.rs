@@ -3,7 +3,7 @@ pub mod apk;
 
 mod badging;
 mod dependencies;
-mod sdk;
+pub(crate) mod sdk;
 mod signature;
 mod techstack;
 

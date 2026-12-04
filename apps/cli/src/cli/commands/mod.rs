@@ -1,5 +1,6 @@
 pub mod analyze;
 pub mod build;
+pub mod doctor;
 pub mod package;
 pub mod platform_infer;
 pub mod publish;
@@ -11,6 +12,7 @@ pub mod workflow;
 
 pub use analyze::AnalyzeArgs;
 pub use build::BuildArgs;
+pub use doctor::DoctorArgs;
 pub use package::PackageArgs;
 pub use publish::PublishArgs;
 pub use release::ReleaseArgs;
