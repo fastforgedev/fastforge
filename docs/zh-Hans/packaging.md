@@ -33,6 +33,12 @@ fastforge package --platform macos --targets dmg,zip
 | Xcode           | 原生 iOS          | iOS         | `ipa`                                                         |
 | Xcode           | 原生 macOS        | macOS       | `dmg`、`pkg`、`zip`、`tar.gz`、`custom`                                 |
 | .NET            | 原生 Windows      | Windows     | `exe`、`msix`、`zip`、`tar.gz`、`direct`、`custom`                      |
+| Cargo           | 原生 Rust（`Cargo.toml`） | macOS  | `dmg`、`pkg`、`zip`、`tar.gz`、`custom`                                 |
+| Cargo           | 原生 Rust（`Cargo.toml`） | Windows | `exe`、`msix`、`zip`、`tar.gz`、`direct`、`custom`                      |
+| Cargo           | 原生 Rust（`Cargo.toml`） | Linux  | `appimage`、`deb`、`rpm`、`pacman`、`flatpak`、`nix`、`zip`、`tar.gz`、`direct`、`custom` |
+| Go              | 原生 Go（`go.mod`）       | macOS  | `dmg`、`pkg`、`zip`、`tar.gz`、`custom`                                 |
+| Go              | 原生 Go（`go.mod`）       | Windows | `exe`、`msix`、`zip`、`tar.gz`、`direct`、`custom`                      |
+| Go              | 原生 Go（`go.mod`）       | Linux  | `appimage`、`deb`、`rpm`、`pacman`、`flatpak`、`nix`、`zip`、`tar.gz`、`direct`、`custom` |
 | Flutter Builder | 含 `pubspec.yaml` | Android     | `apk`、`aab`、`custom`                                        |
 | Flutter Builder | 含 `pubspec.yaml` | iOS         | `ipa`、`custom`                                               |
 | Flutter Builder | 含 `pubspec.yaml` | macOS       | `dmg`、`pkg`、`zip`、`tar.gz`、`custom`                                 |
@@ -41,14 +47,14 @@ fastforge package --platform macos --targets dmg,zip
 | Flutter Builder | 含 `pubspec.yaml` | Web         | `zip`、`tar.gz`、`direct`、`custom`                                     |
 | Flutter Builder | 含 `pubspec.yaml` | OpenHarmony | `hap`、`app`、`custom`                                        |
 
-原生项目的自动构建路由覆盖 `android`、`ios`、`macos` 和 `windows`。CLI 和 `fastforgedev/actions/package` action 也可以直接打包已构建的 Windows 或 Linux 应用目录。
+原生项目的自动构建路由覆盖 `android`、`ios`、`macos`、`windows` 以及 `linux`（Cargo/Go 桌面项目 / CrossXcodeBuild）。CLI 和 `fastforgedev/actions/package` action 也可以直接打包已构建的 Windows 或 Linux 应用目录。
 
 在 Flutter 项目中，不支持的平台/格式组合会在构建前被拒绝；每次调用最多执行一次 `flutter clean`；除 Android 外，所有平台只构建一次并在多个 target 间复用构建结果。
 
 > [!IMPORTANT]
 > 宿主限制：iOS 和 macOS 只能在 macOS 上构建，Windows 只能在 Windows 上构建，Linux 只能在 Linux 上构建。在 Flutter 项目中，如果某个 target 的构建器无法在当前宿主运行，该 target 会**输出警告并被跳过，命令仍以状态码 0 退出**。请检查输出，不要只依赖退出码。
 
-原生项目的行为有所不同：每个 target 单独构建，不执行 `flutter clean`，产物名不使用 channel 和 flavor，原生 macOS 会在 Xcode 构建完成后才校验格式。相关限制见 [Gradle Builder](builders/gradle.md)、[Xcode Builder](builders/xcode.md) 和 [.NET Builder](builders/dotnet.md)。
+原生项目的行为有所不同：每个 target 单独构建，不执行 `flutter clean`，产物名不使用 channel 和 flavor，原生 macOS Xcode 会在 Xcode 构建完成后才校验格式。相关限制见 [Gradle Builder](builders/gradle.md)、[Xcode Builder](builders/xcode.md)、[.NET Builder](builders/dotnet.md)、[Cargo Builder](builders/cargo.md) 和 [Go Builder](builders/go.md)。
 
 需要单独检查 Flutter Builder 的结果时，运行 `fastforge build`，详见[构建](building.md)。
 
@@ -107,12 +113,12 @@ Fastforge 在原始打包文件中以 `${NAME}` 的形式提供以下变量，�
 
 | 变量                                                      | 值                                                                                     |
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `APP_NAME`、`APP_BINARY_NAME`                             | `pubspec.yaml` 中的名称和可执行文件名；原生 Windows 项目取项目文件名和 `<AssemblyName>` |
+| `APP_NAME`、`APP_BINARY_NAME`                             | `pubspec.yaml` 中的名称和可执行文件名；Cargo 项目取包名与二进制目标名；原生 Windows .NET 项目取项目文件名和 `<AssemblyName>` |
 | `APP_VERSION`、`BUILD_NAME`、`BUILD_NUMBER`               | `1.2.3+4`、`1.2.3`、`4`；没有构建号时 `BUILD_NUMBER` 为空                               |
 | `APP_DISPLAY_NAME`                                        | `project.display_name`，其次 Linux `make_config.yaml` 的 `display_name`，最后为 `APP_NAME` |
-| `APP_DESCRIPTION`、`APP_HOMEPAGE`                         | `project.description` / `project.homepage`，其次取自 `pubspec.yaml`                     |
+| `APP_DESCRIPTION`、`APP_HOMEPAGE`                         | `project.description` / `project.homepage`，其次取自 `pubspec.yaml` 或 `Cargo.toml`     |
 | `APP_ID`                                                  | `project.app_id`；Linux 其次取 `linux/CMakeLists.txt` 的 `APPLICATION_ID`，最后为可执行文件名；Windows EXE/MSIX 使用最终安装器或清单标识 |
-| `APP_LICENSE`、`APP_MAINTAINER`                           | `project.license`（SPDX 表达式）和 `project.maintainer`（`姓名 <邮箱>`）                |
+| `APP_LICENSE`、`APP_MAINTAINER`                           | `project.license`（SPDX 表达式）和 `project.maintainer`（`姓名 <邮箱>`），其次回退到 `Cargo.toml` 的 `license` 与首个 `authors` |
 | `BUILD_MODE`、`FLAVOR`、`CHANNEL`、`PLATFORM`、`PACKAGE_FORMAT` | 构建与打包选项                                                                    |
 | `BUILD_OUTPUT_DIRECTORY`、`OUTPUT_DIRECTORY`              | 构建输出目录和产物输出目录的绝对路径                                                   |
 | `PACKAGE_NAME`、`PACKAGE_VERSION`                         | Linux 的 `make_config.yaml` 的 `package_name`，其次 `project.package_name`，最后为格式默认值；版本采用该格式语法，Windows EXE 使用构建名称，MSIX 使用四段版本号 |

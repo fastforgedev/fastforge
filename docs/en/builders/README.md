@@ -12,6 +12,8 @@ Builders select a project's build tool, run the build command, and locate genera
 | Gradle Multiplatform | Android, desktop, iOS framework                       | Library API (use workflow `run` steps from the CLI)        | [Gradle](gradle.md#multiplatform-builder) |
 | Xcode                | iOS IPA, macOS `.app`, plus Windows/Linux/Web/Android/HarmonyOS via CrossXcodeBuild | `package` and `fastforgedev/actions/package` action | [Xcode](xcode.md) |
 | .NET                 | Windows `dotnet publish` directory                    | `package` and `fastforgedev/actions/package` action                   | [.NET](dotnet.md)                         |
+| Cargo                | macOS `.app`, Windows/Linux staged desktop directory  | `package` and `fastforgedev/actions/package` action                   | [Cargo](cargo.md)                         |
+| Go                   | macOS `.app`, Windows/Linux staged desktop directory  | `package` and `fastforgedev/actions/package` action                   | [Go](go.md)                               |
 | Flutter              | Android, iOS, macOS, Windows, Linux, Web, OpenHarmony | `build`, `package`, and `fastforgedev/actions/package` action         | [Flutter Builder](flutter.md)             |
 | Custom               | User-defined commands and artifact rules              | Library API (use workflow `run` steps from the CLI)        | [Custom Builder](custom.md)               |
 
@@ -20,11 +22,13 @@ Builders select a project's build tool, run the build command, and locate genera
 `fastforge package` and the `fastforgedev/actions/package` action select a builder based on the project type and target platform (given with `--platform` or inferred from the targets):
 
 1. Flutter project (`pubspec.yaml` in project root): select Flutter Builder.
-2. Native `macos` or `ios` project: select Xcode Builder (Apple `xcodebuild`).
-3. Native Xcode project (`.xcodeproj` / `.xcworkspace` or Xcode build arguments) targeting `windows`, `linux`, `web`, `android`, or `ohos`: select Xcode Builder via CrossXcodeBuild (`crossswift/crossswift`).
-4. Native `android` project: select Gradle Builder.
-5. Native `windows` project: select .NET Builder.
-6. Any other non-Flutter platform: fail, because those platforms require a Flutter or Xcode project.
+2. Cargo project (`Cargo.toml` in project root or `manifest-path` argument, without explicit Xcode/`.NET` `project`/`workspace` arguments) targeting `macos`, `windows`, or `linux`: select Cargo Builder.
+3. Go project (`go.mod` in project root or `mod-file` argument, without explicit Xcode/`.NET` `project`/`workspace` arguments) targeting `macos`, `windows`, or `linux`: select Go Builder.
+4. Native `macos` or `ios` project: select Xcode Builder (Apple `xcodebuild`).
+5. Native Xcode project (`.xcodeproj` / `.xcworkspace` or Xcode build arguments) targeting `windows`, `linux`, `web`, `android`, or `ohos`: select Xcode Builder via CrossXcodeBuild (`crossswift/crossswift`).
+6. Native `android` project: select Gradle Builder.
+7. Native `windows` project: select .NET Builder.
+8. Any other unsupported platform/project combination: fail with an explicit error.
 
 `fastforge build` does not route; it always uses Flutter Builder.
 
@@ -36,6 +40,8 @@ The current detection rules are intentionally simple. Run commands from the actu
 - Native Android Gradle projects: use `fastforge package` or the workflow package action.
 - Native iOS / macOS Xcode projects: use the workflow package action and pass project arguments through `build-args`.
 - Native Windows .NET projects: use the workflow package action, or `fastforge package` with `--flutter-build-args project=...`; see [.NET Builder](dotnet.md).
+- Rust / Cargo desktop projects (GPUI, Iced, egui, Slint, Dioxus, etc.): use `fastforge package --targets ...` directly or the workflow package action; see [Cargo Builder](cargo.md).
+- Go desktop projects (Fyne, Gio, Wails, Ebitengine, etc.): use `fastforge package --targets ...` directly or the workflow package action; see [Go Builder](go.md).
 - Other build systems: run your project's build command in a local workflow `run` step and pass the resulting artifact to `fastforge publish`.
 
 See [Building](../building.md) for build commands and the result structure.

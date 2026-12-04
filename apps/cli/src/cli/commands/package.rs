@@ -2,8 +2,8 @@ use anyhow::{Context, Result, anyhow};
 use clap::Args;
 use fastforge_app_builder::{
     AppBuilder, BuildConfig, BuildError, BuildResult, CargoAppBuilder, CrossXcodeAppBuilder,
-    CrossXcodeBuilder, DotnetAppBuilder, DotnetProject, FlutterAppBuilder, GradleAppBuilder,
-    IOSXcodeAppBuilder, MacOSXcodeAppBuilder, Platform,
+    CrossXcodeBuilder, DesktopAppMeta, DotnetAppBuilder, DotnetProject, FlutterAppBuilder,
+    GoAppBuilder, GradleAppBuilder, IOSXcodeAppBuilder, MacOSXcodeAppBuilder, Platform,
 };
 use fastforge_app_packager::{
     AndroidAabPackager, AndroidApkPackager, AppPackager, AppxManifest, CustomPackager,
@@ -447,145 +447,15 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
         }
         for target in request.targets {
             println!("Packaging as {}:", target);
-            let artifacts = match request.platform {
-                "macos" => {
-                    if is_cargo_project(&request.build_arguments) {
-                        log::info!("Detected Cargo/Rust project for macOS");
-                        package_cargo_artifact(
-                            "macos",
-                            target,
-                            request.build_arguments.clone(),
-                            environment.clone(),
-                            request.output,
-                            request.artifact_name.clone(),
-                            request.hooks,
-                        )?
-                    } else {
-                        log::info!("Detected native macOS Xcode project");
-                        package_native_macos_artifact(
-                            target,
-                            request.build_arguments.clone(),
-                            environment.clone(),
-                            request.output,
-                            request.artifact_name.clone(),
-                            request.hooks,
-                        )?
-                    }
-                }
-                "ios" => {
-                    log::info!("Detected native iOS Xcode project");
-                    package_native_ios_artifact(
-                        target,
-                        request.build_arguments.clone(),
-                        environment.clone(),
-                        request.output,
-                        request.artifact_name.clone(),
-                        request.hooks,
-                    )?
-                }
-                "android" => {
-                    if is_cross_xcode_project(&request.build_arguments, Platform::Android) {
-                        log::info!("Detected Xcode project for Android via CrossXcodeBuild");
-                        package_cross_xcode_artifact(
-                            "android",
-                            target,
-                            request.build_arguments.clone(),
-                            environment.clone(),
-                            request.output,
-                            request.artifact_name.clone(),
-                            request.hooks,
-                        )?
-                    } else {
-                        log::info!("Detected native Android project");
-                        package_native_android_artifact(
-                            target,
-                            request.build_arguments.clone(),
-                            environment.clone(),
-                            request.output,
-                            request.artifact_name.clone(),
-                            request.hooks,
-                        )?
-                    }
-                }
-                "windows" => {
-                    if is_cross_xcode_project(&request.build_arguments, Platform::Windows) {
-                        log::info!("Detected Xcode project for Windows via CrossXcodeBuild");
-                        package_cross_xcode_artifact(
-                            "windows",
-                            target,
-                            request.build_arguments.clone(),
-                            environment.clone(),
-                            request.output,
-                            request.artifact_name.clone(),
-                            request.hooks,
-                        )?
-                    } else if is_cargo_project(&request.build_arguments) {
-                        log::info!("Detected Cargo/Rust project for Windows");
-                        package_cargo_artifact(
-                            "windows",
-                            target,
-                            request.build_arguments.clone(),
-                            environment.clone(),
-                            request.output,
-                            request.artifact_name.clone(),
-                            request.hooks,
-                        )?
-                    } else {
-                        log::info!("Detected native Windows .NET project");
-                        package_native_windows_artifact(
-                            target,
-                            request.build_arguments.clone(),
-                            environment.clone(),
-                            request.output,
-                            request.artifact_name.clone(),
-                            request.hooks,
-                        )?
-                    }
-                }
-                platform_str @ ("linux" | "web" | "ohos") => {
-                    let parsed = Platform::from_str(platform_str)
-                        .map_err(|e| anyhow!("Invalid platform '{}': {}", platform_str, e))?;
-                    if is_cross_xcode_project(&request.build_arguments, parsed) {
-                        log::info!(
-                            "Detected Xcode project for {} via CrossXcodeBuild",
-                            platform_str
-                        );
-                        package_cross_xcode_artifact(
-                            platform_str,
-                            target,
-                            request.build_arguments.clone(),
-                            environment.clone(),
-                            request.output,
-                            request.artifact_name.clone(),
-                            request.hooks,
-                        )?
-                    } else if parsed == Platform::Linux
-                        && is_cargo_project(&request.build_arguments)
-                    {
-                        log::info!("Detected Cargo/Rust project for Linux");
-                        package_cargo_artifact(
-                            "linux",
-                            target,
-                            request.build_arguments.clone(),
-                            environment.clone(),
-                            request.output,
-                            request.artifact_name.clone(),
-                            request.hooks,
-                        )?
-                    } else {
-                        return Err(anyhow!(
-                            "No supported project found for `{}`: expected a Flutter, Cargo (desktop), or Xcode (CrossXcodeBuild) project.",
-                            platform_str
-                        ));
-                    }
-                }
-                other => {
-                    return Err(anyhow!(
-                        "No supported project found for `{}`: currently only Flutter projects are supported for this platform.",
-                        other
-                    ));
-                }
-            };
+            let artifacts = package_native_artifact(
+                request.platform,
+                target,
+                request.build_arguments.clone(),
+                environment.clone(),
+                request.output,
+                request.artifact_name.clone(),
+                request.hooks,
+            )?;
             results.push(PackagedTarget { artifacts });
         }
         return Ok(results);
@@ -1781,7 +1651,191 @@ fn native_windows_version(project: &DotnetProject, manifest: Option<&AppxManifes
         .unwrap_or_else(|| "1.0.0".to_string())
 }
 
-// ─── Cargo / Rust desktop project support (GPUI, etc.) ───────────────────
+// ─── Unified native project routing & standalone desktop builders ─────────
+
+/// Routes a non-Flutter project to the appropriate native builder (Cargo, Go,
+/// Xcode, CrossXcodeBuild, Gradle, or .NET) for `platform_str` and packages
+/// the result as `target`. Shared by `fastforge package` and the workflow
+/// `fastforgedev/actions/package` action.
+#[allow(clippy::too_many_arguments)]
+pub fn package_native_artifact(
+    platform_str: &str,
+    target: &str,
+    build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+) -> Result<Vec<PathBuf>> {
+    match platform_str {
+        "macos" => {
+            if is_cargo_project(&build_args) {
+                log::info!("Detected Cargo/Rust project for macOS");
+                package_cargo_artifact(
+                    "macos",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else if is_go_project(&build_args) {
+                log::info!("Detected Go project for macOS");
+                package_go_artifact(
+                    "macos",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else {
+                log::info!("Detected native macOS Xcode project");
+                package_native_macos_artifact(
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            }
+        }
+        "ios" => {
+            log::info!("Detected native iOS Xcode project");
+            package_native_ios_artifact(
+                target,
+                build_args,
+                environment,
+                output,
+                artifact_name,
+                hooks,
+            )
+        }
+        "android" => {
+            if is_cross_xcode_project(&build_args, Platform::Android) {
+                log::info!("Detected Xcode project for Android via CrossXcodeBuild");
+                package_cross_xcode_artifact(
+                    "android",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else {
+                log::info!("Detected native Android project");
+                package_native_android_artifact(
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            }
+        }
+        "windows" => {
+            if is_cross_xcode_project(&build_args, Platform::Windows) {
+                log::info!("Detected Xcode project for Windows via CrossXcodeBuild");
+                package_cross_xcode_artifact(
+                    "windows",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else if is_cargo_project(&build_args) {
+                log::info!("Detected Cargo/Rust project for Windows");
+                package_cargo_artifact(
+                    "windows",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else if is_go_project(&build_args) {
+                log::info!("Detected Go project for Windows");
+                package_go_artifact(
+                    "windows",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else {
+                log::info!("Detected native Windows .NET project");
+                package_native_windows_artifact(
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            }
+        }
+        "linux" | "web" | "ohos" => {
+            let parsed = Platform::from_str(platform_str)
+                .map_err(|e| anyhow!("Invalid platform '{}': {}", platform_str, e))?;
+            if is_cross_xcode_project(&build_args, parsed) {
+                log::info!(
+                    "Detected Xcode project for {} via CrossXcodeBuild",
+                    platform_str
+                );
+                package_cross_xcode_artifact(
+                    platform_str,
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else if parsed == Platform::Linux && is_cargo_project(&build_args) {
+                log::info!("Detected Cargo/Rust project for Linux");
+                package_cargo_artifact(
+                    "linux",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else if parsed == Platform::Linux && is_go_project(&build_args) {
+                log::info!("Detected Go project for Linux");
+                package_go_artifact(
+                    "linux",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else {
+                Err(anyhow!(
+                    "No supported project found for `{}`: expected a Flutter, Cargo/Go (desktop), or Xcode (CrossXcodeBuild) project.",
+                    platform_str
+                ))
+            }
+        }
+        other => Err(anyhow!(
+            "No supported project found for `{}`: currently only Flutter projects are supported for this platform.",
+            other
+        )),
+    }
+}
 
 /// Whether the current project (or explicit `manifest-path` argument) is a
 /// Cargo project and the caller did not explicitly target an Xcode or .NET
@@ -1796,18 +1850,34 @@ pub fn is_cargo_project(build_args: &Map<String, Value>) -> bool {
     Path::new("Cargo.toml").is_file()
 }
 
-/// Package a native Cargo / Rust desktop application (such as a GPUI app)
-/// into the specified format for macOS, Windows, or Linux.
+/// Whether the current project (or explicit `mod-file` argument) is a Go
+/// module project and the caller did not explicitly target an Xcode or .NET
+/// project via `project`/`workspace`.
+pub fn is_go_project(build_args: &Map<String, Value>) -> bool {
+    if build_args.contains_key("mod-file") {
+        return true;
+    }
+    if build_args.contains_key("project") || build_args.contains_key("workspace") {
+        return false;
+    }
+    Path::new("go.mod").is_file()
+}
+
+/// Shared packaging pipeline for standalone desktop builders (Cargo, Go, etc.)
+/// that produce a staged `(BuildResult, DesktopAppMeta)`.
 #[allow(clippy::too_many_arguments)]
-pub fn package_cargo_artifact(
+fn package_staged_desktop_artifact<F>(
     platform_str: &str,
     target: &str,
-    build_args: Map<String, Value>,
     environment: HashMap<String, String>,
     output: &str,
     artifact_name: Option<String>,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
-) -> Result<Vec<PathBuf>> {
+    build_fn: F,
+) -> Result<Vec<PathBuf>>
+where
+    F: FnOnce(Platform, HashMap<String, String>) -> Result<(BuildResult, DesktopAppMeta)>,
+{
     let platform = Platform::from_str(platform_str)
         .map_err(|e| anyhow!("Invalid platform '{}': {}", platform_str, e))?;
 
@@ -1819,15 +1889,13 @@ pub fn package_cargo_artifact(
         ));
     }
 
-    let (build, project) = CargoAppBuilder
-        .build(platform, build_args, Some(environment.clone()))
-        .map_err(|e| anyhow!("Cargo build failed: {}", e))?;
+    let (build, meta) = build_fn(platform, environment.clone())?;
     print_build_result(&build)?;
 
     let package_config = PackageConfig {
-        app_name: project.package_name.clone(),
-        app_binary_name: project.binary_name.clone(),
-        app_version: project.version.clone(),
+        app_name: meta.app_name,
+        app_binary_name: meta.binary_name,
+        app_version: meta.version,
         build_mode: "release".to_string(),
         platform,
         flavor: None,
@@ -1847,6 +1915,62 @@ pub fn package_cargo_artifact(
     };
 
     package_with_hooks(packager.as_ref(), &package_config, hooks, environment)
+}
+
+/// Package a native Cargo / Rust desktop application (such as a GPUI app)
+/// into the specified format for macOS, Windows, or Linux.
+#[allow(clippy::too_many_arguments)]
+pub fn package_cargo_artifact(
+    platform_str: &str,
+    target: &str,
+    build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+) -> Result<Vec<PathBuf>> {
+    package_staged_desktop_artifact(
+        platform_str,
+        target,
+        environment,
+        output,
+        artifact_name,
+        hooks,
+        |platform, env| {
+            let (build, project) = CargoAppBuilder
+                .build(platform, build_args, Some(env))
+                .map_err(|e| anyhow!("Cargo build failed: {}", e))?;
+            Ok((build, project.desktop_meta()))
+        },
+    )
+}
+
+/// Package a native Go desktop application (such as a Fyne, Gio, Wails, or
+/// Ebitengine app) into the specified format for macOS, Windows, or Linux.
+#[allow(clippy::too_many_arguments)]
+pub fn package_go_artifact(
+    platform_str: &str,
+    target: &str,
+    build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+) -> Result<Vec<PathBuf>> {
+    package_staged_desktop_artifact(
+        platform_str,
+        target,
+        environment,
+        output,
+        artifact_name,
+        hooks,
+        |platform, env| {
+            let (build, project) = GoAppBuilder
+                .build(platform, build_args, Some(env))
+                .map_err(|e| anyhow!("Go build failed: {}", e))?;
+            Ok((build, project.desktop_meta()))
+        },
+    )
 }
 
 /// Check whether the current working directory contains a Flutter project

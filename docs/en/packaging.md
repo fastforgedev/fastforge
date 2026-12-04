@@ -33,6 +33,12 @@ Routing depends on `pubspec.yaml` in the project root and the platform:
 | Xcode           | Native iOS              | iOS         | `ipa`                                                   |
 | Xcode           | Native macOS            | macOS       | `dmg`, `pkg`, `zip`, `tar.gz`, `custom`                           |
 | .NET            | Native Windows          | Windows     | `exe`, `msix`, `zip`, `tar.gz`, `direct`, `custom`                |
+| Cargo           | Native Rust (`Cargo.toml`) | macOS    | `dmg`, `pkg`, `zip`, `tar.gz`, `custom`                           |
+| Cargo           | Native Rust (`Cargo.toml`) | Windows  | `exe`, `msix`, `zip`, `tar.gz`, `direct`, `custom`                |
+| Cargo           | Native Rust (`Cargo.toml`) | Linux    | `appimage`, `deb`, `rpm`, `pacman`, `flatpak`, `nix`, `zip`, `tar.gz`, `direct`, `custom` |
+| Go              | Native Go (`go.mod`)    | macOS       | `dmg`, `pkg`, `zip`, `tar.gz`, `custom`                           |
+| Go              | Native Go (`go.mod`)    | Windows     | `exe`, `msix`, `zip`, `tar.gz`, `direct`, `custom`                |
+| Go              | Native Go (`go.mod`)    | Linux       | `appimage`, `deb`, `rpm`, `pacman`, `flatpak`, `nix`, `zip`, `tar.gz`, `direct`, `custom` |
 | Flutter Builder | Contains `pubspec.yaml` | Android     | `apk`, `aab`, `custom`                                  |
 | Flutter Builder | Contains `pubspec.yaml` | iOS         | `ipa`, `custom`                                         |
 | Flutter Builder | Contains `pubspec.yaml` | macOS       | `dmg`, `pkg`, `zip`, `tar.gz`, `custom`                           |
@@ -41,14 +47,14 @@ Routing depends on `pubspec.yaml` in the project root and the platform:
 | Flutter Builder | Contains `pubspec.yaml` | Web         | `zip`, `tar.gz`, `direct`, `custom`                               |
 | Flutter Builder | Contains `pubspec.yaml` | OpenHarmony | `hap`, `app`, `custom`                                  |
 
-Automatic build routing for native projects covers `android`, `ios`, `macos`, and `windows`. Both the CLI and the `fastforgedev/actions/package` action can also package a prebuilt Windows or Linux application directory.
+Automatic build routing for native projects covers `android`, `ios`, `macos`, `windows`, and `linux` (Cargo/Go desktop / CrossXcodeBuild). Both the CLI and the `fastforgedev/actions/package` action can also package a prebuilt Windows or Linux application directory.
 
 In Flutter projects, an unsupported platform/format pair is rejected before building, `flutter clean` runs at most once per invocation, and every platform except Android builds once and reuses the output for all targets.
 
 > [!IMPORTANT]
 > Host restrictions: iOS and macOS build only on macOS, Windows only on Windows, and Linux only on Linux. In a Flutter project, a target whose builder cannot run on the current host is **skipped with a warning and the command still exits with status 0**, so check the output rather than relying on the exit code alone.
 
-Native projects differ: each target triggers its own build, `flutter clean` is not run, channel and flavor are not used in artifact names, and native macOS validates the format only after the Xcode build. See [Gradle Builder](builders/gradle.md), [Xcode Builder](builders/xcode.md), and [.NET Builder](builders/dotnet.md) for their limitations.
+Native projects differ: each target triggers its own build, `flutter clean` is not run, channel and flavor are not used in artifact names, and native macOS Xcode validates the format only after the Xcode build. See [Gradle Builder](builders/gradle.md), [Xcode Builder](builders/xcode.md), [.NET Builder](builders/dotnet.md), [Cargo Builder](builders/cargo.md), and [Go Builder](builders/go.md) for their limitations.
 
 To inspect a Flutter Builder result separately, run `fastforge build`; see [Building](building.md).
 
@@ -107,12 +113,12 @@ Fastforge provides these variables to raw packaging files as `${NAME}`. It also 
 
 | Variable                                                  | Value                                                                                               |
 | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `APP_NAME`, `APP_BINARY_NAME`                             | The `pubspec.yaml` name and the executable name; native Windows projects use the project file name and `<AssemblyName>` |
+| `APP_NAME`, `APP_BINARY_NAME`                             | The `pubspec.yaml` name and executable name; Cargo projects use the package and binary target names; native Windows .NET projects use the project file name and `<AssemblyName>` |
 | `APP_VERSION`, `BUILD_NAME`, `BUILD_NUMBER`               | `1.2.3+4`, `1.2.3`, `4`; `BUILD_NUMBER` is empty without a build number                             |
 | `APP_DISPLAY_NAME`                                        | `project.display_name`, else `display_name` from a Linux `make_config.yaml`, else `APP_NAME`        |
-| `APP_DESCRIPTION`, `APP_HOMEPAGE`                         | `project.description` / `project.homepage`, else `pubspec.yaml`                                    |
+| `APP_DESCRIPTION`, `APP_HOMEPAGE`                         | `project.description` / `project.homepage`, else `pubspec.yaml` or `Cargo.toml`                     |
 | `APP_ID`                                                  | `project.app_id`; Linux falls back to `APPLICATION_ID` from `linux/CMakeLists.txt`, then the binary name. Windows EXE/MSIX use the resolved installer/manifest identity |
-| `APP_LICENSE`, `APP_MAINTAINER`                           | `project.license` (an SPDX expression) and `project.maintainer` (`Name <email>`)                    |
+| `APP_LICENSE`, `APP_MAINTAINER`                           | `project.license` (an SPDX expression) and `project.maintainer` (`Name <email>`), falling back to `Cargo.toml` (`license` / first `authors` entry) |
 | `BUILD_MODE`, `FLAVOR`, `CHANNEL`, `PLATFORM`, `PACKAGE_FORMAT` | The build and packaging options                                                               |
 | `BUILD_OUTPUT_DIRECTORY`, `OUTPUT_DIRECTORY`              | Absolute paths of the build output and of the output directory                                     |
 | `PACKAGE_NAME`, `PACKAGE_VERSION`                         | `package_name` from `make_config.yaml` (Linux), else `project.package_name`, else the format default; the format's version. Windows uses the build name for EXE and `a.b.c.d` for MSIX |

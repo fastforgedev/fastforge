@@ -21,7 +21,7 @@
 ### 构建器
 
 - [构建器总览](builders/README.md)
-- [Gradle](builders/gradle.md) · [Xcode](builders/xcode.md) · [.NET](builders/dotnet.md)
+- [Gradle](builders/gradle.md) · [Xcode](builders/xcode.md) · [.NET](builders/dotnet.md) · [Cargo](builders/cargo.md) · [Go](builders/go.md)
 - [Flutter Builder](builders/flutter.md) · [Custom Builder](builders/custom.md)
 
 ### 打包器

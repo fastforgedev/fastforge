@@ -104,7 +104,7 @@ fn project_candidates(root: &Path) -> Vec<Platform> {
     {
         candidates.push(Platform::Windows);
     }
-    if root.join("Cargo.toml").is_file() {
+    if root.join("Cargo.toml").is_file() || root.join("go.mod").is_file() {
         for platform in [Platform::MacOS, Platform::Windows, Platform::Linux] {
             if !candidates.contains(&platform) {
                 candidates.push(platform);
@@ -346,6 +346,24 @@ mod tests {
         assert_eq!(
             infer_platform_in(&["dmg"], dir.path(), Some(Platform::MacOS)).unwrap(),
             Platform::MacOS
+        );
+    }
+
+    #[test]
+    fn go_project_infers_host_desktop_platform() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("go.mod"), "module example.com/demo\n").unwrap();
+        assert_eq!(
+            infer_platform_in(&["zip"], dir.path(), Some(Platform::MacOS)).unwrap(),
+            Platform::MacOS
+        );
+        assert_eq!(
+            infer_platform_in(&["zip"], dir.path(), Some(Platform::Windows)).unwrap(),
+            Platform::Windows
+        );
+        assert_eq!(
+            infer_platform_in(&["zip"], dir.path(), Some(Platform::Linux)).unwrap(),
+            Platform::Linux
         );
     }
 }

@@ -1,0 +1,7 @@
+project:
+  display_name: Go App Fixture
+  app_id: dev.fastforge.go-app-fixture
+  description: Minimal Go desktop application fixture for Fastforge
+  homepage: https://fastforge.dev
+  license: MIT
+  maintainer: Fastforge <team@fastforge.dev>

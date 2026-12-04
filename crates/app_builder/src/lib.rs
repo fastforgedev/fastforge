@@ -1,7 +1,9 @@
 mod cargo;
 mod custom;
+mod desktop_staging;
 mod dotnet;
 mod flutter;
+mod go;
 mod gradle;
 mod xcode;
 
@@ -18,7 +20,9 @@ use std::time::Instant;
 
 pub use crate::cargo::{CargoAppBuilder, CargoProject};
 pub use crate::custom::{CustomAppBuilder, CustomBuilder};
+pub use crate::desktop_staging::DesktopAppMeta;
 pub use crate::dotnet::{DotnetAppBuilder, DotnetProject, DotnetWindowsBuilder};
+pub use crate::go::{GoAppBuilder, GoProject};
 pub use crate::gradle::{
     GradleAndroidAabBuilder, GradleAndroidApkBuilder, GradleAppBuilder, GradleKmpAndroidAabBuilder,
     GradleKmpAndroidApkBuilder, GradleKmpDesktopBuilder, GradleKmpIosFrameworkBuilder,

@@ -18,6 +18,7 @@ toolchain.
 | `xcode_builder.rs`    | `fixtures/native_ios`, `fixtures/native_macos`            |
 | `dotnet_builder.rs`   | `fixtures/native_windows`                                 |
 | `cargo_builder.rs`    | `fixtures/cargo_app`, `fixtures/gpui_app`, `fixtures/iced_app`, `fixtures/egui_app`, `fixtures/slint_app`, `fixtures/dioxus_app` |
+| `go_builder.rs`       | `fixtures/go_app`                                                                                                               |
 
 ## Requirements to run
 
