@@ -49,13 +49,13 @@ enum Commands {
     )]
     Package(PackageArgs),
     #[command(
-        about = "Publish the built Flutter application artifacts to distribution platforms",
-        long_about = "Publish the built Flutter application artifacts to distribution platforms\n\n\
+        about = "Publish built application artifacts to distribution platforms",
+        long_about = "Publish built application artifacts to distribution platforms\n\n\
                       This command uploads your application bundle to specified target providers\n\
                       Use --targets to specify one or more distribution platforms"
     )]
     Publish(Box<PublishArgs>),
-    #[command(about = "Release the current Flutter application")]
+    #[command(about = "Release the current application")]
     Release(ReleaseArgs),
     #[command(about = "Manage distribution store configuration")]
     Store(StoreArgs),

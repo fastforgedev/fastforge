@@ -139,8 +139,33 @@ impl ProjectSettings {
     /// blocks in `linux/CMakeLists.txt` for `flavor`.
     pub fn load_for_flavor(flavor: Option<&str>) -> Result<Self, PackageError> {
         Self::load_from(Path::new(Self::PATH), Path::new("pubspec.yaml")).map(|settings| {
-            settings.with_linux_application_id_for_flavor(Path::new("linux/CMakeLists.txt"), flavor)
+            settings
+                .with_cargo_manifest(Path::new("Cargo.toml"))
+                .with_linux_application_id_for_flavor(Path::new("linux/CMakeLists.txt"), flavor)
         })
+    }
+
+    /// Fills unset metadata fields (`description`, `homepage`, `license`,
+    /// `maintainer`) from a Cargo manifest's `[package]` or
+    /// `[workspace.package]` section. Missing or unreadable files are ignored.
+    pub fn with_cargo_manifest(mut self, manifest: &Path) -> Self {
+        let Ok(content) = std::fs::read_to_string(manifest) else {
+            return self;
+        };
+        let meta = parse_cargo_package_metadata(&content);
+        if self.description.is_none() {
+            self.description = meta.description;
+        }
+        if self.homepage.is_none() {
+            self.homepage = meta.homepage;
+        }
+        if self.license.is_none() {
+            self.license = meta.license;
+        }
+        if self.maintainer.is_none() {
+            self.maintainer = meta.maintainer;
+        }
+        self
     }
 
     /// Reads `set(APPLICATION_ID "...")` from `cmake` (`linux/CMakeLists.txt`).
@@ -362,6 +387,157 @@ struct CmakeIfFrame {
     branch_taken: bool,
     current_active: bool,
     unknown: bool,
+}
+
+#[derive(Default)]
+struct CargoPackageMeta {
+    description: Option<String>,
+    homepage: Option<String>,
+    license: Option<String>,
+    maintainer: Option<String>,
+}
+
+/// Extracts `description`, `homepage`, `license`, and first `authors` entry
+/// from `[package]` (falling back to `[workspace.package]`) in a `Cargo.toml`.
+fn parse_cargo_package_metadata(manifest: &str) -> CargoPackageMeta {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Section {
+        Other,
+        Package,
+        WorkspacePackage,
+    }
+
+    let mut pkg = CargoPackageMeta::default();
+    let mut ws = CargoPackageMeta::default();
+    let mut section = Section::Other;
+
+    for raw_line in manifest.lines() {
+        let line = strip_toml_comment(raw_line).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            let header = line.trim_matches(|c| c == '[' || c == ']').trim();
+            section = match header {
+                "package" => Section::Package,
+                "workspace.package" => Section::WorkspacePackage,
+                _ => Section::Other,
+            };
+            continue;
+        }
+        let target = match section {
+            Section::Package => &mut pkg,
+            Section::WorkspacePackage => &mut ws,
+            Section::Other => continue,
+        };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim();
+        match key {
+            "description" => {
+                if let Some(s) = parse_toml_string(value) {
+                    target.description = Some(s);
+                }
+            }
+            "homepage" => {
+                if let Some(s) = parse_toml_string(value) {
+                    target.homepage = Some(s);
+                }
+            }
+            "license" => {
+                if let Some(s) = parse_toml_string(value) {
+                    target.license = Some(s);
+                }
+            }
+            "authors" => {
+                if let Some(first) = parse_toml_first_array_string(value) {
+                    target.maintainer = Some(first);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    CargoPackageMeta {
+        description: pkg.description.or(ws.description),
+        homepage: pkg.homepage.or(ws.homepage),
+        license: pkg.license.or(ws.license),
+        maintainer: pkg.maintainer.or(ws.maintainer),
+    }
+}
+
+fn strip_toml_comment(line: &str) -> &str {
+    let mut in_double = false;
+    let mut in_single = false;
+    let mut escaped = false;
+    for (idx, ch) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' if in_double => escaped = true,
+            '"' if !in_single => in_double = !in_double,
+            '\'' if !in_double => in_single = !in_single,
+            '#' if !in_double && !in_single => return &line[..idx],
+            _ => {}
+        }
+    }
+    line
+}
+
+fn parse_toml_string(raw: &str) -> Option<String> {
+    if let Some(inner) = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+        let mut out = String::with_capacity(inner.len());
+        let mut chars = inner.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\\' {
+                match chars.next() {
+                    Some('"') => out.push('"'),
+                    Some('\\') => out.push('\\'),
+                    Some('n') => out.push('\n'),
+                    Some('t') => out.push('\t'),
+                    Some(other) => out.push(other),
+                    None => break,
+                }
+            } else {
+                out.push(ch);
+            }
+        }
+        return (!out.trim().is_empty()).then_some(out);
+    }
+    if let Some(inner) = raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+        return (!inner.trim().is_empty()).then(|| inner.to_string());
+    }
+    None
+}
+
+fn parse_toml_first_array_string(raw: &str) -> Option<String> {
+    let inner = raw.strip_prefix('[')?.strip_suffix(']')?.trim();
+    if inner.is_empty() {
+        return None;
+    }
+    let quote = inner.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let mut escaped = false;
+    for (idx, ch) in inner.char_indices().skip(1) {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if quote == '"' && ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        if ch == quote {
+            return parse_toml_string(&inner[..=idx]);
+        }
+    }
+    None
 }
 
 /// Parses `APPLICATION_ID` from a Flutter `linux/CMakeLists.txt` file,
@@ -862,6 +1038,49 @@ endif()
         assert_eq!(
             parse_linux_application_id(unrelated, Some("staging")).as_deref(),
             Some("com.example.base")
+        );
+    }
+
+    #[test]
+    fn cargo_manifest_fills_missing_project_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let cargo_toml = dir.path().join("Cargo.toml");
+        std::fs::write(
+            &cargo_toml,
+            r#"
+[workspace.package]
+license = "Apache-2.0"
+homepage = "https://workspace.example.com"
+
+[package]
+name = "gpui-demo"
+version = "0.2.0"
+description = "A fast GPUI desktop app"
+authors = ["Jane Doe <jane@example.com>", "Other <other@example.com>"]
+license.workspace = true
+homepage.workspace = true
+"#,
+        )
+        .unwrap();
+
+        let settings = ProjectSettings {
+            description: Some("Override from config".into()),
+            ..Default::default()
+        }
+        .with_cargo_manifest(&cargo_toml);
+
+        assert_eq!(
+            settings.description.as_deref(),
+            Some("Override from config")
+        );
+        assert_eq!(
+            settings.homepage.as_deref(),
+            Some("https://workspace.example.com")
+        );
+        assert_eq!(settings.license.as_deref(), Some("Apache-2.0"));
+        assert_eq!(
+            settings.maintainer.as_deref(),
+            Some("Jane Doe <jane@example.com>")
         );
     }
 }

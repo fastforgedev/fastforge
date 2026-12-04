@@ -1,5 +1,5 @@
 //! Native Windows (.NET / MSBuild) projects: WinUI 3, WPF, WinForms or
-//! console apps built with `dotnet publish`, without a `pubspec.yaml`.
+//! console apps built with `dotnet publish`.
 
 use fastforge_core::{AppBuilder, BuildConfig, BuildError, BuildResult, Platform};
 use serde_json::Value;

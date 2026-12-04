@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "cargo-app-fixture"
+version = "0.1.0"
+edition = "2024"
+description = "Minimal Cargo desktop application fixture for Fastforge"
+homepage = "https://fastforge.dev"
+license = "MIT"
+authors = ["Fastforge <team@fastforge.dev>"]

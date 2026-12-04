@@ -104,6 +104,13 @@ fn project_candidates(root: &Path) -> Vec<Platform> {
     {
         candidates.push(Platform::Windows);
     }
+    if root.join("Cargo.toml").is_file() {
+        for platform in [Platform::MacOS, Platform::Windows, Platform::Linux] {
+            if !candidates.contains(&platform) {
+                candidates.push(platform);
+            }
+        }
+    }
     candidates
 }
 
@@ -314,5 +321,31 @@ mod tests {
         std::fs::write(dir.path().join("app/build.gradle.kts"), "").unwrap();
         let inferred = infer_platform_in(&[], dir.path(), Some(Platform::MacOS)).unwrap();
         assert_eq!(inferred, Platform::Android);
+    }
+
+    #[test]
+    fn cargo_project_infers_host_desktop_platform() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\nname = \"demo\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            infer_platform_in(&["zip"], dir.path(), Some(Platform::MacOS)).unwrap(),
+            Platform::MacOS
+        );
+        assert_eq!(
+            infer_platform_in(&["zip"], dir.path(), Some(Platform::Windows)).unwrap(),
+            Platform::Windows
+        );
+        assert_eq!(
+            infer_platform_in(&["zip"], dir.path(), Some(Platform::Linux)).unwrap(),
+            Platform::Linux
+        );
+        assert_eq!(
+            infer_platform_in(&["dmg"], dir.path(), Some(Platform::MacOS)).unwrap(),
+            Platform::MacOS
+        );
     }
 }

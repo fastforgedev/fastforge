@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "dioxus-app-fixture"
+version = "0.1.0"
+edition = "2024"
+description = "Minimal Dioxus desktop application fixture for Fastforge"
+homepage = "https://fastforge.dev"
+license = "MIT"
+authors = ["Fastforge <team@fastforge.dev>"]
+
+[dependencies]
+dioxus = { version = "0.7", features = ["desktop"] }

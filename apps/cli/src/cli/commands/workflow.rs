@@ -668,9 +668,8 @@ impl Action for FastforgePackageAction {
             );
         }
 
-        // Auto-detect project type: Flutter (has pubspec.yaml) or native
-        // Xcode/Gradle/.NET. When no pubspec.yaml is found, route to the
-        // appropriate native builder.
+        // Auto-detect project type: Flutter, Cargo/Rust, or native
+        // Xcode/Gradle/.NET.
         let is_native = !super::package::is_flutter_project();
 
         let artifacts = if let Some(input_dir) = ctx.inputs.get("input-dir") {
@@ -696,22 +695,36 @@ impl Action for FastforgePackageAction {
             )
             .map_err(|e| WorkflowError::Other(format!("Package failed: {e}")))?
         } else if is_native && platform == "macos" {
-            tracing::info!(
-                "[fastforgedev/actions/package] Detected native macOS Xcode project (no pubspec.yaml)"
-            );
-            super::package::package_native_macos_artifact(
-                target,
-                build_args,
-                environment,
-                &output,
-                artifact_name,
-                hooks.as_ref(),
-            )
-            .map_err(|e| WorkflowError::Other(format!("Package failed: {}", e)))?
+            if super::package::is_cargo_project(&build_args) {
+                tracing::info!(
+                    "[fastforgedev/actions/package] Detected Cargo/Rust project for macOS"
+                );
+                super::package::package_cargo_artifact(
+                    "macos",
+                    target,
+                    build_args,
+                    environment,
+                    &output,
+                    artifact_name,
+                    hooks.as_ref(),
+                )
+                .map_err(|e| WorkflowError::Other(format!("Package failed: {}", e)))?
+            } else {
+                tracing::info!(
+                    "[fastforgedev/actions/package] Detected native macOS Xcode project"
+                );
+                super::package::package_native_macos_artifact(
+                    target,
+                    build_args,
+                    environment,
+                    &output,
+                    artifact_name,
+                    hooks.as_ref(),
+                )
+                .map_err(|e| WorkflowError::Other(format!("Package failed: {}", e)))?
+            }
         } else if is_native && platform == "ios" {
-            tracing::info!(
-                "[fastforgedev/actions/package] Detected native iOS Xcode project (no pubspec.yaml)"
-            );
+            tracing::info!("[fastforgedev/actions/package] Detected native iOS Xcode project");
             super::package::package_native_ios_artifact(
                 target,
                 build_args,
@@ -727,7 +740,7 @@ impl Action for FastforgePackageAction {
                 fastforge_app_builder::Platform::Android,
             ) {
                 tracing::info!(
-                    "[fastforgedev/actions/package] Detected Xcode project for Android via CrossXcodeBuild (no pubspec.yaml)"
+                    "[fastforgedev/actions/package] Detected Xcode project for Android via CrossXcodeBuild"
                 );
                 super::package::package_cross_xcode_artifact(
                     "android",
@@ -740,9 +753,7 @@ impl Action for FastforgePackageAction {
                 )
                 .map_err(|e| WorkflowError::Other(format!("Package failed: {}", e)))?
             } else {
-                tracing::info!(
-                    "[fastforgedev/actions/package] Detected native Android project (no pubspec.yaml)"
-                );
+                tracing::info!("[fastforgedev/actions/package] Detected native Android project");
                 super::package::package_native_android_artifact(
                     target,
                     build_args,
@@ -759,7 +770,7 @@ impl Action for FastforgePackageAction {
                 fastforge_app_builder::Platform::Windows,
             ) {
                 tracing::info!(
-                    "[fastforgedev/actions/package] Detected Xcode project for Windows via CrossXcodeBuild (no pubspec.yaml)"
+                    "[fastforgedev/actions/package] Detected Xcode project for Windows via CrossXcodeBuild"
                 );
                 super::package::package_cross_xcode_artifact(
                     "windows",
@@ -771,9 +782,23 @@ impl Action for FastforgePackageAction {
                     hooks.as_ref(),
                 )
                 .map_err(|e| WorkflowError::Other(format!("Package failed: {}", e)))?
+            } else if super::package::is_cargo_project(&build_args) {
+                tracing::info!(
+                    "[fastforgedev/actions/package] Detected Cargo/Rust project for Windows"
+                );
+                super::package::package_cargo_artifact(
+                    "windows",
+                    target,
+                    build_args,
+                    environment,
+                    &output,
+                    artifact_name,
+                    hooks.as_ref(),
+                )
+                .map_err(|e| WorkflowError::Other(format!("Package failed: {}", e)))?
             } else {
                 tracing::info!(
-                    "[fastforgedev/actions/package] Detected native Windows .NET project (no pubspec.yaml)"
+                    "[fastforgedev/actions/package] Detected native Windows .NET project"
                 );
                 super::package::package_native_windows_artifact(
                     target,
@@ -792,11 +817,24 @@ impl Action for FastforgePackageAction {
                 .is_ok_and(|p| super::package::is_cross_xcode_project(&build_args, p))
         {
             tracing::info!(
-                "[fastforgedev/actions/package] Detected Xcode project for {} via CrossXcodeBuild (no pubspec.yaml)",
+                "[fastforgedev/actions/package] Detected Xcode project for {} via CrossXcodeBuild",
                 platform
             );
             super::package::package_cross_xcode_artifact(
                 platform,
+                target,
+                build_args,
+                environment,
+                &output,
+                artifact_name,
+                hooks.as_ref(),
+            )
+            .map_err(|e| WorkflowError::Other(format!("Package failed: {}", e)))?
+        } else if is_native && platform == "linux" && super::package::is_cargo_project(&build_args)
+        {
+            tracing::info!("[fastforgedev/actions/package] Detected Cargo/Rust project for Linux");
+            super::package::package_cargo_artifact(
+                "linux",
                 target,
                 build_args,
                 environment,

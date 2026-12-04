@@ -1,9 +1,9 @@
 use anyhow::{Context, Result, anyhow};
 use clap::Args;
 use fastforge_app_builder::{
-    AppBuilder, BuildConfig, BuildError, BuildResult, CrossXcodeAppBuilder, CrossXcodeBuilder,
-    DotnetAppBuilder, DotnetProject, FlutterAppBuilder, GradleAppBuilder, IOSXcodeAppBuilder,
-    MacOSXcodeAppBuilder, Platform,
+    AppBuilder, BuildConfig, BuildError, BuildResult, CargoAppBuilder, CrossXcodeAppBuilder,
+    CrossXcodeBuilder, DotnetAppBuilder, DotnetProject, FlutterAppBuilder, GradleAppBuilder,
+    IOSXcodeAppBuilder, MacOSXcodeAppBuilder, Platform,
 };
 use fastforge_app_packager::{
     AndroidAabPackager, AndroidApkPackager, AppPackager, AppxManifest, CustomPackager,
@@ -442,25 +442,38 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
     if !is_flutter_project() {
         if request.skip_build {
             return Err(anyhow!(
-                "--skip-build is only supported for Flutter projects (pubspec.yaml)"
+                "--skip-build is only supported for Flutter projects"
             ));
         }
         for target in request.targets {
             println!("Packaging as {}:", target);
             let artifacts = match request.platform {
                 "macos" => {
-                    log::info!("Detected native macOS Xcode project (no pubspec.yaml)");
-                    package_native_macos_artifact(
-                        target,
-                        request.build_arguments.clone(),
-                        environment.clone(),
-                        request.output,
-                        request.artifact_name.clone(),
-                        request.hooks,
-                    )?
+                    if is_cargo_project(&request.build_arguments) {
+                        log::info!("Detected Cargo/Rust project for macOS");
+                        package_cargo_artifact(
+                            "macos",
+                            target,
+                            request.build_arguments.clone(),
+                            environment.clone(),
+                            request.output,
+                            request.artifact_name.clone(),
+                            request.hooks,
+                        )?
+                    } else {
+                        log::info!("Detected native macOS Xcode project");
+                        package_native_macos_artifact(
+                            target,
+                            request.build_arguments.clone(),
+                            environment.clone(),
+                            request.output,
+                            request.artifact_name.clone(),
+                            request.hooks,
+                        )?
+                    }
                 }
                 "ios" => {
-                    log::info!("Detected native iOS Xcode project (no pubspec.yaml)");
+                    log::info!("Detected native iOS Xcode project");
                     package_native_ios_artifact(
                         target,
                         request.build_arguments.clone(),
@@ -472,9 +485,7 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
                 }
                 "android" => {
                     if is_cross_xcode_project(&request.build_arguments, Platform::Android) {
-                        log::info!(
-                            "Detected Xcode project for Android via CrossXcodeBuild (no pubspec.yaml)"
-                        );
+                        log::info!("Detected Xcode project for Android via CrossXcodeBuild");
                         package_cross_xcode_artifact(
                             "android",
                             target,
@@ -485,7 +496,7 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
                             request.hooks,
                         )?
                     } else {
-                        log::info!("Detected native Android project (no pubspec.yaml)");
+                        log::info!("Detected native Android project");
                         package_native_android_artifact(
                             target,
                             request.build_arguments.clone(),
@@ -498,9 +509,7 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
                 }
                 "windows" => {
                     if is_cross_xcode_project(&request.build_arguments, Platform::Windows) {
-                        log::info!(
-                            "Detected Xcode project for Windows via CrossXcodeBuild (no pubspec.yaml)"
-                        );
+                        log::info!("Detected Xcode project for Windows via CrossXcodeBuild");
                         package_cross_xcode_artifact(
                             "windows",
                             target,
@@ -510,8 +519,19 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
                             request.artifact_name.clone(),
                             request.hooks,
                         )?
+                    } else if is_cargo_project(&request.build_arguments) {
+                        log::info!("Detected Cargo/Rust project for Windows");
+                        package_cargo_artifact(
+                            "windows",
+                            target,
+                            request.build_arguments.clone(),
+                            environment.clone(),
+                            request.output,
+                            request.artifact_name.clone(),
+                            request.hooks,
+                        )?
                     } else {
-                        log::info!("Detected native Windows .NET project (no pubspec.yaml)");
+                        log::info!("Detected native Windows .NET project");
                         package_native_windows_artifact(
                             target,
                             request.build_arguments.clone(),
@@ -527,7 +547,7 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
                         .map_err(|e| anyhow!("Invalid platform '{}': {}", platform_str, e))?;
                     if is_cross_xcode_project(&request.build_arguments, parsed) {
                         log::info!(
-                            "Detected Xcode project for {} via CrossXcodeBuild (no pubspec.yaml)",
+                            "Detected Xcode project for {} via CrossXcodeBuild",
                             platform_str
                         );
                         package_cross_xcode_artifact(
@@ -539,16 +559,29 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
                             request.artifact_name.clone(),
                             request.hooks,
                         )?
+                    } else if parsed == Platform::Linux
+                        && is_cargo_project(&request.build_arguments)
+                    {
+                        log::info!("Detected Cargo/Rust project for Linux");
+                        package_cargo_artifact(
+                            "linux",
+                            target,
+                            request.build_arguments.clone(),
+                            environment.clone(),
+                            request.output,
+                            request.artifact_name.clone(),
+                            request.hooks,
+                        )?
                     } else {
                         return Err(anyhow!(
-                            "No pubspec.yaml found: `{}` projects must be Flutter or Xcode (CrossXcodeBuild) projects.",
+                            "No supported project found for `{}`: expected a Flutter, Cargo (desktop), or Xcode (CrossXcodeBuild) project.",
                             platform_str
                         ));
                     }
                 }
                 other => {
                     return Err(anyhow!(
-                        "No pubspec.yaml found: `{}` projects must be Flutter projects.",
+                        "No supported project found for `{}`: currently only Flutter projects are supported for this platform.",
                         other
                     ));
                 }
@@ -1746,6 +1779,74 @@ fn native_windows_version(project: &DotnetProject, manifest: Option<&AppxManifes
         .and_then(AppxManifest::app_version)
         .or_else(|| project.version.clone())
         .unwrap_or_else(|| "1.0.0".to_string())
+}
+
+// ─── Cargo / Rust desktop project support (GPUI, etc.) ───────────────────
+
+/// Whether the current project (or explicit `manifest-path` argument) is a
+/// Cargo project and the caller did not explicitly target an Xcode or .NET
+/// project via `project`/`workspace`.
+pub fn is_cargo_project(build_args: &Map<String, Value>) -> bool {
+    if build_args.contains_key("manifest-path") {
+        return true;
+    }
+    if build_args.contains_key("project") || build_args.contains_key("workspace") {
+        return false;
+    }
+    Path::new("Cargo.toml").is_file()
+}
+
+/// Package a native Cargo / Rust desktop application (such as a GPUI app)
+/// into the specified format for macOS, Windows, or Linux.
+#[allow(clippy::too_many_arguments)]
+pub fn package_cargo_artifact(
+    platform_str: &str,
+    target: &str,
+    build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+) -> Result<Vec<PathBuf>> {
+    let platform = Platform::from_str(platform_str)
+        .map_err(|e| anyhow!("Invalid platform '{}': {}", platform_str, e))?;
+
+    let packager = resolve_packager(platform, target, &default_packaging_root(platform))?;
+    if !packager.is_supported_on_current_platform() {
+        return Err(anyhow!(
+            "Packager '{}' is not supported on the current platform",
+            target
+        ));
+    }
+
+    let (build, project) = CargoAppBuilder
+        .build(platform, build_args, Some(environment.clone()))
+        .map_err(|e| anyhow!("Cargo build failed: {}", e))?;
+    print_build_result(&build)?;
+
+    let package_config = PackageConfig {
+        app_name: project.package_name.clone(),
+        app_binary_name: project.binary_name.clone(),
+        app_version: project.version.clone(),
+        build_mode: "release".to_string(),
+        platform,
+        flavor: None,
+        channel: None,
+        artifact_name,
+        package_format: if target == "direct" {
+            String::new()
+        } else {
+            target.to_string()
+        },
+        is_installer: is_installer_target(target),
+        build_output_dir: build.output_directory,
+        build_output_files: build.output_files,
+        output_dir: PathBuf::from(output),
+        packaging_root: None,
+        environment: environment.clone(),
+    };
+
+    package_with_hooks(packager.as_ref(), &package_config, hooks, environment)
 }
 
 /// Check whether the current working directory contains a Flutter project

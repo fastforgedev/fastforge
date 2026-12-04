@@ -1,3 +1,4 @@
+mod cargo;
 mod custom;
 mod dotnet;
 mod flutter;
@@ -15,6 +16,7 @@ pub use fastforge_core::{BuildConfig, BuildError, BuildMode, BuildRequest, Build
 use serde_json::{Map, Value};
 use std::time::Instant;
 
+pub use crate::cargo::{CargoAppBuilder, CargoProject};
 pub use crate::custom::{CustomAppBuilder, CustomBuilder};
 pub use crate::dotnet::{DotnetAppBuilder, DotnetProject, DotnetWindowsBuilder};
 pub use crate::gradle::{

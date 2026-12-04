@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "egui-app-fixture"
+version = "0.1.0"
+edition = "2024"
+description = "Minimal egui/eframe desktop application fixture for Fastforge"
+homepage = "https://fastforge.dev"
+license = "MIT"
+authors = ["Fastforge <team@fastforge.dev>"]
+
+[dependencies]
+eframe = "0.38"
