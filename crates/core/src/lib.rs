@@ -6,6 +6,7 @@ pub mod package_variables;
 pub mod packager;
 pub mod path_expansion;
 pub mod publisher;
+pub mod signing;
 
 pub use analyzer::{AnalyzeConfig, AnalyzeError, AnalyzeResult, AppAnalyzer};
 pub use app_version::AppVersion;
@@ -24,3 +25,4 @@ pub use path_expansion::path_expansion;
 pub use publisher::{
     AppPublisher, PublishConfig, PublishError, PublishProgressCallback, PublishResult,
 };
+pub use signing::{Redacted, SecretError, SecretInput, TempSecretFile};
