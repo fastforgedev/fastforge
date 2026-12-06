@@ -29,6 +29,7 @@ fastforge [OPTIONS] <COMMAND>
 | `publish`       | 发布现有产物                  |
 | `release`       | 兼容旧版发布流程              |
 | `store`         | 管理聚合商店配置与 catalog    |
+| `vault`         | 同步与管理加密的 Apple 签名资产 |
 | `workflow`      | 运行本地工作流                |
 | `appstore`      | 操作 App Store Connect        |
 | `appgallery`    | 操作华为 AppGallery Connect   |
@@ -196,6 +197,46 @@ fastforge release [--name <NAME>] [--jobs <JOB,...>] [--skip-jobs <JOB,...>] [--
 > 随 `distribute_options.yaml` 一同废弃：保留以兼容旧用法，不再增加新功能。请改用[本地工作流](workflows.md)。
 
 执行 `distribute_options.yaml` 中定义的 release：省略 `--name` 时执行全部 release，否则只执行指定的那个。`--jobs` 选择要执行的 job，优先于 `--skip-jobs`。每个 job 打包其 target，配置了 `publish`/`publish_to` 时发布第一个产物。变量合并顺序为：环境变量 < 全局 `variables` < release `variables` < job `variables`。每个 release 最多执行一次 `flutter clean`。结束时输出 `RELEASE SUCCESSFUL in Ns` 或 `RELEASE FAILED in Ns`。新的自动化流程建议使用 `fastforge workflow`。
+
+## `vault`
+
+```text
+fastforge vault <sync|push|list|delete> [OPTIONS]
+```
+
+通过私有 Git 仓库或 S3 兼容对象存储加密托管并一键同步 Apple `.p12` 证书与 `.mobileprovision`/`.provisionprofile` 描述文件（使用 AES-256-GCM + PBKDF2-HMAC-SHA256 认证加密）。
+
+可通过命令行参数指定仓库，也可在 `.fastforge/config.yaml` 的 `vault` 中统一配置：
+
+```yaml
+vault:
+  storage: git # 或 s3
+  git_url: git@github.com:org/apple-certs.git
+  git_branch: main
+  passphrase: ${FASTFORGE_VAULT_PASSPHRASE}
+```
+
+| 子命令   | 说明                                                                         |
+| -------- | ---------------------------------------------------------------------------- |
+| `sync`   | 拉取、解密并安装到 macOS Keychain 与 Provisioning Profiles（或通过 `--output-dir` 导出） |
+| `push`   | 加密并上传本地 `.p12` 证书（`--cert`）或描述文件（`--profile`）               |
+| `list`   | 列出加密仓库中的签名资产（`--inspect` 可在内存中解密查看描述文件元数据）     |
+| `delete` | 按 vault key 删除加密仓库中的签名资产                                        |
+
+```bash
+# 加密上传分发证书和 App Store 描述文件到私有 Git 仓库
+FASTFORGE_VAULT_PASSPHRASE="secret" fastforge vault push \
+  --git-url git@github.com:org/apple-certs.git \
+  --cert dist.p12 --cert-type distribution \
+  --profile appstore.mobileprovision
+
+# 在开发机或 CI 一键同步并安装到 Keychain 与 Provisioning Profiles
+FASTFORGE_VAULT_PASSPHRASE="secret" fastforge vault sync --type appstore
+
+# 查看 S3 兼容存储桶中的签名资产与描述文件有效期
+FASTFORGE_VAULT_PASSPHRASE="secret" fastforge vault list \
+  --storage s3 --s3-bucket my-certs --inspect
+```
 
 ## `store`
 

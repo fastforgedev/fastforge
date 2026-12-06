@@ -12,6 +12,9 @@ pub struct Config {
     /// Distribution store definitions.
     #[serde(default)]
     pub stores: StoresConfig,
+    /// Encrypted signing asset vault configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<VaultConfig>,
 }
 
 impl Config {
@@ -48,6 +51,47 @@ impl Config {
         if let Some(googleplay) = self.stores.googleplay.as_mut() {
             googleplay.resolve_env_refs();
         }
+        if let Some(vault) = self.vault.as_mut() {
+            vault.resolve_env_refs();
+        }
+    }
+}
+
+/// Encrypted signing asset vault configuration (Git or S3) under `.fastforge/config.yaml`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VaultConfig {
+    /// Storage backend: `git` or `s3`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s3_bucket: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s3_region: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s3_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s3_prefix: Option<String>,
+    #[serde(default)]
+    pub s3_force_path_style: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passphrase: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p12_password: Option<String>,
+}
+
+impl VaultConfig {
+    fn resolve_env_refs(&mut self) {
+        resolve_optional_env_ref(&mut self.git_url);
+        resolve_optional_env_ref(&mut self.s3_bucket);
+        resolve_optional_env_ref(&mut self.s3_region);
+        resolve_optional_env_ref(&mut self.s3_endpoint);
+        resolve_optional_env_ref(&mut self.s3_prefix);
+        resolve_optional_env_ref(&mut self.passphrase);
+        resolve_optional_env_ref(&mut self.p12_password);
     }
 }
 

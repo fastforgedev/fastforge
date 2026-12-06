@@ -29,6 +29,7 @@ Top-level commands:
 | `publish`       | Publish an existing artifact                       |
 | `release`       | Preserve compatibility with legacy releases        |
 | `store`         | Manage aggregated store configuration and catalogs |
+| `vault`         | Sync and manage encrypted Apple signing assets     |
 | `workflow`      | Run local workflows                                |
 | `appstore`      | Operate App Store Connect                          |
 | `appgallery`    | Operate Huawei AppGallery Connect                  |
@@ -196,6 +197,46 @@ fastforge release [--name <NAME>] [--jobs <JOB,...>] [--skip-jobs <JOB,...>] [--
 > Deprecated together with `distribute_options.yaml`: kept for compatibility, no new features. Use [local workflows](workflows.md).
 
 Runs the releases defined in `distribute_options.yaml`: every release when `--name` is omitted, otherwise the named one. `--jobs` selects jobs and takes precedence over `--skip-jobs`. Each job packages its target and, when `publish`/`publish_to` is set, publishes the first artifact. Variables are merged as environment < global `variables` < release `variables` < job `variables`. `flutter clean` runs at most once per release. The run ends with `RELEASE SUCCESSFUL in Ns` or `RELEASE FAILED in Ns`. For new automation, prefer `fastforge workflow`.
+
+## `vault`
+
+```text
+fastforge vault <sync|push|list|delete> [OPTIONS]
+```
+
+Encrypt, store, and synchronize Apple `.p12` certificates and `.mobileprovision`/`.provisionprofile` provisioning profiles using a private Git repository or S3-compatible object storage (AES-256-GCM + PBKDF2-HMAC-SHA256).
+
+Vault settings can be passed via CLI flags or configured once under `vault` in `.fastforge/config.yaml`:
+
+```yaml
+vault:
+  storage: git # or s3
+  git_url: git@github.com:org/apple-certs.git
+  git_branch: main
+  passphrase: ${FASTFORGE_VAULT_PASSPHRASE}
+```
+
+| Subcommand | Description                                                                               |
+| ---------- | ----------------------------------------------------------------------------------------- |
+| `sync`     | Pull, decrypt, and install assets into macOS Keychain & Provisioning Profiles (or `--output-dir`) |
+| `push`     | Encrypt and upload a local `.p12` certificate (`--cert`) or profile (`--profile`)         |
+| `list`     | List encrypted assets in the vault (pass `--inspect` to show decrypted profile metadata)  |
+| `delete`   | Delete an encrypted asset from the vault by key                                           |
+
+```bash
+# Push a distribution certificate and App Store profile to a private Git vault
+FASTFORGE_VAULT_PASSPHRASE="secret" fastforge vault push \
+  --git-url git@github.com:org/apple-certs.git \
+  --cert dist.p12 --cert-type distribution \
+  --profile appstore.mobileprovision
+
+# Sync and install into macOS Keychain & Provisioning Profiles in CI
+FASTFORGE_VAULT_PASSPHRASE="secret" fastforge vault sync --type appstore
+
+# List and inspect profile metadata in an S3-compatible bucket
+FASTFORGE_VAULT_PASSPHRASE="secret" fastforge vault list \
+  --storage s3 --s3-bucket my-certs --inspect
+```
 
 ## `store`
 
