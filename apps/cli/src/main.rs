@@ -6,7 +6,7 @@ mod utils;
 
 use cli::{
     AnalyzeArgs, BuildArgs, DoctorArgs, InitArgs, PackageArgs, PublishArgs, ReleaseArgs, StoreArgs,
-    UpgradeArgs, VersionCheckArgs, WorkflowArgs,
+    UpgradeArgs, VaultArgs, VersionCheckArgs, WorkflowArgs,
 };
 use fastforge_app_gallery_connect::cli::AppGalleryConnectArgs;
 use fastforge_app_store_connect::cli::AppStoreConnectArgs;
@@ -65,6 +65,8 @@ enum Commands {
     Store(StoreArgs),
     #[command(about = "Update Fastforge to the latest version.")]
     Upgrade(UpgradeArgs),
+    #[command(about = "Sync and manage encrypted Apple signing assets")]
+    Vault(VaultArgs),
     #[command(
         name = "version-check",
         about = "Check for a newer version of fastforge"
@@ -170,6 +172,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Commands::Upgrade(args) => {
             cli::upgrade::execute(args).await?;
+        }
+        Commands::Vault(args) => {
+            cli::vault::execute(args).await?;
         }
         Commands::VersionCheck(args) => {
             cli::version_check::execute(args).await?;

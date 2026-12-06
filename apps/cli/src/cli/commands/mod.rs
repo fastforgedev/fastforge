@@ -8,6 +8,7 @@ pub mod publish;
 pub mod release;
 pub mod store;
 pub mod upgrade;
+pub mod vault;
 pub mod version_check;
 pub mod workflow;
 
@@ -20,5 +21,6 @@ pub use publish::PublishArgs;
 pub use release::ReleaseArgs;
 pub use store::StoreArgs;
 pub use upgrade::UpgradeArgs;
+pub use vault::VaultArgs;
 pub use version_check::VersionCheckArgs;
 pub use workflow::WorkflowArgs;
