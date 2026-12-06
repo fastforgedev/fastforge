@@ -6,8 +6,9 @@ use fastforge_core::{
 use fastforge_engine::builder::{
     AppBuilder, BuildConfig, BuildError, BuildResult, CargoAppBuilder, CrossXcodeAppBuilder,
     CrossXcodeBuilder, CrossXcodeProjectMetadata, DesktopAppMeta, DotnetAppBuilder, DotnetProject,
-    FlutterAppBuilder, GoAppBuilder, GradleAppBuilder, IOSXcodeAppBuilder, MacOSXcodeAppBuilder,
-    Platform,
+    ElectronAppBuilder, FlutterAppBuilder, GoAppBuilder, GradleAppBuilder, IOSXcodeAppBuilder,
+    MacOSXcodeAppBuilder, Platform, ReactNativeAppBuilder, is_electron_project,
+    is_react_native_project,
 };
 use fastforge_engine::packager::{
     AndroidAabPackager, AndroidApkPackager, AppPackager, AppxManifest, CustomPackager,
@@ -473,10 +474,15 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
     let environment = request.variables;
 
     if !is_flutter_project() {
+        let mut base_build_args = request.build_arguments.clone();
         if request.skip_build {
-            return Err(anyhow!(
-                "--skip-build is only supported for Flutter projects"
-            ));
+            if is_electron_project_args(&base_build_args) {
+                base_build_args.insert("skip-build".to_string(), Value::Bool(true));
+            } else {
+                return Err(anyhow!(
+                    "--skip-build is only supported for Flutter and Electron projects"
+                ));
+            }
         }
         let mut cached_cross_xcode_build: Option<(BuildResult, CrossXcodeProjectMetadata)> = None;
         for target in request.targets {
@@ -484,7 +490,7 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
             let artifacts = package_native_artifact_with_cache(
                 request.platform,
                 target,
-                request.build_arguments.clone(),
+                base_build_args.clone(),
                 environment.clone(),
                 request.output,
                 request.artifact_name.clone(),
@@ -1761,6 +1767,17 @@ fn package_native_artifact_with_cache(
                     artifact_name,
                     hooks,
                 )
+            } else if is_electron_project_args(&build_args) {
+                log::info!("Detected Electron project for macOS");
+                package_electron_artifact(
+                    "macos",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
             } else {
                 log::info!("Detected native macOS Xcode project");
                 package_native_macos_artifact(
@@ -1774,15 +1791,27 @@ fn package_native_artifact_with_cache(
             }
         }
         "ios" => {
-            log::info!("Detected native iOS Xcode project");
-            package_native_ios_artifact(
-                target,
-                build_args,
-                environment,
-                output,
-                artifact_name,
-                hooks,
-            )
+            if is_react_native_project_args(&build_args) {
+                log::info!("Detected React Native project for iOS");
+                package_react_native_ios_artifact(
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else {
+                log::info!("Detected native iOS Xcode project");
+                package_native_ios_artifact(
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            }
         }
         "android" => {
             if is_cross_xcode_project(&build_args, Platform::Android) {
@@ -1796,6 +1825,16 @@ fn package_native_artifact_with_cache(
                     artifact_name,
                     hooks,
                     cached_cross_xcode_build,
+                )
+            } else if is_react_native_project_args(&build_args) {
+                log::info!("Detected React Native project for Android");
+                package_react_native_android_artifact(
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
                 )
             } else {
                 log::info!("Detected native Android project");
@@ -1836,6 +1875,17 @@ fn package_native_artifact_with_cache(
             } else if is_go_project(&build_args) {
                 log::info!("Detected Go project for Windows");
                 package_go_artifact(
+                    "windows",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else if is_electron_project_args(&build_args) {
+                log::info!("Detected Electron project for Windows");
+                package_electron_artifact(
                     "windows",
                     target,
                     build_args,
@@ -1896,9 +1946,20 @@ fn package_native_artifact_with_cache(
                     artifact_name,
                     hooks,
                 )
+            } else if parsed == Platform::Linux && is_electron_project_args(&build_args) {
+                log::info!("Detected Electron project for Linux");
+                package_electron_artifact(
+                    "linux",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
             } else {
                 Err(anyhow!(
-                    "No supported project found for `{}`: expected a Flutter, Cargo/Go (desktop), or Xcode (CrossXcodeBuild) project.",
+                    "No supported project found for `{}`: expected a Flutter, Cargo/Go/Electron (desktop), or Xcode (CrossXcodeBuild) project.",
                     platform_str
                 ))
             }
@@ -1934,6 +1995,44 @@ pub fn is_go_project(build_args: &Map<String, Value>) -> bool {
         return false;
     }
     Path::new("go.mod").is_file()
+}
+
+/// Whether the current project (or explicit `package-json` argument) is an
+/// Electron project and the caller did not explicitly target an Xcode or .NET
+/// project via `project`/`workspace`.
+pub fn is_electron_project_args(build_args: &Map<String, Value>) -> bool {
+    if build_args.contains_key("project") || build_args.contains_key("workspace") {
+        return false;
+    }
+    let dir = build_args
+        .get("package-json")
+        .and_then(Value::as_str)
+        .map(|p| {
+            Path::new(p)
+                .parent()
+                .filter(|d| !d.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."))
+                .to_path_buf()
+        })
+        .unwrap_or_else(|| PathBuf::from("."));
+    is_electron_project(&dir)
+}
+
+/// Whether the current project (or explicit `package-json` argument) is a
+/// React Native project.
+pub fn is_react_native_project_args(build_args: &Map<String, Value>) -> bool {
+    let dir = build_args
+        .get("package-json")
+        .and_then(Value::as_str)
+        .map(|p| {
+            Path::new(p)
+                .parent()
+                .filter(|d| !d.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."))
+                .to_path_buf()
+        })
+        .unwrap_or_else(|| PathBuf::from("."));
+    is_react_native_project(&dir)
 }
 
 /// Shared packaging pipeline for standalone desktop builders (Cargo, Go, etc.)
@@ -2044,6 +2143,173 @@ pub fn package_go_artifact(
             Ok((build, project.desktop_meta()))
         },
     )
+}
+
+/// Package an Electron desktop application into the specified format for
+/// macOS, Windows, or Linux.
+#[allow(clippy::too_many_arguments)]
+pub fn package_electron_artifact(
+    platform_str: &str,
+    target: &str,
+    build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+) -> Result<Vec<PathBuf>> {
+    package_staged_desktop_artifact(
+        platform_str,
+        target,
+        environment,
+        output,
+        artifact_name,
+        hooks,
+        |platform, env| {
+            let (build, project) = ElectronAppBuilder
+                .build(platform, build_args, Some(env))
+                .map_err(|e| anyhow!("Electron build failed: {}", e))?;
+            Ok((build, project.desktop_meta()))
+        },
+    )
+}
+
+/// Package a React Native Android application (`apk` or `aab`).
+#[allow(clippy::too_many_arguments)]
+pub fn package_react_native_android_artifact(
+    target: &str,
+    build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+) -> Result<Vec<PathBuf>> {
+    if target != "aab" && target != "apk" {
+        return Err(anyhow!(
+            "React Native Android packaging only supports 'aab' and 'apk' targets, got '{}'",
+            target
+        ));
+    }
+
+    let packager = android_packager(target)?;
+    if !packager.is_supported_on_current_platform() {
+        return Err(anyhow!(
+            "Packager '{}' is not supported on the current platform",
+            target
+        ));
+    }
+
+    let flavor = build_args
+        .get("flavor")
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
+    let build_mode = BuildConfig::new(build_args.clone())
+        .mode()
+        .as_str()
+        .to_string();
+
+    let (build, _project, metadata) = ReactNativeAppBuilder
+        .build_android(target, build_args.clone(), Some(environment.clone()))
+        .map_err(|e| anyhow!("React Native Android build failed: {}", e))?;
+    print_build_result(&build)?;
+
+    let version_name = build_args
+        .get("build-name")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(&metadata.version_name);
+    let version_code = build_args
+        .get("build-number")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(&metadata.version_code);
+    let app_version = format!("{version_name}+{version_code}");
+
+    let package_config = PackageConfig {
+        app_name: metadata.application_id.clone(),
+        app_binary_name: metadata.application_id,
+        app_version,
+        build_mode,
+        platform: Platform::Android,
+        flavor,
+        channel: None,
+        artifact_name,
+        package_format: target.to_string(),
+        is_installer: false,
+        build_output_dir: build.output_directory,
+        build_output_files: build.output_files,
+        output_dir: PathBuf::from(output),
+        packaging_root: None,
+        environment: environment.clone(),
+    };
+
+    package_with_hooks(packager.as_ref(), &package_config, hooks, environment)
+}
+
+/// Package a React Native iOS application (`ipa`).
+#[allow(clippy::too_many_arguments)]
+pub fn package_react_native_ios_artifact(
+    target: &str,
+    build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+) -> Result<Vec<PathBuf>> {
+    if target != "ipa" {
+        return Err(anyhow!(
+            "React Native iOS packaging only supports 'ipa' target, got '{}'",
+            target
+        ));
+    }
+
+    let packager = ios_packager(target)?;
+    if !packager.is_supported_on_current_platform() {
+        return Err(anyhow!(
+            "Packager '{}' is not supported on the current platform",
+            target
+        ));
+    }
+
+    let (build, project) = ReactNativeAppBuilder
+        .build_ios(build_args.clone(), Some(environment.clone()))
+        .map_err(|e| anyhow!("React Native iOS build failed: {}", e))?;
+    print_build_result(&build)?;
+
+    let (app_name, version, build_number) = 'meta: {
+        if let Some(ipa_path) = build.output_files.first()
+            && let Ok(meta) = read_app_name_from_ipa(ipa_path)
+        {
+            break 'meta meta;
+        }
+        let build_number = build_args
+            .get("build-number")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("1")
+            .to_string();
+        (project.name.clone(), project.version.clone(), build_number)
+    };
+    let app_version = format!("{version}+{build_number}");
+
+    let package_config = PackageConfig {
+        app_name: app_name.clone(),
+        app_binary_name: app_name,
+        app_version,
+        build_mode: "release".to_string(),
+        platform: Platform::IOS,
+        flavor: None,
+        channel: None,
+        artifact_name,
+        package_format: target.to_string(),
+        is_installer: false,
+        build_output_dir: build.output_directory,
+        build_output_files: build.output_files,
+        output_dir: PathBuf::from(output),
+        packaging_root: None,
+        environment: environment.clone(),
+    };
+
+    package_with_hooks(packager.as_ref(), &package_config, hooks, environment)
 }
 
 /// Check whether the current working directory contains a Flutter project

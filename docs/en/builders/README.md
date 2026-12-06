@@ -14,6 +14,8 @@ Builders select a project's build tool, run the build command, and locate genera
 | .NET                 | Windows `dotnet publish` directory                    | `package` and `fastforgedev/actions/package` action                   | [.NET](dotnet.md)                         |
 | Cargo                | macOS `.app`, Windows/Linux staged desktop directory  | `package` and `fastforgedev/actions/package` action                   | [Cargo](cargo.md)                         |
 | Go                   | macOS `.app`, Windows/Linux staged desktop directory  | `package` and `fastforgedev/actions/package` action                   | [Go](go.md)                               |
+| Electron             | macOS `.app`, Windows/Linux unpacked desktop directory | `package` and `fastforgedev/actions/package` action                  | [Electron](electron.md)                   |
+| React Native         | Android APK/AAB, iOS IPA                              | `package` and `fastforgedev/actions/package` action                   | [React Native](react-native.md)           |
 | Flutter              | Android, iOS, macOS, Windows, Linux, Web, OpenHarmony | `build`, `package`, and `fastforgedev/actions/package` action         | [Flutter Builder](flutter.md)             |
 | Custom               | User-defined commands and artifact rules              | Library API (use workflow `run` steps from the CLI)        | [Custom Builder](custom.md)               |
 
@@ -24,11 +26,13 @@ Builders select a project's build tool, run the build command, and locate genera
 1. Flutter project (`pubspec.yaml` in project root): select Flutter Builder.
 2. Cargo project (`Cargo.toml` in project root or `manifest-path` argument, without explicit Xcode/`.NET` `project`/`workspace` arguments) targeting `macos`, `windows`, or `linux`: select Cargo Builder.
 3. Go project (`go.mod` in project root or `mod-file` argument, without explicit Xcode/`.NET` `project`/`workspace` arguments) targeting `macos`, `windows`, or `linux`: select Go Builder.
-4. Native `macos` or `ios` project: select Xcode Builder (Apple `xcodebuild`).
-5. Native Xcode project (`.xcodeproj` / `.xcworkspace` or Xcode build arguments) targeting `windows`, `linux`, `web`, `android`, or `ohos`: select Xcode Builder via CrossXcodeBuild (`crossswift/crossswift`).
-6. Native `android` project: select Gradle Builder.
-7. Native `windows` project: select .NET Builder.
-8. Any other unsupported platform/project combination: fail with an explicit error.
+4. Electron project (`package.json` with an `electron` dependency, without explicit Xcode/`.NET` `project`/`workspace` arguments) targeting `macos`, `windows`, or `linux`: select Electron Builder.
+5. React Native project (`package.json` with a `react-native` dependency) targeting `android` or `ios`: select React Native Builder.
+6. Native `macos` or `ios` project: select Xcode Builder (Apple `xcodebuild`).
+7. Native Xcode project (`.xcodeproj` / `.xcworkspace` or Xcode build arguments) targeting `windows`, `linux`, `web`, `android`, or `ohos`: select Xcode Builder via CrossXcodeBuild (`crossswift/crossswift`).
+8. Native `android` project: select Gradle Builder.
+9. Native `windows` project: select .NET Builder.
+10. Any other unsupported platform/project combination: fail with an explicit error.
 
 `fastforge build` does not route; it always uses Flutter Builder.
 
@@ -42,6 +46,8 @@ The current detection rules are intentionally simple. Run commands from the actu
 - Native Windows .NET projects: use the workflow package action, or `fastforge package` with `--flutter-build-args project=...`; see [.NET Builder](dotnet.md).
 - Rust / Cargo desktop projects (GPUI, Iced, egui, Slint, Dioxus, etc.): use `fastforge package --targets ...` directly or the workflow package action; see [Cargo Builder](cargo.md).
 - Go desktop projects (Fyne, Gio, Wails, Ebitengine, etc.): use `fastforge package --targets ...` directly or the workflow package action; see [Go Builder](go.md).
+- Electron desktop projects: use `fastforge package --targets ...` directly or the workflow package action; see [Electron Builder](electron.md).
+- React Native mobile projects: use `fastforge package --targets apk,aab` or `--targets ipa`, or the workflow package action; see [React Native Builder](react-native.md).
 - Other build systems: run your project's build command in a local workflow `run` step and pass the resulting artifact to `fastforge publish`.
 
 See [Building](../building.md) for build commands and the result structure.

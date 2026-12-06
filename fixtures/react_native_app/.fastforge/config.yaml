@@ -1,0 +1,4 @@
+project:
+  display_name: React Native App
+  app_id: dev.fastforge.reactnativeapp
+  description: Minimal React Native fixture for Fastforge

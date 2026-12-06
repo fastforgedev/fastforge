@@ -1,0 +1,4 @@
+project:
+  display_name: Electron App
+  app_id: dev.fastforge.electron-app
+  description: Minimal Electron fixture for Fastforge

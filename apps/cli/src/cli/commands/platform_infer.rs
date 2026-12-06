@@ -10,7 +10,7 @@
 //!    when several candidates remain.
 
 use anyhow::{Result, anyhow};
-use fastforge_engine::builder::Platform;
+use fastforge_engine::builder::{Platform, is_electron_project, is_react_native_project};
 use std::path::Path;
 
 /// Platforms a package/build target can belong to, mirroring the
@@ -104,11 +104,22 @@ fn project_candidates(root: &Path) -> Vec<Platform> {
     {
         candidates.push(Platform::Windows);
     }
-    if root.join("Cargo.toml").is_file() || root.join("go.mod").is_file() {
+    if root.join("Cargo.toml").is_file()
+        || root.join("go.mod").is_file()
+        || is_electron_project(root)
+    {
         for platform in [Platform::MacOS, Platform::Windows, Platform::Linux] {
             if !candidates.contains(&platform) {
                 candidates.push(platform);
             }
+        }
+    }
+    if is_react_native_project(root) {
+        if root.join("android").is_dir() && !candidates.contains(&Platform::Android) {
+            candidates.push(Platform::Android);
+        }
+        if root.join("ios").is_dir() && !candidates.contains(&Platform::IOS) {
+            candidates.push(Platform::IOS);
         }
     }
     candidates
@@ -364,6 +375,57 @@ mod tests {
         assert_eq!(
             infer_platform_in(&["zip"], dir.path(), Some(Platform::Linux)).unwrap(),
             Platform::Linux
+        );
+    }
+
+    #[test]
+    fn electron_project_infers_host_desktop_platform() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"name":"demo","devDependencies":{"electron":"^35.0.0"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            infer_platform_in(&["zip"], dir.path(), Some(Platform::MacOS)).unwrap(),
+            Platform::MacOS
+        );
+        assert_eq!(
+            infer_platform_in(&["zip"], dir.path(), Some(Platform::Windows)).unwrap(),
+            Platform::Windows
+        );
+        assert_eq!(
+            infer_platform_in(&["zip"], dir.path(), Some(Platform::Linux)).unwrap(),
+            Platform::Linux
+        );
+        assert_eq!(
+            infer_platform_in(&["dmg"], dir.path(), Some(Platform::MacOS)).unwrap(),
+            Platform::MacOS
+        );
+    }
+
+    #[test]
+    fn react_native_project_infers_mobile_platforms() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{"name":"rn-demo","dependencies":{"react-native":"0.79.0"}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir(dir.path().join("android")).unwrap();
+        std::fs::create_dir(dir.path().join("ios")).unwrap();
+
+        assert_eq!(
+            infer_platform_in(&["apk", "aab"], dir.path(), Some(Platform::Linux)).unwrap(),
+            Platform::Android
+        );
+        assert_eq!(
+            infer_platform_in(&["ipa"], dir.path(), Some(Platform::MacOS)).unwrap(),
+            Platform::IOS
+        );
+        assert_eq!(
+            infer_platform_in(&[], dir.path(), Some(Platform::Linux)).unwrap(),
+            Platform::Android
         );
     }
 }
