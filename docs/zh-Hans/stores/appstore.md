@@ -2,7 +2,7 @@
 
 [English](../../en/stores/appstore.md) | 简体中文
 
-`fastforge appstore` 直接调用 App Store Connect API，覆盖应用查询、构建上传、版本提交、审核 submission 和 catalog。
+`fastforge appstore` 直接调用 App Store Connect API，覆盖应用查询、构建上传、TestFlight 分发与测试组管理、版本提交、审核 submission 和 catalog。
 
 支持的平台为 `IOS`、`MAC_OS`、`TV_OS` 和 `VISION_OS`。带 `--platform` 选项的命令均接受这些值；`catalog pull` 默认使用 `IOS`。
 
@@ -58,7 +58,89 @@ fastforge appstore build wait <build-id> --timeout 30m
 - 上传通过 `xcrun altool` 执行，因此需要 macOS。`.pkg` 文件按 macOS 应用上传，其他文件按 iOS 应用上传。
 - `build wait` 每 30 秒轮询一次，直到处理状态为 `VALID`；遇到 `FAILED`、`INVALID` 或超时则失败。`--timeout` 默认 `30m`，支持 `m` 或 `s` 后缀；不带后缀的数字按秒计算。
 - `build upload --wait` 使用固定的 30 分钟超时，并等待该应用最近上传的构建。如果新构建尚未出现在列表中，可能会选中旧构建；需要确定时，请先 `build list`，再执行 `build wait <build-id>`。
-- Fastforge 没有 TestFlight 命令（beta 群组、测试员、beta 审核），请使用 App Store Connect 或原始 API。
+- TestFlight 相关能力（查询最新 Build 号、分发、测试组与测试员管理、Beta 审核）见 [TestFlight](#testflight)。
+
+## TestFlight
+
+查询最新的 TestFlight Build 号（支持 CI 自动递增）：
+
+```bash
+fastforge appstore testflight latest-build \
+  --app com.example.myapp \
+  --version 1.2.0 \
+  --platform IOS
+
+# 仅输出递增后的下一个 Build 号（适用于 CI 脚本）
+NEXT_BUILD=$(fastforge appstore testflight latest-build \
+  --app com.example.myapp \
+  --initial 0 \
+  --next)
+```
+
+- `latest-build` 按数值段比较 Build 号（支持点分格式，例如 `1.2.9` -> `1.2.10`），避免字典序比较误差。
+- `--initial <BUILD_NUMBER>` 用于在应用或筛选条件下尚无任何构建时提供初始值。
+- `--next` 会将最后一段数字加 1；文本模式下仅输出下一个 Build 号，`--json` 模式下会在结果中包含 `nextBuildNumber`。
+
+将构建分发到 TestFlight 测试组：
+
+```bash
+fastforge appstore testflight distribute \
+  --app com.example.myapp \
+  --build latest \
+  --group "Internal QA" \
+  --group "External Beta" \
+  --changelog "修复已知问题并优化性能" \
+  --locale zh-Hans \
+  --uses-non-exempt-encryption false \
+  --notify \
+  --submit-review \
+  --wait \
+  --timeout 30m
+```
+
+- `--build` 默认为 `latest`，会自动选择 `--app` 下最新的构建（可配合 `--version` 与 `--platform` 筛选）。
+- `--group` 可重复传入，接受测试组名称或 ID。
+- `--changelog`（别名 `--whats-new`）会更新或创建指定 `--locale`（默认 `en-US`）的 `betaBuildLocalization`。
+- `--notify` / `--no-notify` 用于更新构建的 `buildBetaDetail.autoNotifyEnabled`。
+- `--uses-non-exempt-encryption <true|false>` 用于设置出口合规属性。
+- `--submit-review` 会为该构建提交 TestFlight Beta App Review（外部测试组分发需要）。
+- `--wait` 会先等待构建处理状态变为 `VALID`，再执行分发操作。
+
+管理 TestFlight 测试组、测试员与关联构建：
+
+```bash
+fastforge appstore testflight group list --app com.example.myapp
+fastforge appstore testflight group view "External Beta" --app com.example.myapp
+fastforge appstore testflight group create \
+  --app com.example.myapp \
+  --name "External Beta" \
+  --public-link \
+  --public-link-limit 100 \
+  --feedback
+fastforge appstore testflight group delete "External Beta" --app com.example.myapp
+
+fastforge appstore testflight group testers "External Beta" --app com.example.myapp
+fastforge appstore testflight group add-tester "External Beta" \
+  --app com.example.myapp \
+  --email tester@example.com \
+  --first-name Jane \
+  --last-name Doe
+fastforge appstore testflight group remove-tester "External Beta" \
+  --app com.example.myapp \
+  --tester tester@example.com
+
+fastforge appstore testflight group add-build "External Beta" \
+  --app com.example.myapp \
+  --build <build-id>
+fastforge appstore testflight group remove-build "External Beta" \
+  --app com.example.myapp \
+  --build <build-id>
+```
+
+- `<GROUP>` 可直接传测试组 ID，或配合 `--app` 传测试组名称。
+- `group add-tester` 会自动按邮箱查找已有测试员并关联，若不存在则创建并邀请新测试员。
+- `group remove-tester --tester` 接受邮箱或测试员 ID。
+- `group create --internal` 不能与 `--public-link` 或 `--public-link-limit` 同时使用。
 
 ## 版本
 
