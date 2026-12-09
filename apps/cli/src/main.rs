@@ -6,7 +6,7 @@ mod utils;
 
 use cli::{
     AnalyzeArgs, BuildArgs, DoctorArgs, InitArgs, PackageArgs, PublishArgs, ReleaseArgs, StoreArgs,
-    UpgradeArgs, VersionCheckArgs, WorkflowArgs,
+    StudioArgs, UpgradeArgs, VersionCheckArgs, WorkflowArgs,
 };
 use fastforge_app_gallery_connect::cli::AppGalleryConnectArgs;
 use fastforge_app_store_connect::cli::AppStoreConnectArgs;
@@ -63,6 +63,8 @@ enum Commands {
     Release(ReleaseArgs),
     #[command(about = "Manage distribution store configuration")]
     Store(StoreArgs),
+    #[command(about = "Start the local Fastforge Studio API server and open the web UI")]
+    Studio(StudioArgs),
     #[command(about = "Update Fastforge to the latest version.")]
     Upgrade(UpgradeArgs),
     #[command(
@@ -167,6 +169,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Commands::Store(args) => {
             cli::store::execute(args).await?;
+        }
+        Commands::Studio(args) => {
+            cli::studio::execute(args).await?;
         }
         Commands::Upgrade(args) => {
             cli::upgrade::execute(args).await?;

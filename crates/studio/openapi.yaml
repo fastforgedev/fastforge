@@ -1,0 +1,2109 @@
+openapi: 3.1.0
+info:
+  title: Fastforge Studio API
+  description: Local multi-project REST and SSE API server for Fastforge Studio.
+  contact:
+    name: LiJianying
+    email: lijy91@foxmail.com
+  license:
+    name: MIT
+    identifier: MIT
+  version: 0.1.0
+paths:
+  /artifacts/{artifact_id}:
+    get:
+      tags:
+      - Artifacts
+      operationId: get_artifact
+      parameters:
+      - name: artifact_id
+        in: path
+        description: Artifact identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Artifact metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Artifact'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Artifact not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /artifacts/{artifact_id}/content:
+    get:
+      tags:
+      - Artifacts
+      operationId: get_artifact_content
+      parameters:
+      - name: artifact_id
+        in: path
+        description: Artifact identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Raw artifact binary content
+          content:
+            application/octet-stream: {}
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Artifact not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /health:
+    get:
+      tags:
+      - System
+      operationId: get_health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /meta:
+    get:
+      tags:
+      - System
+      operationId: get_meta
+      responses:
+        '200':
+          description: Host and Studio runtime metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetaResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects:
+    get:
+      tags:
+      - Projects
+      operationId: list_projects
+      responses:
+        '200':
+          description: List registered projects
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectListResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+    post:
+      tags:
+      - Projects
+      operationId: create_project
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectRequest'
+        required: true
+      responses:
+        '201':
+          description: Project registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: Invalid project directory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Project already registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}:
+    get:
+      tags:
+      - Projects
+      operationId: get_project
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Project details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+    delete:
+      tags:
+      - Projects
+      operationId: delete_project
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Project unregistered
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+    patch:
+      tags:
+      - Projects
+      operationId: update_project
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectRequest'
+        required: true
+      responses:
+        '200':
+          description: Project updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/analysis:
+    get:
+      tags:
+      - Projects
+      operationId: get_project_analysis
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Detected project metadata and configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectAnalysisResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/config:
+    get:
+      tags:
+      - Settings
+      operationId: get_project_config
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Project .fastforge/config.yaml contents and revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectConfigResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+    put:
+      tags:
+      - Settings
+      operationId: put_project_config
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectConfigRequest'
+        required: true
+      responses:
+        '200':
+          description: Updated project configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectConfigResponse'
+        '400':
+          description: Invalid content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Revision conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Invalid YAML syntax
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/diagnostics:
+    get:
+      tags:
+      - Projects
+      operationId: get_project_diagnostics
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Environment and toolchain diagnostics report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDiagnosticsResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/packaging:
+    get:
+      tags:
+      - Settings
+      operationId: list_packaging_configs
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: List of supported native packaging configuration files
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackagingConfigListResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/packaging/{platform}/{format}:
+    put:
+      tags:
+      - Settings
+      operationId: put_packaging_config
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: platform
+        in: path
+        description: Target platform (linux, macos, windows)
+        required: true
+        schema:
+          type: string
+      - name: format
+        in: path
+        description: Packaging format (deb, pacman, rpm, desktop, dmg, pkg, exe, msix)
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePackagingConfigRequest'
+        required: true
+      responses:
+        '200':
+          description: Updated packaging configuration file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackagingConfigItem'
+        '400':
+          description: Invalid content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or packaging target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Revision conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/runs:
+    get:
+      tags:
+      - Runs
+      operationId: list_project_runs
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: kind
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/RunKind'
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/RunStatus'
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+      responses:
+        '200':
+          description: Paginated run history for project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunListResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+    post:
+      tags:
+      - Runs
+      operationId: create_project_run
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRunRequest'
+        required: true
+      responses:
+        '202':
+          description: Run created and scheduled for execution
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunSummary'
+        '400':
+          description: Invalid run request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or workflow not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Workflow cannot be parsed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/signing:
+    get:
+      tags:
+      - Settings
+      operationId: get_project_signing
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Redacted signing and store secret readiness status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectSigningResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/stores:
+    get:
+      tags:
+      - Stores
+      operationId: list_project_stores
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: List of supported distribution stores and credential readiness
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreListResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/stores/{store_id}:
+    get:
+      tags:
+      - Stores
+      operationId: get_project_store
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: store_id
+        in: path
+        description: Store identifier (appstore, googleplay, appgallery)
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Detailed store credential readiness (redacted) and configured apps
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreDetail'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or store not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/stores/{store_id}/apps:
+    get:
+      tags:
+      - Stores
+      operationId: list_project_store_apps
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: store_id
+        in: path
+        description: Store identifier (appstore, googleplay, appgallery)
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Configured apps for the store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreAppListResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or store not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/stores/{store_id}/verifications:
+    post:
+      tags:
+      - Stores
+      operationId: create_project_store_verification
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: store_id
+        in: path
+        description: Store identifier (appstore, googleplay, appgallery)
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Store credential verification result (redacted)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreVerificationResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or store not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/workflows:
+    get:
+      tags:
+      - Workflows
+      operationId: list_workflows
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: List discovered workflows in project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowListResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/workflows/{workflow_id}:
+    get:
+      tags:
+      - Workflows
+      operationId: get_workflow
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: workflow_id
+        in: path
+        description: Opaque base64url workflow identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Workflow definition and job topology
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowDetail'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or workflow not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /runs/{run_id}:
+    get:
+      tags:
+      - Runs
+      operationId: get_run
+      parameters:
+      - name: run_id
+        in: path
+        description: Run identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Run detail including steps and artifacts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunDetail'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Run not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+    delete:
+      tags:
+      - Runs
+      operationId: delete_run
+      parameters:
+      - name: run_id
+        in: path
+        description: Run identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Run record deleted
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Run not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Cannot delete a running task
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+    patch:
+      tags:
+      - Runs
+      operationId: update_run
+      parameters:
+      - name: run_id
+        in: path
+        description: Run identifier
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRunRequest'
+        required: true
+      responses:
+        '200':
+          description: Updated run detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunDetail'
+        '400':
+          description: Unsupported state transition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Run not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Run is already finished
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /runs/{run_id}/artifacts:
+    get:
+      tags:
+      - Runs
+      operationId: list_run_artifacts
+      parameters:
+      - name: run_id
+        in: path
+        description: Run identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Artifacts produced by run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactListResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Run not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /runs/{run_id}/events:
+    get:
+      tags:
+      - Runs
+      operationId: stream_run_events
+      parameters:
+      - name: run_id
+        in: path
+        description: Run identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Server-Sent Events stream of live run logs and status updates
+          content:
+            text/event-stream: {}
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Run not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /runs/{run_id}/logs:
+    get:
+      tags:
+      - Runs
+      operationId: get_run_logs
+      parameters:
+      - name: run_id
+        in: path
+        description: Run identifier
+        required: true
+        schema:
+          type: string
+      - name: afterSeq
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+      responses:
+        '200':
+          description: Paginated run log entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunLogsResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Run not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+components:
+  schemas:
+    Artifact:
+      type: object
+      required:
+      - id
+      - runId
+      - projectId
+      - name
+      - path
+      - sizeBytes
+      - sha256
+      - mimeType
+      - createdAt
+      properties:
+        createdAt:
+          type: string
+        id:
+          type: string
+        mimeType:
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+        projectId:
+          type: string
+        runId:
+          type: string
+        sha256:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+    ArtifactListResponse:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Artifact'
+    CreateProjectRequest:
+      type: object
+      required:
+      - path
+      properties:
+        name:
+          type:
+          - string
+          - 'null'
+        path:
+          type: string
+    CreateRunRequest:
+      type: object
+      required:
+      - kind
+      properties:
+        event:
+          type:
+          - string
+          - 'null'
+          description: Event name for workflow runs (defaults to `workflow_dispatch`).
+        inputs:
+          type: object
+          description: Input key-value pairs for workflow runs.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        kind:
+          $ref: '#/components/schemas/RunKind'
+        workflowId:
+          type:
+          - string
+          - 'null'
+          description: Required when `kind` is `workflow`.
+    DiagnosticGroup:
+      type: object
+      required:
+      - id
+      - title
+      - status
+      - items
+      properties:
+        id:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiagnosticItem'
+        status:
+          $ref: '#/components/schemas/DiagnosticStatus'
+        title:
+          type: string
+    DiagnosticItem:
+      type: object
+      required:
+      - name
+      - status
+      - summary
+      - details
+      properties:
+        details:
+          type: array
+          items:
+            type: string
+        hint:
+          type:
+          - string
+          - 'null'
+        name:
+          type: string
+        path:
+          type:
+          - string
+          - 'null'
+        status:
+          $ref: '#/components/schemas/DiagnosticStatus'
+        summary:
+          type: string
+        version:
+          type:
+          - string
+          - 'null'
+    DiagnosticStatus:
+      type: string
+      enum:
+      - ok
+      - warn
+      - error
+    DiagnosticSummary:
+      type: object
+      required:
+      - passed
+      - warnings
+      - errors
+      properties:
+        errors:
+          type: integer
+          minimum: 0
+        passed:
+          type: integer
+          minimum: 0
+        warnings:
+          type: integer
+          minimum: 0
+    ErrorResponse:
+      type: object
+      required:
+      - code
+      - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    HealthResponse:
+      type: object
+      required:
+      - status
+      - version
+      properties:
+        status:
+          type: string
+        version:
+          type: string
+    MetaResponse:
+      type: object
+      required:
+      - fastforgeVersion
+      - studioVersion
+      - os
+      - arch
+      - studioHome
+      properties:
+        arch:
+          type: string
+        defaultCwd:
+          type:
+          - string
+          - 'null'
+        fastforgeVersion:
+          type: string
+        os:
+          type: string
+        studioHome:
+          type: string
+        studioVersion:
+          type: string
+    PackagingConfigItem:
+      type: object
+      required:
+      - platform
+      - format
+      - label
+      - relPath
+      - exists
+      - content
+      - template
+      properties:
+        content:
+          type: string
+        exists:
+          type: boolean
+        format:
+          type: string
+        label:
+          type: string
+        platform:
+          type: string
+        relPath:
+          type: string
+        revision:
+          type:
+          - string
+          - 'null'
+        template:
+          type: string
+    PackagingConfigListResponse:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PackagingConfigItem'
+    Project:
+      type: object
+      required:
+      - id
+      - name
+      - path
+      - exists
+      - builders
+      - platforms
+      - hasConfig
+      - createdAt
+      - updatedAt
+      properties:
+        builders:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+        exists:
+          type: boolean
+        framework:
+          type:
+          - string
+          - 'null'
+        hasConfig:
+          type: boolean
+        id:
+          type: string
+        lastOpenedAt:
+          type:
+          - string
+          - 'null'
+        lastRun:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/RunSummary'
+        name:
+          type: string
+        path:
+          type: string
+        platforms:
+          type: array
+          items:
+            type: string
+        updatedAt:
+          type: string
+    ProjectAnalysisResponse:
+      type: object
+      required:
+      - projectId
+      - root
+      - builders
+      - platforms
+      - configuredStores
+      - workflowCount
+      properties:
+        builders:
+          type: array
+          items:
+            type: string
+        configPath:
+          type:
+          - string
+          - 'null'
+        configValid:
+          type:
+          - boolean
+          - 'null'
+        configuredStores:
+          type: array
+          items:
+            type: string
+        framework:
+          type:
+          - string
+          - 'null'
+        platforms:
+          type: array
+          items:
+            type: string
+        projectId:
+          type: string
+        root:
+          type: string
+        workflowCount:
+          type: integer
+          minimum: 0
+    ProjectConfigResponse:
+      type: object
+      required:
+      - exists
+      - path
+      - content
+      - valid
+      properties:
+        content:
+          type: string
+        exists:
+          type: boolean
+        parseError:
+          type:
+          - string
+          - 'null'
+        path:
+          type: string
+        revision:
+          type:
+          - string
+          - 'null'
+        valid:
+          type: boolean
+    ProjectDiagnosticsResponse:
+      type: object
+      required:
+      - projectId
+      - fastforgeVersion
+      - os
+      - arch
+      - groups
+      - summary
+      properties:
+        arch:
+          type: string
+        fastforgeVersion:
+          type: string
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiagnosticGroup'
+        os:
+          type: string
+        projectId:
+          type: string
+        summary:
+          $ref: '#/components/schemas/DiagnosticSummary'
+    ProjectListResponse:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+    ProjectSigningResponse:
+      type: object
+      required:
+      - projectId
+      - groups
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/SigningPlatformGroup'
+        projectId:
+          type: string
+    RunDetail:
+      type: object
+      required:
+      - id
+      - projectId
+      - kind
+      - title
+      - status
+      - params
+      - steps
+      - artifacts
+      - createdAt
+      properties:
+        artifacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Artifact'
+        createdAt:
+          type: string
+        errorMessage:
+          type:
+          - string
+          - 'null'
+        exitCode:
+          type:
+          - integer
+          - 'null'
+          format: int32
+        finishedAt:
+          type:
+          - string
+          - 'null'
+        id:
+          type: string
+        kind:
+          $ref: '#/components/schemas/RunKind'
+        params: {}
+        projectId:
+          type: string
+        startedAt:
+          type:
+          - string
+          - 'null'
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/RunStep'
+        title:
+          type: string
+    RunKind:
+      type: string
+      enum:
+      - workflow
+    RunListResponse:
+      type: object
+      required:
+      - items
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RunSummary'
+        total:
+          type: integer
+          minimum: 0
+    RunLogEntry:
+      type: object
+      required:
+      - seq
+      - stream
+      - level
+      - message
+      - ts
+      properties:
+        level:
+          type: string
+        message:
+          type: string
+        seq:
+          type: integer
+          format: int64
+          minimum: 0
+        stepId:
+          type:
+          - string
+          - 'null'
+        stream:
+          type: string
+        ts:
+          type: string
+    RunLogsResponse:
+      type: object
+      required:
+      - items
+      - hasMore
+      properties:
+        hasMore:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RunLogEntry'
+        nextSeq:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          minimum: 0
+    RunStatus:
+      type: string
+      enum:
+      - queued
+      - running
+      - success
+      - failed
+      - cancelled
+    RunStep:
+      type: object
+      required:
+      - id
+      - runId
+      - jobId
+      - name
+      - status
+      properties:
+        finishedAt:
+          type:
+          - string
+          - 'null'
+        id:
+          type: string
+        jobId:
+          type: string
+        name:
+          type: string
+        runId:
+          type: string
+        startedAt:
+          type:
+          - string
+          - 'null'
+        status:
+          $ref: '#/components/schemas/StepStatus'
+    RunSummary:
+      type: object
+      required:
+      - id
+      - projectId
+      - kind
+      - title
+      - status
+      - createdAt
+      properties:
+        createdAt:
+          type: string
+        errorMessage:
+          type:
+          - string
+          - 'null'
+        exitCode:
+          type:
+          - integer
+          - 'null'
+          format: int32
+        finishedAt:
+          type:
+          - string
+          - 'null'
+        id:
+          type: string
+        kind:
+          $ref: '#/components/schemas/RunKind'
+        projectId:
+          type: string
+        startedAt:
+          type:
+          - string
+          - 'null'
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        title:
+          type: string
+    SigningCheckItem:
+      type: object
+      required:
+      - id
+      - name
+      - status
+      properties:
+        hint:
+          type:
+          - string
+          - 'null'
+        id:
+          type: string
+        name:
+          type: string
+        source:
+          type:
+          - string
+          - 'null'
+        status:
+          $ref: '#/components/schemas/SigningStatus'
+    SigningPlatformGroup:
+      type: object
+      required:
+      - platform
+      - label
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SigningCheckItem'
+        label:
+          type: string
+        platform:
+          type: string
+    SigningStatus:
+      type: string
+      enum:
+      - configured
+      - missing
+      - warning
+    StepStatus:
+      type: string
+      enum:
+      - queued
+      - running
+      - success
+      - failed
+      - cancelled
+      - skipped
+    StoreAppListResponse:
+      type: object
+      required:
+      - storeId
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoreAppSummary'
+        storeId:
+          type: string
+    StoreAppSummary:
+      type: object
+      required:
+      - id
+      - name
+      - identifier
+      - platform
+      - status
+      properties:
+        id:
+          type: string
+        identifier:
+          type: string
+        latestVersion:
+          type:
+          - string
+          - 'null'
+        name:
+          type: string
+        platform:
+          type: string
+        status:
+          type: string
+    StoreAuthField:
+      type: object
+      required:
+      - key
+      - label
+      - status
+      properties:
+        hint:
+          type:
+          - string
+          - 'null'
+        key:
+          type: string
+        label:
+          type: string
+        source:
+          type:
+          - string
+          - 'null'
+        status:
+          $ref: '#/components/schemas/StoreAuthFieldStatus'
+    StoreAuthFieldStatus:
+      type: string
+      enum:
+      - configured
+      - missing
+      - invalid
+    StoreCredentialStatus:
+      type: string
+      enum:
+      - ready
+      - missing
+      - invalid
+    StoreDetail:
+      type: object
+      required:
+      - id
+      - name
+      - configured
+      - credentialStatus
+      - missingFields
+      - appCount
+      - authType
+      - authFields
+      - apps
+      properties:
+        appCount:
+          type: integer
+          minimum: 0
+        apps:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoreAppSummary'
+        authFields:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoreAuthField'
+        authType:
+          type: string
+        configured:
+          type: boolean
+        credentialStatus:
+          $ref: '#/components/schemas/StoreCredentialStatus'
+        hint:
+          type:
+          - string
+          - 'null'
+        id:
+          type: string
+        missingFields:
+          type: array
+          items:
+            type: string
+        name:
+          type: string
+    StoreListResponse:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoreSummary'
+    StoreSummary:
+      type: object
+      required:
+      - id
+      - name
+      - configured
+      - credentialStatus
+      - missingFields
+      - appCount
+      properties:
+        appCount:
+          type: integer
+          minimum: 0
+        configured:
+          type: boolean
+        credentialStatus:
+          $ref: '#/components/schemas/StoreCredentialStatus'
+        hint:
+          type:
+          - string
+          - 'null'
+        id:
+          type: string
+        missingFields:
+          type: array
+          items:
+            type: string
+        name:
+          type: string
+    StoreVerificationResponse:
+      type: object
+      required:
+      - storeId
+      - status
+      - checkedAt
+      - message
+      - details
+      properties:
+        checkedAt:
+          type: string
+        details:
+          type: array
+          items:
+            type: string
+        message:
+          type: string
+        status:
+          $ref: '#/components/schemas/StoreVerificationStatus'
+        storeId:
+          type: string
+    StoreVerificationStatus:
+      type: string
+      enum:
+      - ok
+      - failed
+      - unconfigured
+    UpdatePackagingConfigRequest:
+      type: object
+      required:
+      - content
+      properties:
+        content:
+          type: string
+        expectedRevision:
+          type:
+          - string
+          - 'null'
+    UpdateProjectConfigRequest:
+      type: object
+      required:
+      - content
+      properties:
+        content:
+          type: string
+        expectedRevision:
+          type:
+          - string
+          - 'null'
+    UpdateProjectRequest:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - 'null'
+        touchOpened:
+          type:
+          - boolean
+          - 'null'
+    UpdateRunRequest:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          $ref: '#/components/schemas/RunStatus'
+    WorkflowDetail:
+      type: object
+      required:
+      - id
+      - name
+      - path
+      - source
+      - triggers
+      - inputs
+      - jobs
+      - rawYaml
+      properties:
+        id:
+          type: string
+        inputs:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowInput'
+        jobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowJobSpec'
+        name:
+          type: string
+        parseError:
+          type:
+          - string
+          - 'null'
+        path:
+          type: string
+        rawYaml:
+          type: string
+        source:
+          type: string
+        triggers:
+          type: array
+          items:
+            type: string
+    WorkflowInput:
+      type: object
+      required:
+      - name
+      - required
+      - inputType
+      - options
+      properties:
+        defaultValue:
+          type:
+          - string
+          - 'null'
+        description:
+          type:
+          - string
+          - 'null'
+        inputType:
+          type: string
+        name:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        required:
+          type: boolean
+    WorkflowJobSpec:
+      type: object
+      required:
+      - id
+      - name
+      - runsOn
+      - needs
+      - steps
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        needs:
+          type: array
+          items:
+            type: string
+        runsOn:
+          type: string
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowStepSpec'
+    WorkflowListResponse:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowSummary'
+    WorkflowStepSpec:
+      type: object
+      properties:
+        id:
+          type:
+          - string
+          - 'null'
+        name:
+          type:
+          - string
+          - 'null'
+        run:
+          type:
+          - string
+          - 'null'
+        uses:
+          type:
+          - string
+          - 'null'
+    WorkflowSummary:
+      type: object
+      required:
+      - id
+      - name
+      - path
+      - source
+      - triggers
+      - inputs
+      - jobCount
+      properties:
+        id:
+          type: string
+        inputs:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowInput'
+        jobCount:
+          type: integer
+          minimum: 0
+        name:
+          type: string
+        parseError:
+          type:
+          - string
+          - 'null'
+        path:
+          type: string
+        source:
+          type: string
+        triggers:
+          type: array
+          items:
+            type: string
+  securitySchemes:
+    bearer_auth:
+      type: http
+      scheme: bearer
+      description: Local Studio Bearer token
+tags:
+- name: System
+  description: Service health and runtime metadata
+- name: Projects
+  description: Local project registration, analysis, and diagnostics
+- name: Settings
+  description: Project configuration, native packaging files, and redacted signing readiness
+- name: Stores
+  description: Distribution store readiness, redacted credentials, verification, and apps
+- name: Workflows
+  description: Workflow discovery and inspection
+- name: Runs
+  description: Workflow execution, logs, live SSE events, and cancellation
+- name: Artifacts
+  description: Build and package artifact metadata and downloads

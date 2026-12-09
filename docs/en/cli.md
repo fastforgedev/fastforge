@@ -29,6 +29,7 @@ Top-level commands:
 | `publish`       | Publish an existing artifact                       |
 | `release`       | Preserve compatibility with legacy releases        |
 | `store`         | Manage aggregated store configuration and catalogs |
+| `studio`        | Start the local Fastforge Studio API server and open the web UI |
 | `workflow`      | Run local workflows                                |
 | `appstore`      | Operate App Store Connect                          |
 | `appgallery`    | Operate Huawei AppGallery Connect                  |
@@ -315,6 +316,30 @@ fastforge appstore submission create --help
 fastforge appgallery app resolve --help
 fastforge googleplay bundle upload --help
 fastforge googleplay track update --help
+```
+
+## `studio`
+
+```text
+fastforge studio [OPTIONS] [DIR]
+```
+
+Start the local multi-project Fastforge Studio REST/SSE API server with a freshly generated Bearer token, register `[DIR]` (or the current directory if it looks like a project), and open the hosted web UI at `https://studio.fastforge.dev`.
+
+| Option                | Description                                                                        |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| `--host <HOST>`       | Interface to bind the local Studio API server on (default: `127.0.0.1`)            |
+| `--port <PORT>`       | Port to bind the local Studio API server on (default: `7391`)                      |
+| `--web-url <WEB_URL>` | Studio web UI URL to open in the browser (default: `https://studio.fastforge.dev`) |
+| `--no-open`           | Do not automatically open the browser after starting the server                    |
+| `[DIR]`               | Optional project directory to register and open automatically                      |
+
+Studio stores project registrations, run history, and artifact metadata in `~/.fastforge/studio/db.sqlite3` and per-run logs in `~/.fastforge/studio/logs/<run_id>.ndjson` (override the base directory with `FASTFORGE_STUDIO_HOME`).
+
+```bash
+fastforge studio
+fastforge studio ./my-app --port 7391
+fastforge studio --no-open --web-url http://localhost:5173
 ```
 
 ## `version-check`

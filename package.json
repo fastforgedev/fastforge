@@ -6,6 +6,13 @@
     "node": ">=22.16.0",
     "pnpm": ">=10.0.0"
   },
+  "scripts": {
+    "studio:dev": "pnpm --filter studio-web dev",
+    "studio:build": "pnpm --filter studio-web build",
+    "studio:typecheck": "pnpm --filter studio-api-client typecheck && pnpm --filter studio-web typecheck",
+    "studio:test": "pnpm --filter studio-web test",
+    "studio:codegen": "pnpm --filter studio-api-client codegen"
+  },
   "devDependencies": {
     "prettier": "^3.8.3",
     "prettier-plugin-tailwindcss": "^0.8.0",

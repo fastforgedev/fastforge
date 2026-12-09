@@ -1,5 +1,7 @@
 packages:
   - "apps/docs"
+  - "apps/studio-web"
+  - "packages/studio-api-client"
 
 allowBuilds:
   esbuild: true

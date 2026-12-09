@@ -1,0 +1,22 @@
+{
+  "name": "studio-api-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "codegen": "openapi-generator-cli generate -i ../../crates/studio/openapi.yaml -g typescript-fetch -o src/generated --additional-properties=supportsES6=true,typescriptThreePlus=true",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@openapitools/openapi-generator-cli": "^2.20.2",
+    "typescript": "~6.0.0"
+  }
+}

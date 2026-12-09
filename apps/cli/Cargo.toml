@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 fastforge_core = { path = "../../crates/core" }
 fastforge_engine = { path = "../../crates/engine" }
+fastforge_studio = { path = "../../crates/studio" }
 fastforge_app_store_connect = { path = "../../crates/stores/app_store_connect" }
 fastforge_app_gallery_connect = { path = "../../crates/stores/app_gallery_connect" }
 fastforge_google_play_console = { path = "../../crates/stores/google_play_console" }

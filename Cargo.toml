@@ -4,6 +4,7 @@ members = [
   "crates/core",
   "crates/engine",
   "crates/dmg_maker",
+  "crates/studio",
   "crates/stores/app_store_connect",
   "crates/stores/app_gallery_connect",
   "crates/stores/google_play_console",

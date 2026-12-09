@@ -1,0 +1,41 @@
+[package]
+name = "fastforge_studio"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "Local multi-project REST/SSE API server for Fastforge Studio"
+license.workspace = true
+
+[[bin]]
+name = "export-openapi"
+path = "src/bin/export_openapi.rs"
+
+[dependencies]
+fastforge_core = { path = "../core" }
+fastforge_engine = { path = "../engine" }
+minact-core = { git = "https://github.com/fastforgedev/minact.git" }
+
+anyhow.workspace = true
+async-trait = "0.1"
+base64.workspace = true
+chrono = { workspace = true, features = ["clock", "serde"] }
+dirs = "5"
+hex = "0.4"
+laravel-rust = { version = "0.3", default-features = false }
+mime_guess = "2"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = "0.7"
+tracing = "0.1"
+utoipa = { version = "5", features = ["axum_extras", "chrono", "yaml"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile.workspace = true
+tower = { version = "0.5", features = ["util"] }

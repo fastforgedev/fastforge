@@ -29,6 +29,7 @@ fastforge [OPTIONS] <COMMAND>
 | `publish`       | 发布现有产物                  |
 | `release`       | 兼容旧版发布流程              |
 | `store`         | 管理聚合商店配置与 catalog    |
+| `studio`        | 启动本地 Fastforge Studio API 服务并打开 Web UI |
 | `workflow`      | 运行本地工作流                |
 | `appstore`      | 操作 App Store Connect        |
 | `appgallery`    | 操作华为 AppGallery Connect   |
@@ -315,6 +316,30 @@ fastforge appstore submission create --help
 fastforge appgallery app resolve --help
 fastforge googleplay bundle upload --help
 fastforge googleplay track update --help
+```
+
+## `studio`
+
+```text
+fastforge studio [OPTIONS] [DIR]
+```
+
+启动本地多项目 Fastforge Studio REST/SSE API 服务（自动生成随机 Bearer Token），自动注册 `[DIR]`（若省略且当前目录为项目目录则自动注册当前目录），并在浏览器中打开托管在 `https://studio.fastforge.dev` 的 Web UI。
+
+| 参数                  | 说明                                                                   |
+| --------------------- | ---------------------------------------------------------------------- |
+| `--host <HOST>`       | 本地 Studio API 服务绑定的地址（默认：`127.0.0.1`）                    |
+| `--port <PORT>`       | 本地 Studio API 服务监听的端口（默认：`7391`）                         |
+| `--web-url <WEB_URL>` | 自动打开的 Studio Web UI 地址（默认：`https://studio.fastforge.dev`）  |
+| `--no-open`           | 启动服务后不自动打开浏览器                                             |
+| `[DIR]`               | 可选，自动注册并打开的项目目录                                         |
+
+Studio 默认将项目注册表、运行记录与产物元数据保存在 `~/.fastforge/studio/db.sqlite3`，并将运行日志保存在 `~/.fastforge/studio/logs/<run_id>.ndjson`（可通过 `FASTFORGE_STUDIO_HOME` 环境变量覆盖数据目录）。
+
+```bash
+fastforge studio
+fastforge studio ./my-app --port 7391
+fastforge studio --no-open --web-url http://localhost:5173
 ```
 
 ## `version-check`
