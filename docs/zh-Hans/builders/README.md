@@ -14,6 +14,8 @@
 | .NET                 | Windows `dotnet publish` 目录                         | `package` 与 `fastforgedev/actions/package` action          | [.NET](dotnet.md)                         |
 | Cargo                | macOS `.app`、Windows/Linux 暂存桌面目录              | `package` 与 `fastforgedev/actions/package` action          | [Cargo](cargo.md)                         |
 | Go                   | macOS `.app`、Windows/Linux 暂存桌面目录              | `package` 与 `fastforgedev/actions/package` action          | [Go](go.md)                               |
+| Electron             | macOS `.app`、Windows/Linux unpacked 桌面目录         | `package` 与 `fastforgedev/actions/package` action          | [Electron](electron.md)                   |
+| React Native         | Android APK/AAB、iOS IPA                              | `package` 与 `fastforgedev/actions/package` action          | [React Native](react-native.md)           |
 | Flutter              | Android、iOS、macOS、Windows、Linux、Web、OpenHarmony | `build`、`package` 与 `fastforgedev/actions/package` action | [Flutter Builder](flutter.md)             |
 | Custom               | 用户自定义命令和产物规则                              | 库 API（CLI 中请使用工作流 `run` 步骤）          | [Custom Builder](custom.md)               |
 
@@ -24,11 +26,13 @@
 1. Flutter 项目（根目录含 `pubspec.yaml`）：选择 Flutter Builder。
 2. Cargo 项目（根目录含 `Cargo.toml` 或传入 `manifest-path`，且未显式传入 Xcode / .NET 的 `project`/`workspace` 参数）面向 `macos`、`windows` 或 `linux`：选择 Cargo Builder。
 3. Go 项目（根目录含 `go.mod` 或传入 `mod-file`，且未显式传入 Xcode / .NET 的 `project`/`workspace` 参数）面向 `macos`、`windows` 或 `linux`：选择 Go Builder。
-4. 原生 `macos` 或 `ios` 项目：选择 Xcode Builder（Apple `xcodebuild`）。
-5. 原生 Xcode 工程（含 `.xcodeproj` / `.xcworkspace` 或传入 Xcode 构建参数）面向 `windows`、`linux`、`web`、`android` 或 `ohos`：通过 CrossXcodeBuild（`crossswift/crossswift`）选择 Xcode Builder。
-6. 原生 `android` 项目：选择 Gradle Builder。
-7. 原生 `windows` 项目：选择 .NET Builder。
-8. 其他不支持的平台与项目组合：直接报错提示。
+4. Electron 项目（`package.json` 含 `electron` 依赖，且未显式传入 Xcode / .NET 的 `project`/`workspace` 参数）面向 `macos`、`windows` 或 `linux`：选择 Electron Builder。
+5. React Native 项目（`package.json` 含 `react-native` 依赖）面向 `android` 或 `ios`：选择 React Native Builder。
+6. 原生 `macos` 或 `ios` 项目：选择 Xcode Builder（Apple `xcodebuild`）。
+7. 原生 Xcode 工程（含 `.xcodeproj` / `.xcworkspace` 或传入 Xcode 构建参数）面向 `windows`、`linux`、`web`、`android` 或 `ohos`：通过 CrossXcodeBuild（`crossswift/crossswift`）选择 Xcode Builder。
+8. 原生 `android` 项目：选择 Gradle Builder。
+9. 原生 `windows` 项目：选择 .NET Builder。
+10. 其他不支持的平台与项目组合：直接报错提示。
 
 `fastforge build` 不做路由，始终使用 Flutter Builder。
 
@@ -42,6 +46,8 @@
 - 原生 Windows .NET 项目：使用工作流 package action，或 `fastforge package` 配合 `--flutter-build-args project=...`，见 [.NET Builder](dotnet.md)。
 - Rust / Cargo 桌面项目（GPUI、Iced、egui、Slint、Dioxus 等）：直接运行 `fastforge package --targets ...` 或使用工作流 package action，见 [Cargo Builder](cargo.md)。
 - Go 桌面项目（Fyne、Gio、Wails、Ebitengine 等）：直接运行 `fastforge package --targets ...` 或使用工作流 package action，见 [Go Builder](go.md)。
+- Electron 桌面项目：直接运行 `fastforge package --targets ...` 或使用工作流 package action，见 [Electron Builder](electron.md)。
+- React Native 移动项目：直接运行 `fastforge package --targets apk,aab` 或 `--targets ipa`，或使用工作流 package action，见 [React Native Builder](react-native.md)。
 - 其他构建系统：在本地工作流的 `run` 步骤中执行项目自身的构建命令，再将产物路径交给 `fastforge publish`。
 
 构建命令和结果结构见[构建](../building.md)。

@@ -2,9 +2,11 @@ mod cargo;
 mod custom;
 mod desktop_staging;
 mod dotnet;
+mod electron;
 mod flutter;
 mod go;
 mod gradle;
+mod react_native;
 mod xcode;
 
 pub use crate::builder::flutter::command::FlutterCommand;
@@ -22,10 +24,17 @@ pub use crate::builder::cargo::{CargoAppBuilder, CargoProject};
 pub use crate::builder::custom::{CustomAppBuilder, CustomBuilder};
 pub use crate::builder::desktop_staging::DesktopAppMeta;
 pub use crate::builder::dotnet::{DotnetAppBuilder, DotnetProject, DotnetWindowsBuilder};
+pub use crate::builder::electron::{
+    ElectronAppBuilder, ElectronProject, PackageManager, is_electron_project,
+};
 pub use crate::builder::go::{GoAppBuilder, GoProject};
 pub use crate::builder::gradle::{
     GradleAndroidAabBuilder, GradleAndroidApkBuilder, GradleAppBuilder, GradleKmpAndroidAabBuilder,
     GradleKmpAndroidApkBuilder, GradleKmpDesktopBuilder, GradleKmpIosFrameworkBuilder,
+};
+pub use crate::builder::react_native::{
+    AndroidGradleMetadata, ReactNativeAppBuilder, ReactNativeProject, XcodeContainer,
+    is_react_native_project,
 };
 pub use crate::builder::xcode::ios::{IOSXcodeAppBuilder, IOSXcodeBuilder};
 pub use crate::builder::xcode::{

@@ -1,0 +1,7 @@
+android {
+    defaultConfig {
+        applicationId "dev.fastforge.reactnativeapp"
+        versionCode 1
+        versionName "0.1.0"
+    }
+}
