@@ -319,24 +319,30 @@ impl ReactNativeAppBuilder {
         config: &BuildConfig,
     ) -> (PathBuf, String) {
         let mode = android_build_mode(config);
+        let outputs_dir = android_dir.join(module).join("build").join("outputs");
         if target == "aab" {
             let dir = if let Some(flavor) = config.flavor() {
-                android_dir.join(format!(
-                    "{module}/build/outputs/bundle/{}{}",
+                outputs_dir.join("bundle").join(format!(
+                    "{}{}",
                     flavor.to_lowercase(),
                     capitalise(mode)
                 ))
             } else {
-                android_dir.join(format!("{module}/build/outputs/bundle/{mode}"))
+                outputs_dir.join("bundle").join(mode)
             };
-            let pattern = format!("{}/*.aab", dir.display());
+            let pattern = format!("{}/*.aab", glob_path(&dir));
             (dir, pattern)
         } else {
-            let dir = android_dir.join(format!("{module}/build/outputs/apk"));
+            let dir = outputs_dir.join("apk");
             let pattern = if let Some(flavor) = config.flavor() {
-                format!("{}/{}/{}/*.apk", dir.display(), flavor.to_lowercase(), mode)
+                format!(
+                    "{}/{}/{}/*.apk",
+                    glob_path(&dir),
+                    flavor.to_lowercase(),
+                    mode
+                )
             } else {
-                format!("{}/{}/*.apk", dir.display(), mode)
+                format!("{}/{}/*.apk", glob_path(&dir), mode)
             };
             (dir, pattern)
         }
@@ -638,6 +644,10 @@ fn collect_gradle_extra_args(config: &BuildConfig) -> Vec<String> {
     args
 }
 
+fn glob_path(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
 fn resolve_glob(pattern: &str) -> Result<Vec<PathBuf>, BuildError> {
     let mut output: Vec<PathBuf> = glob(pattern)
         .map_err(|e| BuildError::Parse(format!("Invalid glob pattern '{pattern}': {e}")))?
@@ -804,6 +814,46 @@ mod tests {
         );
         assert_eq!(dir, PathBuf::from("android/app/build/outputs/apk"));
         assert_eq!(pat, "android/app/build/outputs/apk/prod/debug/*.apk");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let android_dir = tmp.path().join("android");
+        let apk_file = android_dir
+            .join("app")
+            .join("build")
+            .join("outputs")
+            .join("apk")
+            .join("prod")
+            .join("debug")
+            .join("app-prod-debug.apk");
+        std::fs::create_dir_all(apk_file.parent().unwrap()).unwrap();
+        std::fs::write(&apk_file, b"apk").unwrap();
+
+        let (_, real_pat) =
+            ReactNativeAppBuilder::android_output_pattern(&android_dir, "app", "apk", &flavored);
+        assert_eq!(resolve_glob(&real_pat).unwrap(), vec![apk_file]);
+
+        let aab_file = android_dir
+            .join("app")
+            .join("build")
+            .join("outputs")
+            .join("bundle")
+            .join("prodDebug")
+            .join("app-prod-debug.aab");
+        std::fs::create_dir_all(aab_file.parent().unwrap()).unwrap();
+        std::fs::write(&aab_file, b"aab").unwrap();
+
+        let (aab_dir, aab_pat) =
+            ReactNativeAppBuilder::android_output_pattern(&android_dir, "app", "aab", &flavored);
+        assert_eq!(
+            aab_dir,
+            android_dir
+                .join("app")
+                .join("build")
+                .join("outputs")
+                .join("bundle")
+                .join("prodDebug")
+        );
+        assert_eq!(resolve_glob(&aab_pat).unwrap(), vec![aab_file]);
     }
 
     #[test]
