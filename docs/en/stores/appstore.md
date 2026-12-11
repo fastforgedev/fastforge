@@ -2,7 +2,7 @@
 
 English | [简体中文](../../zh-Hans/stores/appstore.md)
 
-`fastforge appstore` calls the App Store Connect API directly, covering app queries, build uploads, version submission, review submissions, and catalogs.
+`fastforge appstore` calls the App Store Connect API directly, covering app queries, build uploads, TestFlight distribution and beta groups, version submission, review submissions, and catalogs.
 
 Supported platforms are `IOS`, `MAC_OS`, `TV_OS`, and `VISION_OS`. Commands with a `--platform` option accept these values; `catalog pull` defaults to `IOS`.
 
@@ -58,7 +58,89 @@ fastforge appstore build wait <build-id> --timeout 30m
 - Uploads run `xcrun altool` and therefore require macOS. A `.pkg` file is uploaded as a macOS app; any other file as an iOS app.
 - `build wait` polls every 30 seconds until the processing state is `VALID`, and fails on `FAILED`, `INVALID`, or timeout. `--timeout` defaults to `30m` and accepts `m` or `s` suffixes; a bare number means seconds.
 - `build upload --wait` uses a fixed 30-minute timeout and waits for the most recently uploaded build of the app. If the new build is not listed yet, it may pick an older build; when that matters, use `build list` and then `build wait <build-id>`.
-- Fastforge has no TestFlight commands (beta groups, testers, beta review). Use App Store Connect or the raw API for them.
+- For TestFlight workflows (latest build number lookup, distribution, beta groups, testers, and beta app review), see [TestFlight](#testflight).
+
+## TestFlight
+
+Query the latest TestFlight build number (including CI auto-increment):
+
+```bash
+fastforge appstore testflight latest-build \
+  --app com.example.myapp \
+  --version 1.2.0 \
+  --platform IOS
+
+# Print only the next incremented build number (for CI scripts)
+NEXT_BUILD=$(fastforge appstore testflight latest-build \
+  --app com.example.myapp \
+  --initial 0 \
+  --next)
+```
+
+- `latest-build` compares numeric build numbers (including dot-separated segments such as `1.2.9` -> `1.2.10`) rather than relying on lexicographical sort order.
+- `--initial <BUILD_NUMBER>` provides a fallback when no builds exist yet for the app or filter.
+- `--next` increments the last numeric segment and prints only the next build number in text mode (or includes `nextBuildNumber` with `--json`).
+
+Distribute a build to TestFlight beta groups:
+
+```bash
+fastforge appstore testflight distribute \
+  --app com.example.myapp \
+  --build latest \
+  --group "Internal QA" \
+  --group "External Beta" \
+  --changelog "Bug fixes and performance improvements" \
+  --locale en-US \
+  --uses-non-exempt-encryption false \
+  --notify \
+  --submit-review \
+  --wait \
+  --timeout 30m
+```
+
+- `--build` defaults to `latest`, which resolves the highest build for `--app` (optionally filtered by `--version` and `--platform`).
+- `--group` can be repeated and accepts either a beta group name or ID.
+- `--changelog` (alias `--whats-new`) updates an existing `betaBuildLocalization` for `--locale` (default `en-US`) or creates a new one.
+- `--notify` / `--no-notify` updates `autoNotifyEnabled` on the build's `buildBetaDetail`.
+- `--uses-non-exempt-encryption <true|false>` updates export compliance on the build.
+- `--submit-review` submits the build for TestFlight Beta App Review (required for external groups).
+- `--wait` waits for build processing to reach `VALID` before applying distribution actions.
+
+Manage TestFlight beta groups, testers, and group builds:
+
+```bash
+fastforge appstore testflight group list --app com.example.myapp
+fastforge appstore testflight group view "External Beta" --app com.example.myapp
+fastforge appstore testflight group create \
+  --app com.example.myapp \
+  --name "External Beta" \
+  --public-link \
+  --public-link-limit 100 \
+  --feedback
+fastforge appstore testflight group delete "External Beta" --app com.example.myapp
+
+fastforge appstore testflight group testers "External Beta" --app com.example.myapp
+fastforge appstore testflight group add-tester "External Beta" \
+  --app com.example.myapp \
+  --email tester@example.com \
+  --first-name Jane \
+  --last-name Doe
+fastforge appstore testflight group remove-tester "External Beta" \
+  --app com.example.myapp \
+  --tester tester@example.com
+
+fastforge appstore testflight group add-build "External Beta" \
+  --app com.example.myapp \
+  --build <build-id>
+fastforge appstore testflight group remove-build "External Beta" \
+  --app com.example.myapp \
+  --build <build-id>
+```
+
+- `<GROUP>` accepts a beta group ID directly or a group name when `--app` is provided.
+- `group add-tester` links an existing App Store Connect beta tester by email or invites a new tester automatically.
+- `group remove-tester --tester` accepts either an email address or a beta tester ID.
+- `group create --internal` cannot be combined with `--public-link` or `--public-link-limit`.
 
 ## Versions
 

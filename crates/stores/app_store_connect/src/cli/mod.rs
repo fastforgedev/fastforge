@@ -8,6 +8,7 @@ pub use commands::app::AppArgs;
 pub use commands::build::BuildArgs;
 pub use commands::catalog::CatalogArgs;
 pub use commands::submission::SubmissionArgs;
+pub use commands::testflight::TestFlightArgs;
 pub use commands::version::VersionArgs;
 
 #[derive(Args, Debug)]
@@ -29,6 +30,8 @@ pub enum AppStoreConnectCommand {
     Version(VersionArgs),
     #[command(about = "Manage App Store review submissions")]
     Submission(SubmissionArgs),
+    #[command(about = "Manage TestFlight builds, distribution, and beta groups")]
+    Testflight(TestFlightArgs),
     #[command(about = "Call raw App Store Connect API endpoints")]
     Api(ApiArgs),
     #[command(about = "Manage your app's store data (metadata, screenshots, previews)")]
@@ -44,6 +47,9 @@ pub async fn execute(root: &AppStoreConnectArgs) -> Result<()> {
         }
         AppStoreConnectCommand::Submission(args) => {
             commands::submission::execute(args, &root.global).await
+        }
+        AppStoreConnectCommand::Testflight(args) => {
+            commands::testflight::execute(args, &root.global).await
         }
         AppStoreConnectCommand::Api(args) => commands::api::execute(args, &root.global).await,
         AppStoreConnectCommand::Catalog(args) => {

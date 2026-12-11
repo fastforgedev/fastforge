@@ -4,7 +4,7 @@ use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 
 #[derive(Clone)]
 pub struct AppStoreConnectContext {
-    pub api_base: &'static str,
+    pub api_base: String,
     pub auth: AppStoreConnectAuth,
     pub http: reqwest::Client,
     pub client: crate::Client,
@@ -30,11 +30,28 @@ impl AppStoreConnectContext {
             .context("failed to build HTTP client")?;
         let client = crate::Client::new_with_client(API_BASE, http.clone());
         Ok(Self {
-            api_base: API_BASE,
+            api_base: API_BASE.to_string(),
             auth,
             http,
             client,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(api_base: impl Into<String>) -> Self {
+        let api_base = api_base.into();
+        let http = reqwest::Client::new();
+        let client = crate::Client::new_with_client(&api_base, http.clone());
+        Self {
+            api_base,
+            auth: AppStoreConnectAuth {
+                key_id: "TESTKEYID".to_string(),
+                issuer_id: "00000000-0000-0000-0000-000000000000".to_string(),
+                key_path: String::new(),
+            },
+            http,
+            client,
+        }
     }
 
     pub fn url(&self, path: &str) -> String {

@@ -185,7 +185,7 @@ pub async fn get_build(ctx: &AppStoreConnectContext, build_id: &str) -> Result<B
     )
 }
 
-async fn wait_for_build(
+pub(crate) async fn wait_for_build(
     ctx: &AppStoreConnectContext,
     build_id: &str,
     timeout: Duration,
@@ -300,7 +300,7 @@ fn attr_string(attrs: &serde_json::Map<String, Value>, key: &str) -> String {
         .to_string()
 }
 
-fn parse_duration(value: &str) -> Result<Duration> {
+pub(crate) fn parse_duration(value: &str) -> Result<Duration> {
     let value = value.trim();
     let (number, multiplier) = if let Some(number) = value.strip_suffix('m') {
         (number, 60)
