@@ -75,6 +75,7 @@ pub fn check(
                 "Configure Google Play credentials in `.fastforge/config.yaml` or GOOGLE_PLAY_CREDENTIALS_FILE",
                 explicit,
             )),
+            "msstore" => items.push(check_msstore(explicit)),
             "github" => items.push(check_env_publisher(
                 "github",
                 &[("GITHUB_TOKEN", "GitHub Token")],
@@ -102,7 +103,7 @@ pub fn check(
             other => {
                 items.push(
                     CheckItem::error(other, format!("Unknown publisher `{}`", other)).with_hint(
-                        "Supported publishers: appstore, appgallery, playstore, firebase, firebase_hosting, vercel, github, gitea, aur, apt, pacman, pgyer, fir",
+                        "Supported publishers: appstore, appgallery, msstore, playstore, firebase, firebase_hosting, vercel, github, gitea, aur, apt, pacman, pgyer, fir",
                     ),
                 );
             }
@@ -271,5 +272,21 @@ fn check_env_publisher(name: &str, vars: &[(&str, &str)], hint: &str, required: 
     CheckItem::ok(
         name,
         format!("env configured ({})", present_vars.join(", ")),
+    )
+}
+
+fn check_msstore(required: bool) -> CheckItem {
+    if std::env::var("MICROSOFT_STORE_CREDENTIALS").is_ok_and(|v| !v.trim().is_empty()) {
+        return CheckItem::ok("msstore", "env configured (MICROSOFT_STORE_CREDENTIALS)");
+    }
+    check_env_publisher(
+        "msstore",
+        &[
+            ("MICROSOFT_STORE_TENANT_ID", "Tenant ID"),
+            ("MICROSOFT_STORE_CLIENT_ID", "Client ID"),
+            ("MICROSOFT_STORE_CLIENT_SECRET", "Client Secret"),
+        ],
+        "Configure Microsoft Store Entra ID credentials via MICROSOFT_STORE_TENANT_ID, MICROSOFT_STORE_CLIENT_ID, and MICROSOFT_STORE_CLIENT_SECRET (or MICROSOFT_STORE_CREDENTIALS)",
+        required,
     )
 }

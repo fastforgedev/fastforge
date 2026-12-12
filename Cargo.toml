@@ -8,6 +8,7 @@ members = [
   "crates/stores/app_store_connect",
   "crates/stores/app_gallery_connect",
   "crates/stores/google_play_console",
+  "crates/stores/microsoft_store",
   "apps/cli",
 ]
 

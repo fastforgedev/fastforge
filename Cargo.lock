@@ -1178,6 +1178,7 @@ dependencies = [
  "fastforge_core",
  "fastforge_engine",
  "fastforge_google_play_console",
+ "fastforge_microsoft_store",
  "fastforge_studio",
  "log",
  "minact-core",
@@ -1258,6 +1259,25 @@ dependencies = [
  "serde_yaml",
  "tokio",
  "unicode-width",
+]
+
+[[package]]
+name = "fastforge_microsoft_store"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "clap",
+ "percent-encoding",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "serial_test",
+ "tempfile",
+ "tokio",
+ "unicode-width",
+ "zip",
 ]
 
 [[package]]

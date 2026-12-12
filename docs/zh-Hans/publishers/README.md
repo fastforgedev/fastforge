@@ -21,6 +21,7 @@
 | `appstore`         | App Store Connect 构建上传 | [App Store](appstore.md)     |
 | `playstore`        | Google Play AAB 上传       | [Google Play](playstore.md)  |
 | `appgallery`       | Huawei AppGallery          | [AppGallery](appgallery.md)  |
+| `msstore`          | Microsoft Store（MSIX/AppX） | [Microsoft Store](msstore.md) |
 | `vercel`           | Vercel Production          | [Vercel](vercel.md)          |
 | `apt-repo`         | 目录中的 APT 软件源        | [软件源](repositories.md)    |
 | `pacman-repo`      | 目录中的 Pacman 软件源     | [软件源](repositories.md)    |
@@ -38,6 +39,6 @@ fastforge publish \
 
 凭证优先使用进程环境变量，不要把密钥写入版本库。
 
-上传构建不等于在商店中发布：提交审核、分阶段发布和商店元数据由 `fastforge appstore`、`fastforge googleplay` 与 `fastforge appgallery` 处理，见[商店](../stores/README.md)。
+上传构建不等于在商店中发布：提交审核、分阶段发布和商店元数据由 `fastforge appstore`、`fastforge googleplay`、`fastforge appgallery` 与 `fastforge msstore` 处理，见[商店](../stores/README.md)。
 
 需要组合多个步骤时，使用[本地工作流](../workflows.md)。

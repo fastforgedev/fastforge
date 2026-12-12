@@ -1,0 +1,28 @@
+[package]
+name = "fastforge_microsoft_store"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "Microsoft Store (Partner Center Submission API) client"
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+clap.workspace = true
+percent-encoding = "2.3"
+reqwest = { workspace = true, features = ["json", "query", "stream", "rustls", "form"] }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "fs"] }
+unicode-width = "0.2"
+zip.workspace = true
+
+[dev-dependencies]
+serial_test.workspace = true
+
+[[bin]]
+name = "fastforge_microsoft_store"
+path = "src/main.rs"

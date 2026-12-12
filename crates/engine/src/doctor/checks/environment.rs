@@ -94,7 +94,7 @@ fn extract_configured_stores(doc: &serde_yaml::Value) -> Vec<String> {
     let Some(stores_map) = doc.get("stores").and_then(|v| v.as_mapping()) else {
         return stores;
     };
-    for name in ["appstore", "appgallery", "googleplay"] {
+    for name in ["appstore", "appgallery", "googleplay", "msstore"] {
         if stores_map
             .get(serde_yaml::Value::String(name.to_string()))
             .is_some_and(|v| !v.is_null())

@@ -11,7 +11,8 @@ Store commands have a different responsibility from the general `publish` comman
 | `fastforge appstore`   | App Store Connect API, builds, and review | [App Store Connect](appstore.md) |
 | `fastforge appgallery` | Huawei apps, packages, and releases       | [AppGallery Connect](appgallery.md) |
 | `fastforge googleplay` | Google Play edits, AABs, and tracks       | [Google Play](googleplay.md)     |
-| `fastforge store`      | List configured apps; App Store and Google Play catalogs | [Unified Catalog](catalog.md)    |
+| `fastforge msstore`    | Microsoft Store submissions, flights, and rollouts | [Microsoft Store](msstore.md) |
+| `fastforge store`      | List configured apps; App Store, Google Play, and Microsoft Store catalogs | [Unified Catalog](catalog.md)    |
 
 ## Project Configuration
 
@@ -31,6 +32,10 @@ stores:
     apps:
       - package_name: com.example.myapp
         track: production
+  msstore:
+    apps:
+      - app_id: "9NBLGGH4R315"
+        name: My Windows App
 ```
 
 ```bash
@@ -41,7 +46,7 @@ Provide authentication credentials through process environment variables. See [S
 
 ## Output Options
 
-The `appstore`, `appgallery`, and `googleplay` commands support:
+The `appstore`, `appgallery`, `googleplay`, and `msstore` commands support:
 
 - `--json <FIELDS>`
 - `--verbose`

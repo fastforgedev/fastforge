@@ -29,7 +29,7 @@ pub struct InitArgs {
     /// Optional publisher step(s) to include in the workflow (github, appstore, playstore, ...).
     #[arg(long = "publisher", value_delimiter = ',')]
     pub publishers: Vec<String>,
-    /// Optional store section(s) to scaffold in .fastforge/config.yaml (appstore, appgallery, googleplay).
+    /// Optional store section(s) to scaffold in .fastforge/config.yaml (appstore, appgallery, googleplay, msstore).
     #[arg(long = "store", value_delimiter = ',')]
     pub stores: Vec<String>,
     /// Workflow file name under .fastforge/workflows/ (default: release).

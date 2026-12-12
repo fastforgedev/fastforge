@@ -11,7 +11,8 @@
 | `fastforge appstore`   | App Store Connect API、构建与审核 | [App Store Connect](appstore.md) |
 | `fastforge appgallery` | 华为应用、软件包与提交审核        | [AppGallery Connect](appgallery.md) |
 | `fastforge googleplay` | Google Play edit、AAB 与 track    | [Google Play](googleplay.md)     |
-| `fastforge store`      | 列出配置的应用；App Store 与 Google Play catalog | [统一 Catalog](catalog.md)       |
+| `fastforge msstore`    | Microsoft Store 提交、Flight 与分阶段发布 | [Microsoft Store](msstore.md) |
+| `fastforge store`      | 列出配置的应用；App Store、Google Play 与 Microsoft Store catalog | [统一 Catalog](catalog.md)       |
 
 ## 项目配置
 
@@ -31,6 +32,10 @@ stores:
     apps:
       - package_name: com.example.myapp
         track: production
+  msstore:
+    apps:
+      - app_id: "9NBLGGH4R315"
+        name: My Windows App
 ```
 
 ```bash
@@ -41,7 +46,7 @@ fastforge store list
 
 ## 输出选项
 
-`appstore`、`appgallery` 与 `googleplay` 命令支持：
+`appstore`、`appgallery`、`googleplay` 与 `msstore` 命令支持：
 
 - `--json <FIELDS>`
 - `--verbose`

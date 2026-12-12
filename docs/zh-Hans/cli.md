@@ -34,6 +34,7 @@ fastforge [OPTIONS] <COMMAND>
 | `appstore`      | 操作 App Store Connect        |
 | `appgallery`    | 操作华为 AppGallery Connect   |
 | `googleplay`    | 操作 Google Play Console      |
+| `msstore`       | 操作 Microsoft Store（Partner Center） |
 | `upgrade`       | 升级到最新版本                |
 | `version-check` | 检查是否有新版本              |
 

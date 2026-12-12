@@ -9,6 +9,11 @@ use fastforge_google_play_console::GooglePlayContext;
 use fastforge_google_play_console::cli::commands::catalog::{
     pull as googleplay_pull, push as googleplay_push,
 };
+use fastforge_microsoft_store::MicrosoftStoreContext;
+use fastforge_microsoft_store::cli::GlobalArgs as MsStoreGlobalArgs;
+use fastforge_microsoft_store::cli::commands::catalog::{
+    pull as msstore_pull, push as msstore_push,
+};
 
 use crate::config::{AppStorePlatform, Config};
 
@@ -91,6 +96,19 @@ fn list_stores() -> Result<()> {
         }
     }
 
+    if let Some(msstore) = &config.stores.msstore {
+        println!("msstore ({})", msstore.auth.auth_type());
+        if msstore.apps.is_empty() {
+            println!("  apps: none");
+        } else {
+            for app in &msstore.apps {
+                let identifier = app.identifier().unwrap_or("<unknown>");
+                let label = app.name.as_deref().unwrap_or(identifier);
+                println!("  - {} [windows] {}", label, identifier);
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -98,6 +116,7 @@ fn list_stores() -> Result<()> {
 enum StoreKind {
     AppStore,
     GooglePlay,
+    MsStore,
 }
 
 impl StoreKind {
@@ -105,6 +124,7 @@ impl StoreKind {
         match self {
             Self::AppStore => "appstore",
             Self::GooglePlay => "googleplay",
+            Self::MsStore => "msstore",
         }
     }
 }
@@ -161,6 +181,21 @@ fn configured_catalog_targets(config: &Config) -> Vec<CatalogTarget> {
                 .map(|(config_index, app)| CatalogTarget {
                     store: StoreKind::GooglePlay,
                     identifier: non_empty(app.package_name.as_deref()).map(str::to_owned),
+                    platform: None,
+                    config_index,
+                }),
+        );
+    }
+
+    if let Some(msstore) = &config.stores.msstore {
+        targets.extend(
+            msstore
+                .apps
+                .iter()
+                .enumerate()
+                .map(|(config_index, app)| CatalogTarget {
+                    store: StoreKind::MsStore,
+                    identifier: non_empty(app.app_id.as_deref()).map(str::to_owned),
                     platform: None,
                     config_index,
                 }),
@@ -226,6 +261,7 @@ trait CatalogExecutor {
 struct LiveCatalogExecutor {
     appstore: Option<Result<AppStoreConnectContext, String>>,
     googleplay: Option<Result<GooglePlayContext, String>>,
+    msstore: Option<Result<MicrosoftStoreContext, String>>,
 }
 
 impl LiveCatalogExecutor {
@@ -252,6 +288,21 @@ impl LiveCatalogExecutor {
         self.googleplay
             .as_ref()
             .expect("Google Play context must be initialized")
+            .as_ref()
+            .map_err(|error| anyhow!(error.clone()))
+    }
+
+    async fn msstore_context(&mut self) -> Result<&MicrosoftStoreContext> {
+        if self.msstore.is_none() {
+            self.msstore = Some(
+                MicrosoftStoreContext::from_env()
+                    .await
+                    .map_err(|error| error.to_string()),
+            );
+        }
+        self.msstore
+            .as_ref()
+            .expect("Microsoft Store context must be initialized")
             .as_ref()
             .map_err(|error| anyhow!(error.clone()))
     }
@@ -317,6 +368,37 @@ impl CatalogExecutor for LiveCatalogExecutor {
                                 input: None,
                                 dry_run: false,
                             },
+                            context,
+                        )
+                        .await
+                    }
+                }
+            }
+            StoreKind::MsStore => {
+                let context = self.msstore_context().await?;
+                match command {
+                    StoreCatalogCommand::Pull => {
+                        msstore_pull::execute_with_context(
+                            &msstore_pull::PullArgs {
+                                app: identifier.to_owned(),
+                                submission_id: None,
+                                output: None,
+                            },
+                            context,
+                        )
+                        .await
+                    }
+                    StoreCatalogCommand::Push => {
+                        msstore_push::execute_with_context(
+                            &msstore_push::PushArgs {
+                                app: identifier.to_owned(),
+                                input: None,
+                                submission_id: None,
+                                replace_pending: false,
+                                commit: false,
+                                dry_run: false,
+                            },
+                            &MsStoreGlobalArgs::default(),
                             context,
                         )
                         .await
@@ -464,6 +546,10 @@ stores:
   googleplay:
     apps:
       - package_name: com.example.android
+  msstore:
+    apps:
+      - app_id: "9NBLGGH4R315"
+        name: My Windows App
 "#,
         ));
 
@@ -491,6 +577,12 @@ stores:
                 CatalogTarget {
                     store: StoreKind::GooglePlay,
                     identifier: Some("com.example.android".to_owned()),
+                    platform: None,
+                    config_index: 0,
+                },
+                CatalogTarget {
+                    store: StoreKind::MsStore,
+                    identifier: Some("9NBLGGH4R315".to_owned()),
                     platform: None,
                     config_index: 0,
                 },

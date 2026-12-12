@@ -2,7 +2,7 @@
 
 English | [简体中文](../../zh-Hans/stores/catalog.md)
 
-Catalog synchronization stores App Store and Google Play metadata and images in a local directory for version control, bulk editing, and repeatable publishing. AppGallery does not have catalog synchronization.
+Catalog synchronization stores App Store, Google Play, and Microsoft Store metadata and images in a local directory for version control, bulk editing, and repeatable publishing. AppGallery does not have catalog synchronization.
 
 ## Bulk Synchronization
 
@@ -13,7 +13,7 @@ fastforge store catalog pull
 fastforge store catalog push
 ```
 
-- The command processes every App Store app in configuration order, then every Google Play app. AppGallery apps appear in `fastforge store list` but are skipped by catalog commands.
+- The command processes every App Store app in configuration order, then every Google Play app, then every Microsoft Store app. AppGallery apps appear in `fastforge store list` but are skipped by catalog commands.
 - App Store entries use `bundle_id` (falling back to `app_id`) and `apps[].platform`; older configurations without `platform` default to `IOS`.
 - Bulk commands always use the default directories, and `fastforge store catalog push` has no `--dry-run`: it pushes immediately.
 - A failure for one application does not stop subsequent applications, but the process exits with an error if any application failed.
@@ -25,8 +25,10 @@ fastforge store catalog push
 .fastforge/stores/
 ├── appstore/
 │   └── com.example.myapp/
-└── googleplay/
-    └── com.example.myapp/
+├── googleplay/
+│   └── com.example.myapp/
+└── msstore/
+    └── 9NBLGGH4R315/
 ```
 
 ## Synchronize App Store Separately
@@ -129,6 +131,39 @@ Push runs in a single edit that is committed automatically at the end:
 - `listings/*.yaml` are created or updated. Remote languages are never deleted.
 - For each image-type directory that contains files, all remote images of that type and language are deleted, then local files are uploaded in file-name order. An individual upload failure is only reported as a warning, so a set can end up incomplete. Empty or missing directories leave remote images unchanged.
 - Every `tracks/*.yaml` file is sent as-is and replaces that track's releases, including status, `userFraction`, and release notes. A stale track file can change live releases; remove track files you do not intend to change before pushing.
+
+## Synchronize Microsoft Store Separately
+
+```bash
+fastforge msstore catalog pull \
+  --app 9NBLGGH4R315 \
+  --output .fastforge/stores/msstore
+
+fastforge msstore catalog push \
+  --app 9NBLGGH4R315 \
+  --input .fastforge/stores/msstore \
+  --dry-run
+```
+
+`--output` and `--input` are roots; the Store ID (`app_id`) directory is appended. `pull` stages a complete snapshot beside the destination and atomically replaces `<app-id>/` on success.
+
+Directory structure:
+
+```text
+<app-id>/
+├── app.yaml
+├── listings/
+│   └── <locale>.yaml
+└── images/
+    └── <locale>/
+        └── <image_type>/NNN_<image-id>.<ext>
+```
+
+- `app.yaml` stores read-only application metadata (`id`, `primaryName`, `packageFamilyName`, `submissionId`).
+- `listings/<locale>.yaml` stores editable `baseListing` fields (title, description, short description, release notes, features, keywords, URLs, etc.).
+- `images/<locale>/<image_type>/` holds PNG/JPEG assets (for example `desktop_screenshots`, `mobile_screenshots`, `xbox_screenshots`, `store_logo_9x16`, `icon`).
+- `push --dry-run` compares local YAML and images against the remote submission without creating or mutating any draft, reporting exact field-level diffs.
+- Live `push` reuses an existing pending submission (or creates one; pass `--replace-pending` to recreate it), updates changed listings while preserving unknown Partner Center fields and `platformOverrides`, marks replaced image types as `PendingDelete`, uploads new images in a ZIP to `fileUploadUrl`, and commits only when `--commit` is passed.
 
 ## Safe Operating Sequence
 

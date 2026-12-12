@@ -10,6 +10,7 @@ pub const SUPPORTED_PUBLISHERS: &[&str] = &[
     "appstore",
     "playstore",
     "appgallery",
+    "msstore",
     "firebase",
     "firebase_hosting",
     "vercel",
@@ -18,7 +19,7 @@ pub const SUPPORTED_PUBLISHERS: &[&str] = &[
     "s3",
 ];
 
-pub const SUPPORTED_STORES: &[&str] = &["appstore", "appgallery", "googleplay"];
+pub const SUPPORTED_STORES: &[&str] = &["appstore", "appgallery", "googleplay", "msstore"];
 
 #[derive(Debug, Clone)]
 pub struct PlatformSelection {
@@ -238,6 +239,16 @@ fn render_config_yaml(stores: &[String]) -> Result<String> {
                 out.push_str("      - name: My App\n");
                 out.push_str("        package_name: com.example.app\n");
             }
+            "msstore" => {
+                out.push_str("  msstore:\n");
+                out.push_str("    auth:\n");
+                out.push_str("      tenant_id: ${MICROSOFT_STORE_TENANT_ID}\n");
+                out.push_str("      client_id: ${MICROSOFT_STORE_CLIENT_ID}\n");
+                out.push_str("      client_secret: ${MICROSOFT_STORE_CLIENT_SECRET}\n");
+                out.push_str("    apps:\n");
+                out.push_str("      - name: My App\n");
+                out.push_str("        app_id: \"9NBLGGH4R315\"\n");
+            }
             other => {
                 return Err(anyhow!(
                     "Unsupported store '{}'. Supported stores: {}",
@@ -280,6 +291,7 @@ fn publisher_applies_to_platform(publisher: &str, platform: Platform) -> bool {
         "appstore" => matches!(platform, Platform::IOS | Platform::MacOS),
         "playstore" => platform == Platform::Android,
         "appgallery" => matches!(platform, Platform::Android | Platform::Ohos),
+        "msstore" => platform == Platform::Windows,
         "firebase_hosting" | "vercel" => platform == Platform::Web,
         _ => true,
     }
@@ -291,6 +303,7 @@ fn publisher_args_comment(publisher: &str) -> Option<&'static str> {
         "playstore" => {
             Some("publish-args: '{\"package-name\":\"com.example.app\",\"track\":\"internal\"}'")
         }
+        "msstore" => Some("publish-args: '{\"app-id\":\"9NBLGGH4R315\"}'"),
         "firebase" => Some("publish-args: '{\"app\":\"1:123456:android:abcdef\"}'"),
         "s3" => Some("publish-args: '{\"bucket\":\"my-bucket\",\"region\":\"us-east-1\"}'"),
         _ => None,

@@ -3,9 +3,9 @@ use clap::Args;
 use fastforge_engine::publisher::{
     AppGalleryPublisher, AppPublisher, AppStorePublisher, AptRepoPublisher, AurPublisher,
     CosPublisher, CustomPublisher, FirPublisher, FirebaseHostingPublisher, FirebasePublisher,
-    GitHubPublisher, GiteaPublisher, MinioPublisher, OssPublisher, PacmanRepoPublisher,
-    PgyerPublisher, PlayStorePublisher, PublishConfig, PublishProgressCallback, QiniuPublisher,
-    S3Publisher, VercelPublisher,
+    GitHubPublisher, GiteaPublisher, MicrosoftStorePublisher, MinioPublisher, OssPublisher,
+    PacmanRepoPublisher, PgyerPublisher, PlayStorePublisher, PublishConfig,
+    PublishProgressCallback, QiniuPublisher, S3Publisher, VercelPublisher,
 };
 use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
@@ -28,7 +28,7 @@ pub struct PublishArgs {
         short,
         long = "targets",
         alias = "target",
-        value_name = "appgallery,appstore,fir,firebase,gitea,github,playstore,pgyer,qiniu,vercel"
+        value_name = "appgallery,appstore,fir,firebase,gitea,github,msstore,playstore,pgyer,qiniu,vercel"
     )]
     pub targets: Option<String>,
     /// The version of the app
@@ -125,6 +125,47 @@ pub struct ProviderArgs {
     pub minio_bucket: Option<String>,
     #[arg(long = "minio-savekey-prefix", help_heading = "minio")]
     pub minio_savekey_prefix: Option<String>,
+
+    /// Partner Center Store ID (e.g., 9NBLGGH4R315)
+    #[arg(long = "msstore-app-id", help_heading = "msstore")]
+    pub msstore_app_id: Option<String>,
+    /// Optional Package Flight ID to publish to instead of the main submission
+    #[arg(long = "msstore-flight-id", help_heading = "msstore")]
+    pub msstore_flight_id: Option<String>,
+    /// Whether to commit the submission after uploading (default: true)
+    #[arg(
+        long = "msstore-commit",
+        value_name = "true|false",
+        help_heading = "msstore"
+    )]
+    pub msstore_commit: Option<String>,
+    /// Whether to wait for submission ingestion/certification to finish
+    #[arg(
+        long = "msstore-wait",
+        value_name = "true|false",
+        help_heading = "msstore"
+    )]
+    pub msstore_wait: Option<String>,
+    /// Delete an existing pending submission before creating a new one
+    #[arg(
+        long = "msstore-replace-pending",
+        value_name = "true|false",
+        help_heading = "msstore"
+    )]
+    pub msstore_replace_pending: Option<String>,
+    /// Keep existing packages instead of marking them PendingDelete
+    #[arg(
+        long = "msstore-keep-existing-packages",
+        value_name = "true|false",
+        help_heading = "msstore"
+    )]
+    pub msstore_keep_existing_packages: Option<String>,
+    /// Gradual rollout percentage (0-100)
+    #[arg(long = "msstore-rollout-percentage", help_heading = "msstore")]
+    pub msstore_rollout_percentage: Option<String>,
+    /// Release notes to apply across existing listing locales
+    #[arg(long = "msstore-release-notes", help_heading = "msstore")]
+    pub msstore_release_notes: Option<String>,
 
     /// Upload acceleration: 1=overseas, 2=domestic, empty=auto-detect
     #[arg(long = "pgyer-oversea", value_name = "1|2", help_heading = "pgyer")]
@@ -226,6 +267,23 @@ impl ProviderArgs {
             ("minio-region", self.minio_region.as_ref()),
             ("minio-bucket", self.minio_bucket.as_ref()),
             ("minio-savekey-prefix", self.minio_savekey_prefix.as_ref()),
+            ("msstore-app-id", self.msstore_app_id.as_ref()),
+            ("msstore-flight-id", self.msstore_flight_id.as_ref()),
+            ("msstore-commit", self.msstore_commit.as_ref()),
+            ("msstore-wait", self.msstore_wait.as_ref()),
+            (
+                "msstore-replace-pending",
+                self.msstore_replace_pending.as_ref(),
+            ),
+            (
+                "msstore-keep-existing-packages",
+                self.msstore_keep_existing_packages.as_ref(),
+            ),
+            (
+                "msstore-rollout-percentage",
+                self.msstore_rollout_percentage.as_ref(),
+            ),
+            ("msstore-release-notes", self.msstore_release_notes.as_ref()),
             ("pgyer-oversea", self.pgyer_oversea.as_ref()),
             ("pgyer-install-type", self.pgyer_install_type.as_ref()),
             ("pgyer-password", self.pgyer_password.as_ref()),
@@ -416,6 +474,7 @@ pub fn publish_artifact_with_env(
         "gitea" => GiteaPublisher::new().publish(publish_config, progress),
         "appstore" => AppStorePublisher::new().publish(publish_config, progress),
         "appgallery" => AppGalleryPublisher::new().publish(publish_config, progress),
+        "msstore" => MicrosoftStorePublisher::new().publish(publish_config, progress),
         "playstore" => PlayStorePublisher::new().publish(publish_config, progress),
         "pgyer" => PgyerPublisher::new().publish(publish_config, progress),
         "vercel" => VercelPublisher::new().publish(publish_config, progress),
@@ -424,7 +483,7 @@ pub fn publish_artifact_with_env(
         "aur" => AurPublisher::new().publish(publish_config, progress),
         "custom" => CustomPublisher::new().publish(publish_config, progress),
         _ => Err(fastforge_engine::publisher::PublishError::General(format!(
-            "Unsupported publish target: `{}`. Currently supported: s3, minio, qiniu, oss, cos, fir, firebase, firebase-hosting, github, gitea, appstore, appgallery, playstore, pgyer, vercel, apt-repo, pacman-repo, aur, custom",
+            "Unsupported publish target: `{}`. Currently supported: s3, minio, qiniu, oss, cos, fir, firebase, firebase-hosting, github, gitea, appstore, appgallery, msstore, playstore, pgyer, vercel, apt-repo, pacman-repo, aur, custom",
             target
         ))),
     };
@@ -490,5 +549,21 @@ mod tests {
         assert_eq!(args["github-repo"], "o/r");
         assert_eq!(args["github-release-prerelease"], "true");
         assert!(!args.contains_key("pgyer-password"));
+    }
+
+    #[test]
+    fn msstore_provider_flags_resolve_to_unprefixed_arguments() {
+        let provider = ProviderArgs {
+            msstore_app_id: Some("9NBLGGH4R315".to_string()),
+            msstore_flight_id: Some("flt-1".to_string()),
+            msstore_commit: Some("false".to_string()),
+            msstore_replace_pending: Some("true".to_string()),
+            ..Default::default()
+        };
+        let resolved = resolve_target_arguments("msstore", provider.to_arguments());
+        assert_eq!(resolved["app-id"], "9NBLGGH4R315");
+        assert_eq!(resolved["flight-id"], "flt-1");
+        assert_eq!(resolved["commit"], "false");
+        assert_eq!(resolved["replace-pending"], "true");
     }
 }

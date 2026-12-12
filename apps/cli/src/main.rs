@@ -11,6 +11,7 @@ use cli::{
 use fastforge_app_gallery_connect::cli::AppGalleryConnectArgs;
 use fastforge_app_store_connect::cli::AppStoreConnectArgs;
 use fastforge_google_play_console::cli::GooglePlayConsoleArgs;
+use fastforge_microsoft_store::cli::MicrosoftStoreArgs;
 
 #[derive(Parser)]
 #[command(name = "fastforge")]
@@ -80,6 +81,8 @@ enum Commands {
     AppGallery(AppGalleryConnectArgs),
     #[command(name = "googleplay", about = "Use Google Play Console")]
     GooglePlay(GooglePlayConsoleArgs),
+    #[command(name = "msstore", about = "Use Microsoft Store (Partner Center)")]
+    MsStore(MicrosoftStoreArgs),
 }
 
 /// Prints the rename notice when the binary is invoked under the legacy
@@ -190,6 +193,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Commands::GooglePlay(args) => {
             fastforge_google_play_console::cli::execute(args).await?;
+        }
+        Commands::MsStore(args) => {
+            fastforge_microsoft_store::cli::execute(args).await?;
         }
     }
 

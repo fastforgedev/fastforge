@@ -2,7 +2,7 @@
 
 [English](../../en/stores/catalog.md) | 简体中文
 
-Catalog 把 App Store 与 Google Play 的元数据和图片同步到本地目录，便于版本控制、批量编辑和重复发布。AppGallery 暂不支持 catalog 同步。
+Catalog 把 App Store、Google Play 与 Microsoft Store 的元数据和图片同步到本地目录，便于版本控制、批量编辑和重复发布。AppGallery 暂不支持 catalog 同步。
 
 ## 批量同步
 
@@ -13,7 +13,7 @@ fastforge store catalog pull
 fastforge store catalog push
 ```
 
-- 命令先按配置顺序处理全部 App Store 应用，再处理全部 Google Play 应用。AppGallery 应用会出现在 `fastforge store list` 中，但 catalog 命令会跳过它们。
+- 命令先按配置顺序处理全部 App Store 应用，再处理全部 Google Play 应用，最后处理全部 Microsoft Store 应用。AppGallery 应用会出现在 `fastforge store list` 中，但 catalog 命令会跳过它们。
 - App Store 条目使用 `bundle_id`（缺失时回退到 `app_id`）和 `apps[].platform`；未配置 `platform` 的旧配置默认使用 `IOS`。
 - 聚合命令始终使用默认目录，且 `fastforge store catalog push` 没有 `--dry-run`，会直接推送。
 - 单个应用失败不会中断后续应用；最终只要存在失败，进程就以错误状态退出。
@@ -25,8 +25,10 @@ fastforge store catalog push
 .fastforge/stores/
 ├── appstore/
 │   └── com.example.myapp/
-└── googleplay/
-    └── com.example.myapp/
+├── googleplay/
+│   └── com.example.myapp/
+└── msstore/
+    └── 9NBLGGH4R315/
 ```
 
 ## 单独同步 App Store
@@ -129,6 +131,39 @@ push 在单个 edit 中执行，结束时自动提交：
 - `listings/*.yaml` 会被创建或更新；不会删除远端语言。
 - 对每个包含文件的图片类型目录，先删除该语言和类型下的全部远端图片，再按文件名顺序上传本地文件。单张图片上传失败只会输出警告，图片集可能因此不完整。空目录或缺失目录不会改动远端图片。
 - 每个 `tracks/*.yaml` 文件都会原样发送，并替换该 track 的 release，包括状态、`userFraction` 和更新说明。过期的 track 文件可能改动线上 release；push 前请移除不打算修改的 track 文件。
+
+## 单独同步 Microsoft Store
+
+```bash
+fastforge msstore catalog pull \
+  --app 9NBLGGH4R315 \
+  --output .fastforge/stores/msstore
+
+fastforge msstore catalog push \
+  --app 9NBLGGH4R315 \
+  --input .fastforge/stores/msstore \
+  --dry-run
+```
+
+`--output` 和 `--input` 是根目录，命令会在其后追加 Store ID（`app_id`）目录。`pull` 会先在同级临时目录中构建完整快照，成功后原子替换 `<app-id>/`。
+
+目录结构：
+
+```text
+<app-id>/
+├── app.yaml
+├── listings/
+│   └── <locale>.yaml
+└── images/
+    └── <locale>/
+        └── <image_type>/NNN_<image-id>.<ext>
+```
+
+- `app.yaml` 记录只读应用信息（`id`、`primaryName`、`packageFamilyName`、`submissionId`）。
+- `listings/<locale>.yaml` 保存可编辑的 `baseListing` 字段（标题、描述、简介、更新说明、特性、关键词、URL 等）。
+- `images/<locale>/<image_type>/` 存放 PNG/JPEG 图片资源（如 `desktop_screenshots`、`mobile_screenshots`、`xbox_screenshots`、`store_logo_9x16`、`icon`）。
+- `push --dry-run` 会在不创建或修改任何远端草稿的前提下，对比远端提交并输出字段级与图片级 diff。
+- 实际 `push` 会复用已有 pending 提交（或新建提交，传入 `--replace-pending` 可重建），在保留未知 Partner Center 字段与 `platformOverrides` 的同时更新文案，将本地非空图片目录对应的旧图标记为 `PendingDelete` 并将新图打包为 ZIP 上传至 `fileUploadUrl`；仅在显式传入 `--commit` 时提交审核。
 
 ## 安全操作顺序
 

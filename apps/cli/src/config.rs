@@ -48,6 +48,9 @@ impl Config {
         if let Some(googleplay) = self.stores.googleplay.as_mut() {
             googleplay.resolve_env_refs();
         }
+        if let Some(msstore) = self.stores.msstore.as_mut() {
+            msstore.resolve_env_refs();
+        }
     }
 }
 
@@ -60,11 +63,16 @@ pub struct StoresConfig {
     pub appgallery: Option<AppGalleryConfig>,
     #[serde(default)]
     pub googleplay: Option<GooglePlayConfig>,
+    #[serde(default)]
+    pub msstore: Option<MicrosoftStoreConfig>,
 }
 
 impl StoresConfig {
     pub fn is_empty(&self) -> bool {
-        self.appstore.is_none() && self.appgallery.is_none() && self.googleplay.is_none()
+        self.appstore.is_none()
+            && self.appgallery.is_none()
+            && self.googleplay.is_none()
+            && self.msstore.is_none()
     }
 }
 
@@ -332,6 +340,81 @@ impl GooglePlayApp {
     }
 }
 
+/// Microsoft Store (Partner Center) configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MicrosoftStoreConfig {
+    #[serde(default)]
+    pub auth: MicrosoftStoreAuthConfig,
+    #[serde(default)]
+    pub apps: Vec<MicrosoftStoreApp>,
+}
+
+impl MicrosoftStoreConfig {
+    fn resolve_env_refs(&mut self) {
+        self.auth.resolve_env_refs();
+        self.auth.apply_env_defaults();
+    }
+}
+
+/// Microsoft Store authentication configuration.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MicrosoftStoreAuthConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credentials_file: Option<String>,
+}
+
+impl MicrosoftStoreAuthConfig {
+    pub fn auth_type(&self) -> &'static str {
+        if self.credentials_file.is_some()
+            || self.tenant_id.is_some()
+            || self.client_id.is_some()
+            || self.client_secret.is_some()
+        {
+            "client_credentials"
+        } else {
+            "unknown"
+        }
+    }
+
+    fn resolve_env_refs(&mut self) {
+        resolve_optional_env_ref(&mut self.tenant_id);
+        resolve_optional_env_ref(&mut self.client_id);
+        resolve_optional_env_ref(&mut self.client_secret);
+        resolve_optional_env_ref(&mut self.credentials_file);
+    }
+
+    fn apply_env_defaults(&mut self) {
+        set_from_env_if_empty(&mut self.tenant_id, &["MICROSOFT_STORE_TENANT_ID"]);
+        set_from_env_if_empty(&mut self.client_id, &["MICROSOFT_STORE_CLIENT_ID"]);
+        set_from_env_if_empty(&mut self.client_secret, &["MICROSOFT_STORE_CLIENT_SECRET"]);
+        set_from_env_if_empty(&mut self.credentials_file, &["MICROSOFT_STORE_CREDENTIALS"]);
+    }
+}
+
+/// App metadata recorded under Microsoft Store.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MicrosoftStoreApp {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flight_id: Option<String>,
+}
+
+impl MicrosoftStoreApp {
+    pub fn identifier(&self) -> Option<&str> {
+        self.app_id.as_deref()
+    }
+}
+
 fn resolve_optional_env_ref(value: &mut Option<String>) {
     if let Some(current) = value
         && let Some(resolved) = resolve_env_ref(current)
@@ -389,6 +472,15 @@ stores:
     apps:
       - package_name: com.example.myapp
         track: production
+  msstore:
+    auth:
+      tenant_id: tenant-1
+      client_id: client-1
+      client_secret: secret-1
+    apps:
+      - app_id: "9NBLGGH4R315"
+        name: My Windows App
+        flight_id: flight-beta
 "#;
 
     fn parse_yaml(content: &str) -> Config {
@@ -416,6 +508,12 @@ stores:
         assert_eq!(googleplay.auth.auth_type(), "service_account");
         assert_eq!(googleplay.apps[0].identifier(), Some("com.example.myapp"));
         assert_eq!(googleplay.apps[0].track.as_deref(), Some("production"));
+
+        let msstore = config.stores.msstore.as_ref().unwrap();
+        assert_eq!(msstore.auth.auth_type(), "client_credentials");
+        assert_eq!(msstore.apps[0].identifier(), Some("9NBLGGH4R315"));
+        assert_eq!(msstore.apps[0].name.as_deref(), Some("My Windows App"));
+        assert_eq!(msstore.apps[0].flight_id.as_deref(), Some("flight-beta"));
     }
 
     #[test]
@@ -495,6 +593,18 @@ stores:
         let mut file = NamedTempFile::new().unwrap();
         file.write_all(
             b"stores:\n  appstore:\n    apps:\n      - bundle_id: com.example.app\n        platfrom: MAC_OS\n",
+        )
+        .unwrap();
+
+        let error = Config::from_file(file.path()).unwrap_err().to_string();
+        assert!(error.contains("Failed to parse"));
+    }
+
+    #[test]
+    fn unknown_msstore_app_field_is_rejected() {
+        let mut file = NamedTempFile::new().unwrap();
+        file.write_all(
+            b"stores:\n  msstore:\n    apps:\n      - app_id: 9NBLGGH4R315\n        unknown_field: true\n",
         )
         .unwrap();
 

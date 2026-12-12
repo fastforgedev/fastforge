@@ -356,4 +356,27 @@ mod tests {
         assert!(parsed["groups"].is_array());
         assert!(parsed["summary"]["passed"].as_u64().unwrap() >= 2);
     }
+
+    #[test]
+    fn detects_msstore_store_and_publisher_check() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".fastforge")).unwrap();
+        std::fs::write(
+            dir.path().join(".fastforge/config.yaml"),
+            "stores:\n  msstore:\n    apps:\n      - app_id: \"9NBLGGH4R315\"\n",
+        )
+        .unwrap();
+
+        let mut opts = base_options(dir.path().to_path_buf(), Platform::Windows);
+        opts.publishers = vec!["msstore".into()];
+        let report = run(&opts);
+
+        assert_eq!(report.project.configured_stores, vec!["msstore"]);
+        let pub_group = report
+            .groups
+            .iter()
+            .find(|g| g.id == "publishers")
+            .expect("publishers group");
+        assert_eq!(pub_group.items[0].name, "msstore");
+    }
 }

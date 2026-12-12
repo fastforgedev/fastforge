@@ -18,6 +18,7 @@ fastforge_studio = { path = "../../crates/studio" }
 fastforge_app_store_connect = { path = "../../crates/stores/app_store_connect" }
 fastforge_app_gallery_connect = { path = "../../crates/stores/app_gallery_connect" }
 fastforge_google_play_console = { path = "../../crates/stores/google_play_console" }
+fastforge_microsoft_store = { path = "../../crates/stores/microsoft_store" }
 anyhow.workspace = true
 base64.workspace = true
 chrono = { workspace = true, features = ["clock"] }

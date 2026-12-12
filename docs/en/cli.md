@@ -34,6 +34,7 @@ Top-level commands:
 | `appstore`      | Operate App Store Connect                          |
 | `appgallery`    | Operate Huawei AppGallery Connect                  |
 | `googleplay`    | Operate Google Play Console                        |
+| `msstore`       | Operate Microsoft Store (Partner Center)           |
 | `upgrade`       | Upgrade fastforge to the latest release            |
 | `version-check` | Check for a newer version                          |
 

@@ -21,6 +21,7 @@ This section groups the currently connected targets by purpose. Object storage s
 | `appstore`         | App Store Connect build upload | [App Store](appstore.md)          |
 | `playstore`        | Google Play AAB upload         | [Google Play](playstore.md)       |
 | `appgallery`       | Huawei AppGallery              | [AppGallery](appgallery.md)       |
+| `msstore`          | Microsoft Store (MSIX/AppX)    | [Microsoft Store](msstore.md)     |
 | `vercel`           | Vercel Production              | [Vercel](vercel.md)               |
 | `apt-repo`         | APT repository in a directory  | [Repositories](repositories.md)   |
 | `pacman-repo`      | Pacman repository in a directory | [Repositories](repositories.md) |
@@ -38,6 +39,6 @@ fastforge publish \
 
 Prefer process environment variables for credentials. Do not commit secrets to the repository.
 
-Uploading a build is not the same as releasing it in a store: review submission, staged rollouts, and store metadata are handled by `fastforge appstore`, `fastforge googleplay`, and `fastforge appgallery`; see [Stores](../stores/README.md).
+Uploading a build is not the same as releasing it in a store: review submission, staged rollouts, and store metadata are handled by `fastforge appstore`, `fastforge googleplay`, `fastforge appgallery`, and `fastforge msstore`; see [Stores](../stores/README.md).
 
 Use [Local Workflows](../workflows.md) to combine multiple steps.
