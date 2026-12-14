@@ -362,6 +362,26 @@ install_binary() {
 }
 
 # ── Ensure INSTALL_DIR is on PATH ─────────────────────────────────────────────
+add_to_github_path() {
+  if [ -z "${GITHUB_PATH:-}" ]; then
+    return 0
+  fi
+
+  if [ -f "$GITHUB_PATH" ] && grep -Fxqs "$INSTALL_DIR" "$GITHUB_PATH"; then
+    return 0
+  fi
+
+  if [ -s "$GITHUB_PATH" ] && [ "$(tail -c 1 "$GITHUB_PATH" | wc -l)" -eq 0 ]; then
+    printf '\n' >> "$GITHUB_PATH" 2>/dev/null || true
+  fi
+
+  if { printf '%s\n' "$INSTALL_DIR" >> "$GITHUB_PATH"; } 2>/dev/null; then
+    success "Added ${INSTALL_DIR} to GITHUB_PATH for subsequent workflow steps."
+  else
+    warn "Failed to update GITHUB_PATH (${GITHUB_PATH})."
+  fi
+}
+
 add_to_path() {
   SHELL_NAME="$(basename "${SHELL:-sh}")"
   case "$SHELL_NAME" in
@@ -455,6 +475,7 @@ main() {
   resolve_release
   download
   install_binary
+  add_to_github_path
   verify
 
   printf "\n${BOLD}${GREEN}fastforge ${VERSION} installed successfully!${RESET}\n\n"

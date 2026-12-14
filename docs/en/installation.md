@@ -12,7 +12,7 @@ The Fastforge CLI runs as a standalone binary. The CLI does not bundle platform 
 curl -fsSL https://fastforge.dev/install.sh | sh
 ```
 
-The default installation path is `$HOME/.local/bin/fastforge` (no `sudo` required). If `$HOME/.local/bin` is not yet on your `PATH`, the script appends it to your shell profile automatically. You can specify a custom installation directory or version (without a leading `v`). Set the variables on the `sh` side of the pipe:
+The default installation path is `$HOME/.local/bin/fastforge` (no `sudo` required). If `$HOME/.local/bin` is not yet on your `PATH`, the script appends it to your shell profile automatically; in GitHub Actions (when `GITHUB_PATH` is set), it also registers the install directory in `GITHUB_PATH` for subsequent steps. You can specify a custom installation directory or version (without a leading `v`). Set the variables on the `sh` side of the pipe:
 
 ```bash
 curl -fsSL https://fastforge.dev/install.sh \
@@ -37,7 +37,7 @@ Run the following in PowerShell:
 iwr https://fastforge.dev/install.ps1 | iex
 ```
 
-The script supports x86_64 and ARM64. The default installation path is `%LOCALAPPDATA%\fastforge\bin`, which is added to the current user's `PATH`. You can specify a version or directory with environment variables:
+The script supports x86_64 and ARM64. The default installation path is `%LOCALAPPDATA%\fastforge\bin`, which is added to the current user's `PATH` (and appended to `GITHUB_PATH` when running in GitHub Actions so subsequent workflow steps can invoke `fastforge` directly). You can specify a version or directory with environment variables:
 
 ```powershell
 $env:FASTFORGE_VERSION = "0.7.0"

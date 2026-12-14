@@ -204,17 +204,68 @@ function Install-Binary {
 }
 
 # ── Update PATH ───────────────────────────────────────────────────────────────
+function Test-PathContains {
+  param($pathValue, $dir)
+  if (-not $pathValue) { return $false }
+  $normalizedDir = $dir.TrimEnd([char[]]@('\', '/'))
+  foreach ($entry in ($pathValue -split ';')) {
+    $trimmed = $entry.Trim().TrimEnd([char[]]@('\', '/'))
+    if ($trimmed -and $trimmed.Equals($normalizedDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+      return $true
+    }
+  }
+  return $false
+}
+
+function Add-ToGitHubPath {
+  if (-not $env:GITHUB_PATH) { return }
+  try {
+    $githubPathFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:GITHUB_PATH)
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $existingLines = @()
+    $prefix = ""
+    if (Test-Path -LiteralPath $githubPathFile) {
+      $content = [System.IO.File]::ReadAllText($githubPathFile)
+      if ($content.Length -gt 0) {
+        $existingLines = $content -split "\r?\n"
+        if (-not $content.EndsWith("`n")) {
+          $prefix = [System.Environment]::NewLine
+        }
+      }
+    }
+    $normalizedDir = $InstallDir.TrimEnd([char[]]@('\', '/'))
+    $alreadyPresent = $false
+    foreach ($line in $existingLines) {
+      if ($line.Trim().TrimEnd([char[]]@('\', '/')).Equals($normalizedDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $alreadyPresent = $true
+        break
+      }
+    }
+    if (-not $alreadyPresent) {
+      [System.IO.File]::AppendAllText($githubPathFile, "$prefix$InstallDir$([System.Environment]::NewLine)", $utf8NoBom)
+      Write-Success "Added $InstallDir to GITHUB_PATH for subsequent workflow steps."
+    }
+  } catch {
+    Write-Warn "Failed to update GITHUB_PATH ($($env:GITHUB_PATH)): $_"
+  }
+}
+
 function Update-UserPath {
   $currentPath = [System.Environment]::GetEnvironmentVariable("PATH", "User")
-  if ($currentPath -notlike "*$InstallDir*") {
+  if (-not (Test-PathContains -pathValue $currentPath -dir $InstallDir)) {
     Write-Info "Adding $InstallDir to your user PATH..."
-    $newPath = "$InstallDir;$currentPath"
+    $newPath = if ($currentPath) { "$InstallDir;$currentPath" } else { $InstallDir }
     [System.Environment]::SetEnvironmentVariable("PATH", $newPath, "User")
-    $env:PATH = "$InstallDir;$env:PATH"
     Write-Success "PATH updated. Restart your terminal to apply changes."
   } else {
-    Write-Info "$InstallDir is already in your PATH."
+    Write-Info "$InstallDir is already in your user PATH."
   }
+
+  if (-not (Test-PathContains -pathValue $env:PATH -dir $InstallDir)) {
+    $env:PATH = if ($env:PATH) { "$InstallDir;$env:PATH" } else { $InstallDir }
+  }
+
+  Add-ToGitHubPath
 }
 
 # ── Verify ────────────────────────────────────────────────────────────────────

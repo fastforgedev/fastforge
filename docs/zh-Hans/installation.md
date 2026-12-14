@@ -12,7 +12,7 @@ Fastforge CLI 以独立二进制运行。CLI 本身不附带各平台的 SDK、�
 curl -fsSL https://fastforge.dev/install.sh | sh
 ```
 
-默认安装到 `$HOME/.local/bin/fastforge`（无需 `sudo`）；若 `$HOME/.local/bin` 尚未在 `PATH` 中，脚本会自动写入你的 shell 配置文件。也可以指定自定义安装目录或版本（不带 `v` 前缀），环境变量需要写在管道后的 `sh` 一侧：
+默认安装到 `$HOME/.local/bin/fastforge`（无需 `sudo`）；若 `$HOME/.local/bin` 尚未在 `PATH` 中，脚本会自动写入你的 shell 配置文件；在 GitHub Actions 中（存在 `GITHUB_PATH` 时），脚本还会自动将安装目录写入 `GITHUB_PATH`，供后续步骤直接调用 `fastforge`。也可以指定自定义安装目录或版本（不带 `v` 前缀），环境变量需要写在管道后的 `sh` 一侧：
 
 ```bash
 curl -fsSL https://fastforge.dev/install.sh \
@@ -37,7 +37,7 @@ curl -fsSL https://fastforge.dev/install.sh \
 iwr https://fastforge.dev/install.ps1 | iex
 ```
 
-脚本支持 x86_64 和 ARM64。默认安装到 `%LOCALAPPDATA%\fastforge\bin`，并写入当前用户的 `PATH`。可以通过环境变量指定版本或目录：
+脚本支持 x86_64 和 ARM64。默认安装到 `%LOCALAPPDATA%\fastforge\bin`，并写入当前用户的 `PATH`；在 GitHub Actions 中（存在 `GITHUB_PATH` 时），还会自动写入 `GITHUB_PATH`，使后续工作流步骤可以直接调用 `fastforge`。可以通过环境变量指定版本或目录：
 
 ```powershell
 $env:FASTFORGE_VERSION = "0.7.0"
