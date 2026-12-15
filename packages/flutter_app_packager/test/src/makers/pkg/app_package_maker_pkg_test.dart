@@ -64,6 +64,11 @@ void main() {
         expect(expandResult.exitCode, equals(0));
         expect(Directory('${expanded.path}/Scripts').existsSync(), isFalse);
 
+        expect(
+          File('${expanded.path}/Distribution').readAsStringSync(),
+          contains('<title>Demo</title>'),
+        );
+
         final componentDir = expanded
             .listSync()
             .whereType<Directory>()

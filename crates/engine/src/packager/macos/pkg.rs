@@ -270,6 +270,23 @@ fn productsign_args(
     args
 }
 
+/// Injects `<title>` when `Distribution` lacks one (`productbuild --package`,
+/// used with `scripts`, omits it so macOS Installer displays `""`).
+fn inject_title(distribution: &str, title: &str) -> String {
+    if title.is_empty() || distribution.contains("<title>") {
+        return distribution.to_string();
+    }
+    let escaped = title
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    distribution.replacen(
+        "<options ",
+        &format!("<title>{escaped}</title>\n    <options "),
+        1,
+    )
+}
+
 /// Injects `<domains>` before the first `<options ` element of the
 /// Distribution file (Dart's `replaceFirst`), limiting the install to the
 /// startup disk. Dart writes `enable_local`, which Installer does not know:
@@ -453,7 +470,10 @@ impl AppPackager for MacOSPkgPackager {
 
         let distribution = expand_dir.join("Distribution");
         if distribution.exists() {
-            let content = std::fs::read_to_string(&distribution)?;
+            let mut content = std::fs::read_to_string(&distribution)?;
+            if let Some(title) = app_path.file_stem().and_then(|s| s.to_str()) {
+                content = inject_title(&content, title);
+            }
             std::fs::write(&distribution, inject_domains(&content))?;
         }
         // The inner component packages are already expanded directories;
@@ -825,6 +845,14 @@ mod tests {
             out,
             "<installer-gui-script>\n    <domains enable_localSystem=\"true\" enable_currentUserHome=\"false\" enable_anywhere=\"false\" />\n    <options customize=\"never\"/>\n    <options x=\"y\"/>\n</installer-gui-script>"
         );
+    }
+
+    #[test]
+    fn distribution_gets_title_when_missing() {
+        let input = "<installer-gui-script>\n    <options customize=\"never\"/>\n</installer-gui-script>";
+        let out = inject_title(input, "Demo & <App>");
+        assert!(out.contains("<title>Demo &amp; &lt;App&gt;</title>\n    <options "));
+        assert_eq!(inject_title(&out, "Other"), out);
     }
 
     #[test]

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_app_packager/src/api/app_package_maker.dart';
 import 'package:flutter_app_packager/src/makers/pkg/make_pkg_config.dart';
+import 'package:path/path.dart' as p;
 import 'package:shell_executor/shell_executor.dart';
 
 class AppPackageMakerPkg extends AppPackageMaker {
@@ -101,10 +102,21 @@ class AppPackageMakerPkg extends AppPackageMaker {
       },
     );
 
-    // 修复 1：Distribution 注入 <domains>
+    // 修复 1：Distribution 注入缺失的 <title> 与 <domains>
     final distributionFile = File('${expandDir.path}/Distribution');
     if (distributionFile.existsSync()) {
       var content = distributionFile.readAsStringSync();
+      if (!content.contains('<title>')) {
+        final title = p
+            .basenameWithoutExtension(appFile.path)
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;');
+        content = content.replaceFirst(
+          '<options ',
+          '<title>$title</title>\n    <options ',
+        );
+      }
       content = content.replaceFirst(
         '<options ',
         '<domains enable_local="true" enable_currentUserHome="false" enable_anywhere="false" />\n    <options ',
