@@ -849,7 +849,8 @@ mod tests {
 
     #[test]
     fn distribution_gets_title_when_missing() {
-        let input = "<installer-gui-script>\n    <options customize=\"never\"/>\n</installer-gui-script>";
+        let input =
+            "<installer-gui-script>\n    <options customize=\"never\"/>\n</installer-gui-script>";
         let out = inject_title(input, "Demo & <App>");
         assert!(out.contains("<title>Demo &amp; &lt;App&gt;</title>\n    <options "));
         assert_eq!(inject_title(&out, "Other"), out);
