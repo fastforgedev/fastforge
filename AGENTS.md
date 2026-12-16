@@ -4,7 +4,7 @@
 
 ## 项目背景
 
-Fastforge 用于构建、打包和发布应用，核心实现已从 Dart 迁移到 Rust。Rust 原生 CLI 为当前主力实现，命令行接口及配置格式应尽量与原有版本保持兼容。`packages/` 下的 Dart 版本已停止常规迭代，**除非特别要求，否则不要修改 Dart 版本代码**。
+Fastforge 用于构建、打包和发布应用，核心实现已从 Dart 迁移到 Rust。Rust 原生 CLI 为当前主力实现，命令行接口及配置格式应尽量与原有版本保持兼容。`packages/` 下的 Dart 版本已停止维护，**不要修改任何 Dart 版本代码**（包含 Dart 代码改动的 PR 会被 CI 自动回复并关闭）。
 
 ## 目录职责
 
@@ -15,7 +15,7 @@ Fastforge 用于构建、打包和发布应用，核心实现已从 Dart 迁移�
 | `crates/engine/` | 核心执行引擎（`analyzer`、`builder`、`packager`、`publisher` 模块） |
 | `crates/dmg_maker/` | macOS DMG 制作 |
 | `crates/stores/` | App Store Connect、AppGallery Connect 和 Google Play 客户端 |
-| `packages/` 中的 Dart 包 | 现有 Dart CLI、构建器、打包器、发布器及辅助库 |
+| `packages/` 中的 Dart 包 | 已停止维护的旧版 Dart CLI、构建器、打包器、发布器及辅助库（只读归档，不要修改） |
 | `docs/en/`、`docs/zh-Hans/` | Rust 原生 CLI 的英文和简体中文文档 |
 | `apps/docs/` | 现有文档网站（VitePress） |
 | `examples/`、`fixtures/` | 使用示例与真实构建测试项目 |
@@ -53,22 +53,24 @@ pnpm --filter docs build
 
 ### Dart / Flutter
 
-开发和 CI 统一使用 Flutter 3.47.6 稳定版及其自带的 Dart 3.13.5，将 Flutter SDK 的 `bin` 目录加入 `PATH`。CI 的版本配置位于 `.github/workflows/ci.yml`。各包 `pubspec.yaml` 的 SDK 范围表示兼容下限，不要求与开发工具链版本号相同。使用根目录 `pubspec.yaml` 声明的 Melos 8（基于 pub workspaces）。
+> 注意：`packages/` 下的 Dart 实现已停止维护，**不要修改任何 Dart 版本代码**。本节工具链说明仅用于运行 `examples/`、`fixtures/flutter_app/` 示例与集成测试，或只读校验。
 
-安装 SDK 后，直接运行命令：
+开发和 CI 统一使用 Flutter 3.47.6 稳定版及其自带的 Dart 3.13.5，将 Flutter SDK 的 `bin` 目录加入 `PATH`。CI 的版本配置位于 `.github/workflows/ci.yml`。使用根目录 `pubspec.yaml` 声明的 Melos 8（基于 pub workspaces）。
+
+安装 SDK 后，可运行以下只读检查命令：
 
 ```sh
 dart pub get
 dart run melos bootstrap
-dart run melos run analyze
-dart run melos run test
+dart run melos run analyze --no-select
+dart run melos run test --no-select
 ```
 
-只改某个包时，可在该包目录运行 `flutter analyze --fatal-infos`，有测试时运行 `flutter test`。格式检查使用 `dart format --output=none --set-exit-if-changed <修改的文件或目录>`；现有 Melos `format-check` 脚本带有修改参数，不应视为只读检查。
+在单个示例或测试项目中，可运行 `flutter analyze --fatal-infos` 与 `flutter test`；格式检查使用 `dart format --output=none --set-exit-if-changed <文件或目录>`（现有 Melos `format-check` 脚本带有修改参数，不应视为只读检查）。
 
 ## 修改约定
 
-- 默认仅在 Rust 实现（`apps/cli/`、`crates/`）中进行功能开发与缺陷修复；**除非特别要求，否则不要修改 `packages/` 下的 Dart 版本**。
+- 仅在 Rust 实现（`apps/cli/`、`crates/`）中进行功能开发与缺陷修复；**不要修改 `packages/` 下的 Dart 版本代码**（PR 中若包含 Dart 版本代码改动，`.github/workflows/reject-dart-pr.yml` 会自动回复固定说明并关闭 PR）。
 - 沿用相邻代码的结构和风格；在对应核心 crate 或共享包实现可复用逻辑，CLI 层负责参数及命令编排。
 - 修改命令参数、配置解析或发布行为时，核对现有示例及两种语言的相关文档；涉及破坏性变更时明确说明兼容性影响。
 - `distribute_options.yaml`（含 `release` 命令）已废弃：只为兼容 Dart 版保留现有行为和缺陷修复，不新增字段或功能；新配置放到 `.fastforge/`（项目）或 `~/.fastforge/`（本机），新的自动化能力放到工作流。

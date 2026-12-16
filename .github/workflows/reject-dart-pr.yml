@@ -1,0 +1,92 @@
+name: Reject Dart Changes
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  reject-dart-changes:
+    name: Check for Dart changes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check changed files and close PR if Dart code is modified
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            if (!pr || pr.state !== 'open') {
+              core.info('Pull request is not open; skipping.');
+              return;
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+
+            const isBlockedDartFile = (filename) =>
+              filename.startsWith('packages/') ||
+              (filename.endsWith('.dart') &&
+                !filename.startsWith('examples/') &&
+                !filename.startsWith('fixtures/'));
+
+            const matched = files
+              .map((file) => file.filename)
+              .filter(isBlockedDartFile);
+
+            if (matched.length === 0) {
+              core.info('No Dart implementation files were modified.');
+              return;
+            }
+
+            const preview = matched
+              .slice(0, 20)
+              .map((filename) => `- \`${filename}\``)
+              .join('\n');
+            const more =
+              matched.length > 20
+                ? `\n- ...and ${matched.length - 20} more file(s)`
+                : '';
+
+            const body = [
+              'Thank you for your contribution!',
+              '',
+              'The Dart implementation under `packages/` is deprecated and no longer accepts changes. Active development of Fastforge has moved to the native Rust CLI (`apps/cli/` and `crates/`).',
+              '',
+              'This pull request has been automatically closed because it modifies Dart implementation files:',
+              '',
+              `${preview}${more}`,
+              '',
+              'Please submit a new pull request targeting the Rust implementation instead.',
+              '',
+              '---',
+              '',
+              '感谢你的贡献！',
+              '',
+              '`packages/` 下的 Dart 版本已停止维护，不再接受代码修改。Fastforge 当前主力实现已迁移至 Rust 原生 CLI（`apps/cli/` 与 `crates/`）。',
+              '',
+              '由于本 PR 包含对 Dart 版本代码的改动，已自动关闭。请针对 Rust 实现重新提交 PR。',
+            ].join('\n');
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+              body,
+            });
+
+            await github.rest.pulls.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              state: 'closed',
+            });
+
+            core.setFailed(
+              `Pull request #${pr.number} modifies deprecated Dart files (${matched.length} file(s)) and was automatically closed.`
+            );
