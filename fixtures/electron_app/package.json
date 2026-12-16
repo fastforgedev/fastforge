@@ -8,6 +8,6 @@
     "package": "electron-builder --dir"
   },
   "devDependencies": {
-    "electron": "^35.0.0"
+    "electron": "^45.7.0"
   }
 }
