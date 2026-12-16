@@ -13,6 +13,7 @@ use std::thread;
 use std::time::Duration;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_HTTPS_REDIRECTS: usize = 10;
 
 /// HTTP client used by every publisher.
 ///
@@ -23,6 +24,31 @@ pub(crate) fn http_client() -> Result<Client, PublishError> {
     Client::builder()
         .timeout(None)
         .connect_timeout(CONNECT_TIMEOUT)
+        .build()
+        .map_err(to_publish_error)
+}
+
+/// Redirect policy that allows HTTPS redirects (up to [`MAX_HTTPS_REDIRECTS`])
+/// and rejects any downgrade or redirect to a non-HTTPS URL.
+pub(crate) fn https_only_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= MAX_HTTPS_REDIRECTS {
+            attempt.error("too many redirects")
+        } else if attempt.url().scheme() != "https" {
+            attempt.error("refusing redirect to non-HTTPS URL")
+        } else {
+            attempt.follow()
+        }
+    })
+}
+
+/// HTTP client restricted to HTTPS requests and HTTPS-only redirects.
+pub(crate) fn https_only_http_client() -> Result<Client, PublishError> {
+    Client::builder()
+        .timeout(None)
+        .connect_timeout(CONNECT_TIMEOUT)
+        .https_only(true)
+        .redirect(https_only_redirect_policy())
         .build()
         .map_err(to_publish_error)
 }

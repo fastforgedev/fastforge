@@ -1,10 +1,12 @@
 use crate::analyzer::{AnalyzeConfig, AndroidApkAnalyzer, AppAnalyzer, IOSIpaAnalyzer};
 use crate::publisher::common::{
-    argument, artifact_path, file_name, file_part, http_client, required_env, to_publish_error,
+    argument, artifact_path, file_name, file_part, http_client, https_only_http_client,
+    required_env, to_publish_error,
 };
 use fastforge_core::{
     AppPublisher, PublishConfig, PublishError, PublishProgressCallback, PublishResult,
 };
+use reqwest::Url;
 use reqwest::blocking::Client;
 use reqwest::blocking::multipart::Form;
 use serde::Deserialize;
@@ -15,7 +17,7 @@ pub struct FirPublisher;
 
 const PUBLISHER_NAME: &str = "fir";
 const ENV_FIR_API_TOKEN: &str = "FIR_API_TOKEN";
-const FIR_APPS_URL: &str = "http://api.bq04.com/apps";
+const FIR_APPS_URL: &str = "https://api.bq04.com/apps";
 
 #[derive(Debug, Deserialize)]
 struct FirAppData {
@@ -85,10 +87,11 @@ impl AppPublisher for FirPublisher {
         let artifact_path = artifact_path(config)?;
         let app_package = resolve_app_package(config, artifact_path)?;
 
-        let client = http_client()?;
-        let app_data = get_upload_cert(&client, &api_token, &app_package)?;
+        let auth_client = https_only_http_client()?;
+        let app_data = get_upload_cert(&auth_client, &api_token, &app_package)?;
+        let upload_client = http_client()?;
         let release_id = upload_binary(
-            &client,
+            &upload_client,
             artifact_path,
             &app_data.cert.binary,
             &app_package,
@@ -201,11 +204,33 @@ fn app_package_from_analysis(platform: &str, data: &Value) -> AppPackage {
     }
 }
 
+fn ensure_https_url(url: &str) -> Result<Url, PublishError> {
+    let parsed = Url::parse(url).map_err(|error| {
+        PublishError::General(format!("Invalid fir endpoint URL '{url}': {error}"))
+    })?;
+    if parsed.scheme() != "https" {
+        return Err(PublishError::General(format!(
+            "Refusing to send fir credentials over non-HTTPS URL: {url}"
+        )));
+    }
+    Ok(parsed)
+}
+
 fn get_upload_cert(
     client: &Client,
     api_token: &str,
     app_package: &AppPackage,
 ) -> Result<FirAppData, PublishError> {
+    get_upload_cert_at(client, FIR_APPS_URL, api_token, app_package)
+}
+
+fn get_upload_cert_at(
+    client: &Client,
+    endpoint_url: &str,
+    api_token: &str,
+    app_package: &AppPackage,
+) -> Result<FirAppData, PublishError> {
+    let url = ensure_https_url(endpoint_url)?;
     let body = json!({
         "type": app_package.platform,
         "bundle_id": app_package.identifier,
@@ -213,7 +238,7 @@ fn get_upload_cert(
     });
 
     let response = client
-        .post(FIR_APPS_URL)
+        .post(url)
         .json(&body)
         .send()
         .map_err(to_publish_error)?;
@@ -288,6 +313,122 @@ fn infer_platform(path: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::publisher::common::https_only_redirect_policy;
+    use std::io::{self, Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    #[test]
+    fn fir_apps_url_uses_https() {
+        let parsed = Url::parse(FIR_APPS_URL).expect("FIR_APPS_URL must be a valid URL");
+        assert_eq!(parsed.scheme(), "https");
+        assert_eq!(parsed.host_str(), Some("api.bq04.com"));
+        assert_eq!(parsed.path(), "/apps");
+    }
+
+    #[test]
+    fn ensure_https_url_rejects_non_https_schemes() {
+        assert!(ensure_https_url("https://api.bq04.com/apps").is_ok());
+
+        for bad in [
+            "http://api.bq04.com/apps",
+            "http://127.0.0.1:8080/apps",
+            "ftp://api.bq04.com/apps",
+            "not-a-url",
+        ] {
+            assert!(
+                ensure_https_url(bad).is_err(),
+                "expected non-HTTPS or invalid URL to fail: {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn get_upload_cert_and_auth_client_reject_http_without_connecting() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let http_url = format!("http://{addr}/apps");
+
+        let client = https_only_http_client().unwrap();
+        let package = AppPackage {
+            platform: "android".to_string(),
+            identifier: "com.example.app".to_string(),
+            name: "Example".to_string(),
+            version: "1.0.0".to_string(),
+            build_number: "1".to_string(),
+        };
+
+        let cert_err = get_upload_cert_at(&client, &http_url, "dummy-token", &package).unwrap_err();
+        assert!(
+            cert_err.to_string().contains("non-HTTPS"),
+            "unexpected error: {cert_err}"
+        );
+
+        let client_err = client
+            .post(&http_url)
+            .json(&json!({ "api_token": "dummy-token" }))
+            .send()
+            .unwrap_err();
+        assert!(
+            client_err.is_builder() || client_err.to_string().contains("HTTPS"),
+            "expected https_only client rejection, got: {client_err}"
+        );
+
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock,
+            "plain HTTP listener should never receive a connection"
+        );
+    }
+
+    #[test]
+    fn https_only_redirect_policy_blocks_http_downgrade() {
+        let target_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        target_listener.set_nonblocking(true).unwrap();
+        let target_addr = target_listener.local_addr().unwrap();
+
+        let redirector = TcpListener::bind("127.0.0.1:0").unwrap();
+        let redirector_addr = redirector.local_addr().unwrap();
+
+        let server = thread::spawn(move || {
+            let (mut stream, _) = redirector.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let response = format!(
+                "HTTP/1.1 307 Temporary Redirect\r\n\
+                 Location: http://{target_addr}/apps\r\n\
+                 Content-Length: 0\r\n\
+                 Connection: close\r\n\r\n"
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+            stream.flush().unwrap();
+        });
+
+        let client = Client::builder()
+            .redirect(https_only_redirect_policy())
+            .build()
+            .unwrap();
+        let err = client
+            .post(format!("http://{redirector_addr}/apps"))
+            .json(&json!({ "api_token": "dummy-token" }))
+            .send()
+            .unwrap_err();
+
+        server.join().unwrap();
+
+        assert!(err.is_redirect(), "expected redirect error, got: {err}");
+        let chain = format!("{err:?}");
+        assert!(
+            chain.contains("refusing redirect to non-HTTPS URL"),
+            "unexpected redirect error chain: {chain}"
+        );
+        assert_eq!(
+            target_listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock,
+            "HTTP redirect target should never receive a connection"
+        );
+    }
 
     #[test]
     fn reads_identity_from_analysis() {
