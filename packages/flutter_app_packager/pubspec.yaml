@@ -4,7 +4,9 @@ version: 0.6.13
 homepage: https://github.com/fastforgedev/fastforge
 
 environment:
-  sdk: ">=2.16.0 <4.0.0"
+  sdk: ">=3.6.0 <4.0.0"
+
+resolution: workspace
 
 dependencies:
   archive: ^3.6.1

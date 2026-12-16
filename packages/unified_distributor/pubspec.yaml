@@ -11,7 +11,9 @@ platforms:
   windows:
 
 environment:
-  sdk: ">=2.16.0 <4.0.0"
+  sdk: ">=3.6.0 <4.0.0"
+
+resolution: workspace
 
 dependencies:
   ansicolor: ^2.0.1

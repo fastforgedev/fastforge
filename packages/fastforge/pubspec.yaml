@@ -11,7 +11,9 @@ platforms:
   windows:
 
 environment:
-  sdk: ">=2.16.0 <4.0.0"
+  sdk: ">=3.6.0 <4.0.0"
+
+resolution: workspace
 
 dependencies:
   unified_distributor: ^0.2.14

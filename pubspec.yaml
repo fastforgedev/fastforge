@@ -2,7 +2,64 @@ name: fastforge_workspace
 publish_to: "none"
 
 environment:
-  sdk: ">=2.16.0 <4.0.0"
+  sdk: ^3.9.0
+
+workspace:
+  - examples/custom_binary_name
+  - examples/desktop_flavors
+  - examples/hello_world
+  - examples/multiple_flavors
+  - packages/fastforge
+  - packages/flutter_app_builder
+  - packages/flutter_app_packager
+  - packages/flutter_app_publisher
+  - packages/flutter_distributor
+  - packages/parse_app_package
+  - packages/shell_executor
+  - packages/shell_uikit
+  - packages/unified_distributor
 
 dev_dependencies:
-  melos: ^6.0.0
+  melos: ^8.11.0
+
+melos:
+  repository: https://github.com/fastforgedev/fastforge
+
+  scripts:
+    analyze:
+      exec: flutter analyze --fatal-infos
+      description: Run `flutter analyze` for all packages.
+
+    test:
+      exec: flutter test
+      description: Run `flutter test` for a specific package.
+      packageFilters:
+        dirExists:
+          - test
+
+    format:
+      exec: dart format . --fix
+      description: Run `dart format` for all packages.
+
+    format-check:
+      exec: dart format . --fix --set-exit-if-changed
+      description: Run `dart format` checks for all packages.
+
+    fix:
+      exec: dart fix . --apply
+      description: Run `dart fix` for all packages.
+
+    dependency_validator:
+      exec: flutter pub run dependency_validator
+      packageFilters:
+        dependsOn:
+          - dependency_validator
+
+    activate:
+      run: melos exec --scope="fastforge" -- dart pub global activate -s path .
+
+    build_apk:
+      run: melos exec --scope="hello_world" -- fastforge release --name dev --jobs android-apk --skip-clean
+
+    build_ipa:
+      run: melos exec --scope="hello_world" -- fastforge release --name dev --jobs ios-ipa --skip-clean

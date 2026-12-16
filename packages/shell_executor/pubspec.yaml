@@ -5,7 +5,9 @@ homepage: https://fastforge.dev
 repository: https://github.com/fastforgedev/fastforge/tree/main/packages/shell_executor
 
 environment:
-  sdk: ">=2.16.0 <4.0.0"
+  sdk: ">=3.6.0 <4.0.0"
+
+resolution: workspace
 
 dev_dependencies:
   dependency_validator: ^3.0.0
