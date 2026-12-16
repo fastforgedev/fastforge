@@ -23,7 +23,7 @@ class DesktopFlavorsApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String activeFlavor = appFlavor ?? 'default';
+    const String activeFlavor = appFlavor ?? 'default';
     return MaterialApp(
       title: 'Desktop Flavors ($activeFlavor)',
       theme: ThemeData(
@@ -31,7 +31,7 @@ class DesktopFlavorsApp extends StatelessWidget {
           seedColor: _seedColorForFlavor(appFlavor),
         ),
       ),
-      home: FlavorHomePage(flavor: activeFlavor),
+      home: const FlavorHomePage(flavor: activeFlavor),
     );
   }
 }

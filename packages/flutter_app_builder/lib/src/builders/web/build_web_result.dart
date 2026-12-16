@@ -11,7 +11,7 @@ class BuildWebResultResolver extends BuildResultResolver {
 }
 
 class BuildWebResult extends BuildResult {
-  BuildWebResult(BuildConfig config) : super(config);
+  BuildWebResult(super.config);
 
   @override
   Directory get outputDirectory {

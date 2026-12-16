@@ -18,7 +18,7 @@ class BuildWindowsResultResolver extends BuildResultResolver {
 }
 
 class BuildWindowsResult extends BuildResult {
-  BuildWindowsResult(BuildConfig config) : super(config);
+  BuildWindowsResult(super.config);
 
   FlutterVersion? _flutterVersion;
 

@@ -19,7 +19,7 @@ class BuildIosResultResolver extends BuildResultResolver {
 }
 
 class BuildIosResult extends BuildResult {
-  BuildIosResult(BuildConfig config) : super(config);
+  BuildIosResult(super.config);
 
   @override
   Directory get outputDirectory {

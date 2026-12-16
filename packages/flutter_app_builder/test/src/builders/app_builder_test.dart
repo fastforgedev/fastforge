@@ -97,7 +97,7 @@ class _TestBuildResultResolver extends BuildResultResolver {
 }
 
 class _TestBuildResult extends BuildResult {
-  _TestBuildResult(BuildConfig config) : super(config);
+  _TestBuildResult(super.config);
 
   @override
   Directory get outputDirectory => Directory.current;

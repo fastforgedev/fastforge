@@ -63,7 +63,7 @@ class _BuildOhosHapResultResolver extends BuildResultResolver {
 }
 
 class _BuildOhosHapResult extends BuildResult {
-  _BuildOhosHapResult(BuildConfig config) : super(config);
+  _BuildOhosHapResult(super.config);
 
   @override
   Directory get outputDirectory {
@@ -105,7 +105,7 @@ List<File> _resolveOutputFiles(
 }
 
 class _BuildOhosAppResult extends BuildResult {
-  _BuildOhosAppResult(BuildConfig config) : super(config);
+  _BuildOhosAppResult(super.config);
 
   @override
   Directory get outputDirectory {

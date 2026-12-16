@@ -71,7 +71,7 @@ class _BuildAndroidAabResultResolver extends BuildResultResolver {
 }
 
 class _BuildAndroidAabResult extends BuildResult {
-  _BuildAndroidAabResult(BuildConfig config) : super(config);
+  _BuildAndroidAabResult(super.config);
 
   @override
   Directory get outputDirectory {
@@ -100,7 +100,7 @@ class _BuildAndroidApkResultResolver extends BuildResultResolver {
 }
 
 class _BuildAndroidApkResult extends BuildResult {
-  _BuildAndroidApkResult(BuildConfig config) : super(config);
+  _BuildAndroidApkResult(super.config);
 
   @override
   Directory get outputDirectory {

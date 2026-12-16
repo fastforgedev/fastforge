@@ -11,7 +11,7 @@ class BuildLinuxResultResolver extends BuildResultResolver {
 }
 
 class BuildLinuxResult extends BuildResult {
-  BuildLinuxResult(BuildConfig config) : super(config);
+  BuildLinuxResult(super.config);
 
   String? _arch;
 

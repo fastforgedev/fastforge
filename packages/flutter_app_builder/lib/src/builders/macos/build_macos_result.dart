@@ -17,7 +17,7 @@ class BuildMacOsResultResolver extends BuildResultResolver {
 }
 
 class BuildMacOsResult extends BuildResult {
-  BuildMacOsResult(BuildConfig config) : super(config);
+  BuildMacOsResult(super.config);
 
   @override
   Directory get outputDirectory {

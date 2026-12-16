@@ -7,13 +7,13 @@ const kEnvGithubRepository = 'GITHUB_REPOSITORY';
 
 class PublishGithubConfig extends PublishConfig {
   PublishGithubConfig({
-    String? appVersion,
+    super.appVersion,
     required this.token,
     required this.repository,
     this.releaseTitle,
     this.releaseDraft = false,
     this.releasePrerelease = false,
-  }) : super(appVersion: appVersion);
+  });
 
   /// Parse GitHub configuration from environment variables and publish arguments.
   ///
