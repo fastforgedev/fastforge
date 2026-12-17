@@ -925,6 +925,160 @@ fn run(cmd: &mut Command) -> Result<(), PackageError> {
     Ok(())
 }
 
+/// Extracts `/f <certificate>` and optional `/p <password>` from custom
+/// `signtool_options` (matching `/f`, `-f`, `/p`, `-p` case-insensitively).
+fn extract_signtool_pfx(options: &str) -> Result<Option<(String, Option<String>)>, PackageError> {
+    let args = split_signing_options(options)?;
+    let mut cert: Option<String> = None;
+    let mut password: Option<String> = None;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if arg.eq_ignore_ascii_case("/f") || arg.eq_ignore_ascii_case("-f") {
+            if let Some(value) = iter.next()
+                && !value.trim().is_empty()
+            {
+                cert = Some(value.clone());
+            }
+        } else if (arg.eq_ignore_ascii_case("/p") || arg.eq_ignore_ascii_case("-p"))
+            && let Some(value) = iter.next()
+        {
+            password = Some(value.clone());
+        }
+    }
+    Ok(cert.map(|c| (c, password)))
+}
+
+/// Resolves the PFX certificate path and password that will be used to sign
+/// the MSIX package, returning `None` when signing is disabled (`store: true`
+/// or `sign_msix: false`) or no PFX file is configured.
+fn resolve_signing_pfx(
+    packager: Option<&WindowsMsixPackager>,
+    mc: &MsixMakeConfig,
+    config: &PackageConfig,
+    raw: &RawPackaging,
+) -> Result<Option<(String, Option<String>)>, PackageError> {
+    if is_true(&mc.store) || is_false(&mc.sign_msix) {
+        return Ok(None);
+    }
+    if let Some(signtool_options) = mc
+        .signtool_options
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        return extract_signtool_pfx(signtool_options);
+    }
+    let cert = packager
+        .and_then(|p| p.certificate_path.clone())
+        .or_else(|| raw.value("MSIX_CERTIFICATE_PATH"))
+        .or_else(|| config.env_var("MSIX_CERTIFICATE_PATH"))
+        .or_else(|| mc.certificate_path.clone())
+        .filter(|s| !s.trim().is_empty());
+    let password = packager
+        .and_then(|p| p.certificate_password.clone())
+        .or_else(|| raw.value("MSIX_CERTIFICATE_PASSWORD"))
+        .or_else(|| config.env_var("MSIX_CERTIFICATE_PASSWORD"))
+        .or_else(|| mc.certificate_password.clone());
+    Ok(cert.map(|c| (c, password)))
+}
+
+/// Reads the signing certificate's `Subject` Distinguished Name from a PFX
+/// file on Windows using .NET's `X509Certificate2Collection`.
+///
+/// Paths and passwords are passed through environment variables to avoid
+/// PowerShell quoting or injection issues.
+#[cfg(windows)]
+fn read_pfx_subject(cert_path: &str, password: Option<&str>) -> Option<String> {
+    if !Path::new(cert_path).is_file() {
+        return None;
+    }
+    const SCRIPT: &str = concat!(
+        "$ErrorActionPreference = 'Stop'; ",
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ",
+        "$col = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection; ",
+        "$col.Import($env:FASTFORGE_MSIX_CERT_PATH, $env:FASTFORGE_MSIX_CERT_PASSWORD, ",
+        "[System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::DefaultKeySet); ",
+        "$cert = $col | Where-Object { $_.HasPrivateKey } | Select-Object -First 1; ",
+        "if (-not $cert) { $cert = $col | Select-Object -First 1 }; ",
+        "if ($cert) { Write-Output $cert.Subject }"
+    );
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .env("FASTFORGE_MSIX_CERT_PATH", cert_path)
+        .env("FASTFORGE_MSIX_CERT_PASSWORD", password.unwrap_or_default())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let subject = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if subject.is_empty() {
+        None
+    } else {
+        Some(subject)
+    }
+}
+
+#[cfg(not(windows))]
+fn read_pfx_subject(_cert_path: &str, _password: Option<&str>) -> Option<String> {
+    None
+}
+
+fn resolve_publisher_with<F>(
+    raw: &RawPackaging,
+    config: &PackageConfig,
+    mc: &MsixMakeConfig,
+    read_cert_subject: F,
+) -> String
+where
+    F: FnOnce() -> Option<String>,
+{
+    raw.value("MSIX_PUBLISHER")
+        .or_else(|| config.env_var("MSIX_PUBLISHER"))
+        .or_else(|| mc.publisher.clone())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| read_cert_subject().filter(|s| !s.trim().is_empty()))
+        .unwrap_or_else(|| "CN=Publisher".into())
+}
+
+fn is_publisher_mismatch_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("0x8007000b") || lower.contains("-2147024885")
+}
+
+fn annotate_signtool_error(
+    error: PackageError,
+    manifest_publisher: Option<&str>,
+    cert_subject: Option<&str>,
+) -> PackageError {
+    match error {
+        PackageError::CommandFailed { command, stderr } if is_publisher_mismatch_error(&stderr) => {
+            let mut hint = String::from(
+                "\nHint: SignTool error 0x8007000b (-2147024885) usually means the \
+                 <Identity Publisher=\"...\"/> in AppxManifest.xml does not match the \
+                 signing certificate's Subject DN.",
+            );
+            if let Some(publisher) = manifest_publisher {
+                hint.push_str(&format!("\n  - AppxManifest Publisher : {publisher}"));
+            }
+            if let Some(subject) = cert_subject {
+                hint.push_str(&format!("\n  - Certificate Subject    : {subject}"));
+            }
+            hint.push_str(
+                "\n  - For Microsoft Store uploads: set `store: true` (or `sign_msix: false`) \
+                 so local signing is skipped (Microsoft Store signs the package).\n  \
+                 - For local/sideloaded installs: set `publisher` / `MSIX_PUBLISHER` to the \
+                 exact certificate Subject (check via `(Get-PfxCertificate <cert.pfx>).Subject` \
+                 in PowerShell), or omit `publisher` so Fastforge reads it from the PFX.",
+            );
+            PackageError::CommandFailed {
+                command,
+                stderr: format!("{stderr}{hint}"),
+            }
+        }
+        other => other,
+    }
+}
+
 /// Stage the bundle and resolve the native metadata before invoking SDK tools.
 /// `project` is a native project's `Package.appxmanifest`: it supplies the
 /// identity defaults below legacy settings and, without a raw manifest, the
@@ -950,11 +1104,12 @@ fn prepare_package(
         .display_name
         .or_else(|| raw.settings.display_name.clone());
     mc.identity_name = mc.identity_name.or_else(|| raw.settings.app_id.clone());
-    let publisher = raw
-        .value("MSIX_PUBLISHER")
-        .or_else(|| config.env_var("MSIX_PUBLISHER"))
-        .or_else(|| mc.publisher.clone())
-        .unwrap_or_else(|| "CN=Publisher".into());
+    let publisher = resolve_publisher_with(raw, config, &mc, || {
+        resolve_signing_pfx(None, &mc, config, raw)
+            .ok()
+            .flatten()
+            .and_then(|(cert, pwd)| read_pfx_subject(&cert, pwd.as_deref()))
+    });
     let manifest = MsixManifest::resolve(
         &mc,
         config,
@@ -1117,7 +1272,7 @@ impl WindowsMsixPackager {
             ]);
             raw.apply_env(&mut command, config);
             run(&mut command)?;
-            self.sign_natively(&mc, config, &raw, output_file)
+            self.sign_natively(&mc, config, &raw, &pkg_dir, output_file)
         })();
         if result.is_ok() {
             std::fs::remove_dir_all(&pkg_dir).ok();
@@ -1130,6 +1285,7 @@ impl WindowsMsixPackager {
         mc: &MsixMakeConfig,
         config: &PackageConfig,
         raw: &RawPackaging,
+        pkg_dir: &Path,
         output_file: &Path,
     ) -> Result<(), PackageError> {
         if is_true(&mc.store) {
@@ -1157,7 +1313,7 @@ impl WindowsMsixPackager {
             .or_else(|| config.env_var("MSIX_CERTIFICATE_PASSWORD"))
             .or_else(|| mc.certificate_password.clone());
 
-        if let Some(signtool_options) = &mc.signtool_options {
+        let sign_result = if let Some(signtool_options) = &mc.signtool_options {
             let mut args: Vec<String> = vec!["sign".to_string()];
             args.extend(split_signing_options(signtool_options)?);
             args.push(output_file.display().to_string());
@@ -1198,8 +1354,20 @@ impl WindowsMsixPackager {
                  and MSIX_CERTIFICATE_PASSWORD in the environment.",
                 output_file.display()
             );
-            Ok(())
-        }
+            return Ok(());
+        };
+
+        sign_result.map_err(|err| {
+            let manifest_publisher = AppxManifest::load(&pkg_dir.join("AppxManifest.xml"))
+                .ok()
+                .and_then(|m| m.publisher)
+                .or_else(|| raw.variables.get("MSIX_PUBLISHER").cloned());
+            let cert_subject = resolve_signing_pfx(Some(self), mc, config, raw)
+                .ok()
+                .flatten()
+                .and_then(|(cert, pwd)| read_pfx_subject(&cert, pwd.as_deref()));
+            annotate_signtool_error(err, manifest_publisher.as_deref(), cert_subject.as_deref())
+        })
     }
 }
 
@@ -2055,5 +2223,154 @@ msix_config:
             resolve_windows_sdk_tool_with("missingtool", None, &[primary, secondary], "x86_64"),
             PathBuf::from("missingtool")
         );
+    }
+
+    #[test]
+    fn extract_signtool_pfx_parses_quoted_paths_and_passwords() {
+        assert_eq!(
+            extract_signtool_pfx(r#"/fd SHA256 /F "C:\my certs\dev.pfx" /P "s3cr3t pass""#)
+                .unwrap(),
+            Some((
+                r"C:\my certs\dev.pfx".to_string(),
+                Some("s3cr3t pass".to_string()),
+            ))
+        );
+        assert_eq!(
+            extract_signtool_pfx("-f cert.pfx").unwrap(),
+            Some(("cert.pfx".to_string(), None))
+        );
+        assert_eq!(
+            extract_signtool_pfx("/fd SHA256 /sha1 deadbeef").unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn resolve_signing_pfx_skips_store_and_unsigned_and_respects_precedence() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut cfg = config(tmp.path(), "msix");
+        let root = tmp.path().join("stage");
+        let raw = RawPackaging::new(
+            tmp.path().join("packaging/msix"),
+            ProjectSettings::default(),
+            &cfg,
+            &root,
+        )
+        .unwrap();
+
+        let store_mc = MsixMakeConfig {
+            store: Some("true".into()),
+            certificate_path: Some("cert.pfx".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_signing_pfx(None, &store_mc, &cfg, &raw).unwrap(),
+            None
+        );
+
+        let unsigned_mc = MsixMakeConfig {
+            sign_msix: Some("false".into()),
+            certificate_path: Some("cert.pfx".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_signing_pfx(None, &unsigned_mc, &cfg, &raw).unwrap(),
+            None
+        );
+
+        let mc = MsixMakeConfig {
+            certificate_path: Some("from-yaml.pfx".into()),
+            certificate_password: Some("yaml-pwd".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_signing_pfx(None, &mc, &cfg, &raw).unwrap(),
+            Some(("from-yaml.pfx".into(), Some("yaml-pwd".into())))
+        );
+
+        cfg.environment
+            .insert("MSIX_CERTIFICATE_PATH".into(), "from-env.pfx".into());
+        assert_eq!(
+            resolve_signing_pfx(None, &mc, &cfg, &raw).unwrap(),
+            Some(("from-env.pfx".into(), Some("yaml-pwd".into())))
+        );
+
+        let packager = WindowsMsixPackager {
+            certificate_path: Some("from-packager.pfx".into()),
+            certificate_password: Some("packager-pwd".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_signing_pfx(Some(&packager), &mc, &cfg, &raw).unwrap(),
+            Some(("from-packager.pfx".into(), Some("packager-pwd".into())))
+        );
+    }
+
+    #[test]
+    fn resolve_publisher_falls_back_to_pfx_subject_then_default() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = config(tmp.path(), "msix");
+        let root = tmp.path().join("stage");
+        let raw = RawPackaging::new(
+            tmp.path().join("packaging/msix"),
+            ProjectSettings::default(),
+            &cfg,
+            &root,
+        )
+        .unwrap();
+
+        // Explicit make_config publisher wins over certificate Subject.
+        let explicit_mc = MsixMakeConfig {
+            publisher: Some("CN=Explicit".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_publisher_with(&raw, &cfg, &explicit_mc, || Some("CN=FromPfx".into())),
+            "CN=Explicit"
+        );
+
+        // Blank or omitted publisher uses the PFX certificate Subject.
+        let blank_mc = MsixMakeConfig {
+            publisher: Some("   ".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_publisher_with(&raw, &cfg, &blank_mc, || {
+                Some("CN=My Company, O=My Company, C=CN".into())
+            }),
+            "CN=My Company, O=My Company, C=CN"
+        );
+
+        // Without any publisher or PFX Subject, fall back to CN=Publisher.
+        assert_eq!(
+            resolve_publisher_with(&raw, &cfg, &MsixMakeConfig::default(), || None),
+            "CN=Publisher"
+        );
+    }
+
+    #[test]
+    fn annotate_signtool_error_adds_hint_for_0x8007000b_only() {
+        let mismatch = PackageError::CommandFailed {
+            command: "signtool.exe".into(),
+            stderr: "Error information: \"Error: SignerSign() failed.\" (-2147024885/0x8007000b)"
+                .into(),
+        };
+        let annotated = annotate_signtool_error(
+            mismatch,
+            Some("CN=Publisher"),
+            Some("CN=Acme Corp, O=Acme Corp, C=US"),
+        );
+        let msg = annotated.to_string();
+        assert!(msg.contains("0x8007000b"), "{msg}");
+        assert!(msg.contains("CN=Publisher"), "{msg}");
+        assert!(msg.contains("CN=Acme Corp, O=Acme Corp, C=US"), "{msg}");
+        assert!(msg.contains("store: true"), "{msg}");
+
+        let other = PackageError::CommandFailed {
+            command: "signtool.exe".into(),
+            stderr: "SignTool Error: File not found".into(),
+        };
+        let unchanged = annotate_signtool_error(other, Some("CN=Publisher"), None);
+        assert!(!unchanged.to_string().contains("Hint:"));
     }
 }

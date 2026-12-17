@@ -97,7 +97,7 @@ Name: "{autoprograms}\${APP_DISPLAY_NAME}"; Filename: "{app}\${EXECUTABLE_NAME}"
 
 将原生清单放在 `msix/AppxManifest.xml`；没有该文件时，构建输出或 `files/` 覆盖层中已有的 `AppxManifest.xml` 会被保留，不再生成清单。这个文件中的变量值会自动进行 XML 转义，XML 标记保持原样。使用 `${APP_ID}` 作为应用标识、`${PACKAGE_VERSION}` 作为四段版本、`${PACKAGE_ARCH}` 作为架构、`${EXECUTABLE_NAME}` 作为可执行文件名、`${MSIX_PUBLISHER}` 作为发布者。标识需符合 MSIX 命名规则，例如不含下划线的 `dev.example.demo`。
 
-未提供的元数据依次从旧配置、`project:` 和默认值生成。默认标识为 `com.flutter.<去掉下划线的应用名>`，版本为 `a.b.c.0`，不使用构建号。发布者默认为 `CN=Publisher`，应通过 `MSIX_PUBLISHER` 设置为与签名证书或商店身份一致的值。图标依次取 `logo_path`、`project.icon`、Flutter runner 图标或占位图；已提供的图标优先于自动生成：清单引用的每个 `Assets\*.png`，若构建输出或覆盖层已提供则保留，若构建输出只带 `scale-` 限定的变体（如 `StoreLogo.scale-200.png`）则复制最高缩放的变体，否则按磁贴尺寸生成（`Wide310x150Logo`、`Square71x71Logo`、`Square310x310Logo`、`LockScreenLogo`，或文件名中的 `<宽>x<高>`）。
+未提供的元数据依次从旧配置、`project:` 和默认值生成。默认标识为 `com.flutter.<去掉下划线的应用名>`，版本为 `a.b.c.0`，不使用构建号。未显式设置 `MSIX_PUBLISHER` / `publisher` 时，若在 Windows 上配置了 PFX 签名证书（`certificate_path` / `MSIX_CERTIFICATE_PATH` 或 `signtool_options` 中的 `/f`），会自动读取该证书的 `Subject` 作为发布者，否则回退为 `CN=Publisher`。图标依次取 `logo_path`、`project.icon`、Flutter runner 图标或占位图；已提供的图标优先于自动生成：清单引用的每个 `Assets\*.png`，若构建输出或覆盖层已提供则保留，若构建输出只带 `scale-` 限定的变体（如 `StoreLogo.scale-200.png`）则复制最高缩放的变体，否则按磁贴尺寸生成（`Wide310x150Logo`、`Square71x71Logo`、`Square310x310Logo`、`LockScreenLogo`，或文件名中的 `<宽>x<高>`）。
 
 ### 原生 .NET 项目
 
