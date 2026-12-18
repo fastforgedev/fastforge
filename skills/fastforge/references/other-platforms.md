@@ -1,11 +1,68 @@
-# Windows / Linux / Web / OpenHarmony / custom packaging
+# Desktop (Cargo / Rune / Flutter), Web, OpenHarmony & custom packaging
 
-All of these route through Flutter Builder (`pubspec.yaml` projects only; a
-project without `pubspec.yaml` errors for these platforms) and are available
-from the CLI and the `fastforgedev/actions/package` action. Host restrictions: Windows
-builds run on Windows, Linux builds on Linux; web and ohos builds run on any
-host with their toolchain. On the wrong host the target is skipped with a
-warning (exit 0).
+Desktop targets (`macos`, `windows`, `linux`) route to **Flutter Builder**
+(`pubspec.yaml`), **Cargo Builder** (`Cargo.toml`, including Rune apps),
+**Go Builder** (`go.mod`), or **Electron Builder** (`package.json` with
+`electron`). Web and OpenHarmony targets route through Flutter Builder (or
+workflow `run:` steps for non-Flutter toolchains). Host restrictions: macOS
+builds run on macOS, Windows builds run on Windows, Linux builds run on Linux;
+web and ohos builds run on any host with their toolchain. On the wrong host a
+Flutter target is skipped with a warning (exit 0).
+
+## Rust / Cargo & Rune desktop apps
+
+Projects with `Cargo.toml` (and no `pubspec.yaml`) automatically use **Cargo
+Builder** on `macos`, `windows`, and `linux`:
+
+```bash
+fastforge package --targets dmg,pkg          # macOS
+fastforge package --targets exe,msix,zip     # Windows
+fastforge package --targets deb,rpm,appimage # Linux
+```
+
+Useful `build-args` (JSON string in `.fastforge/workflows/*.yml`, or comma-separated
+`--flutter-build-args` on the CLI): `manifest-path`, `package`, `bin`, `target`,
+`profile`, `features`, `all-features`, `no-default-features`, `locked`,
+`extra-flags`, `resources` (array of paths or `{ "src": "...", "dst": "..." }`),
+`info-plist`, `minimum-system-version`, and `sign-identity`.
+
+### Rune (`anomalyco/rune`) specifics
+
+Fastforge automatically detects Rune projects (`rune.toml`,
+`[package.metadata.rune]`, or a `rune` / `rune-ui` dependency) and reuses Rune
+bundle metadata so you rarely need to duplicate fields in
+`.fastforge/config.yaml`:
+
+- **Metadata precedence (low → high):** `Cargo.toml [package]` <
+  `Cargo.toml [package.metadata.rune.bundle]` < workspace `rune.toml [bundle]` <
+  package sibling `rune.toml [bundle]` < `.fastforge/config.yaml` (`project:`) <
+  explicit CLI / `build-args`.
+- **Automatic field mapping:** `name` → `display_name`, `id` → `app_id`,
+  `icon` → `icon` (resolved relative to the config file directory), `min_macos`
+  → macOS `LSMinimumSystemVersion` (defaults to **`13.0`** for Rune apps instead
+  of `11.0`), `resources` (strings, inline `{ src, dst }`, or `[[...resources]]`
+  tables) → bundled resources when `build-args.resources` is omitted, and
+  `usage_descriptions` / `mic` / `camera` / `copyright` / `category` → generated
+  macOS `Info.plist`.
+- **Linux (non-GTK):** Rune renders via Wayland/X11/Vulkan (`libxkbcommon`,
+  `libwayland-client`), not GTK. `fastforge init` generates a non-GTK
+  `.fastforge/packaging/linux/deb/control`
+  (`Depends: ${shlibs:Depends}, libxkbcommon0, libwayland-client0`) for Rune
+  projects; otherwise override `dependencies` in
+  `linux/packaging/deb/make_config.yaml`.
+- **Windows:** Prefer the MSVC toolchain (`x86_64-pc-windows-msvc`; MinGW GNU
+  needs `dlltool`) and add
+  `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` in
+  `src/main.rs` so release builds do not spawn a console window.
+- **Rune mobile & web outputs (Android / iOS / Web):** Cargo Builder handles
+  desktop targets directly. For Rune Android, iOS, or Web targets, run Rune's
+  own build command in a `.fastforge/workflows/*.yml` `run:` step (for example
+  `rune android build` for `.aab`/`.apk`, Xcode with `RuneView.xcframework` for
+  `.ipa`, or Rune's web/WASM build for a static output directory), then hand
+  the resulting artifact or directory to `fastforge publish` /
+  `fastforgedev/actions/publish` (e.g. `playstore`, `appstore`, `github`,
+  `vercel`, `firebase-hosting`, `s3`) or `fastforge googleplay` /
+  `fastforge appstore`.
 
 ## Windows — `exe`, `msix`, `zip`, `direct`
 

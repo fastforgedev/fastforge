@@ -1,10 +1,16 @@
 # `.fastforge/config.yaml`
 
-Registers App Store, AppGallery, and Google Play apps for the aggregated
+Configures optional project metadata (`project:`) for desktop/native builders
+and registers App Store, AppGallery, and Google Play apps for the aggregated
 `fastforge store` commands (`store list`, `store catalog pull|push`). Loaded from the
 current directory; a missing file is treated as empty.
 
 ```yaml
+project:
+  display_name: My App
+  app_id: com.example.myapp
+  icon: assets/icon.png
+
 stores:
   appstore:
     auth:
@@ -32,6 +38,21 @@ stores:
       - package_name: com.example.myapp
         track: production
 ```
+
+## Project metadata fields
+
+| Field | Description |
+| --- | --- |
+| `project.display_name` | Human-readable app name (used for macOS `.app`, installers, desktop entries) |
+| `project.app_id` | Reverse-DNS application / bundle identifier |
+| `project.icon` | Path to app icon (`.icns` or `.png`, converted automatically on macOS) |
+
+For Rust / Cargo projects, metadata falls back to `Cargo.toml` (`[package]`)
+and, for **Rune** apps, `[package.metadata.rune.bundle]` and `rune.toml`
+(`[bundle]`). Precedence from lowest to highest: `Cargo.toml [package]` <
+`Cargo.toml [package.metadata.rune.bundle]` < workspace `rune.toml [bundle]` <
+package sibling `rune.toml [bundle]` < `.fastforge/config.yaml` (`project:`) <
+explicit CLI / `build-args`.
 
 ## App Store fields
 

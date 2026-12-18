@@ -112,6 +112,7 @@ See [Getting Started](docs/en/getting-started.md), [CLI Reference](docs/en/cli.m
 | **Gradle** | Android | [Guide](docs/en/builders/gradle.md) |
 | **Xcode** | iOS, macOS (including CrossXcodeBuild) | [Guide](docs/en/builders/xcode.md) |
 | **.NET** | Windows (WinUI 3 / .NET) | [Guide](docs/en/builders/dotnet.md) |
+| **Cargo** | macOS, Windows, Linux (Rune, GPUI, Iced, egui, Slint, Dioxus) | [Guide](docs/en/builders/cargo.md) |
 | **Custom** | Any platform via custom build command | [Guide](docs/en/building.md) |
 
 ### Package Formats

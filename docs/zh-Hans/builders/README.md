@@ -44,7 +44,7 @@
 - 原生 Android Gradle 项目：使用 `fastforge package` 或工作流 package action。
 - 原生 iOS / macOS Xcode 项目：使用工作流 package action，以 `build-args` 提供工程参数。
 - 原生 Windows .NET 项目：使用工作流 package action，或 `fastforge package` 配合 `--flutter-build-args project=...`，见 [.NET Builder](dotnet.md)。
-- Rust / Cargo 桌面项目（GPUI、Iced、egui、Slint、Dioxus 等）：直接运行 `fastforge package --targets ...` 或使用工作流 package action，见 [Cargo Builder](cargo.md)。
+- Rust / Cargo 桌面项目（Rune、GPUI、Iced、egui、Slint、Dioxus 等）：直接运行 `fastforge package --targets ...` 或使用工作流 package action，见 [Cargo Builder](cargo.md)。
 - Go 桌面项目（Fyne、Gio、Wails、Ebitengine 等）：直接运行 `fastforge package --targets ...` 或使用工作流 package action，见 [Go Builder](go.md)。
 - Electron 桌面项目：直接运行 `fastforge package --targets ...` 或使用工作流 package action，见 [Electron Builder](electron.md)。
 - React Native 移动项目：直接运行 `fastforge package --targets apk,aab` 或 `--targets ipa`，或使用工作流 package action，见 [React Native Builder](react-native.md)。

@@ -18,8 +18,9 @@ description: >-
 # Fastforge
 
 Fastforge is a standalone CLI for building, packaging, analyzing, publishing,
-and operating app stores across Flutter and native projects (Android Gradle,
-iOS/macOS Xcode & CrossXcodeBuild, Windows .NET / WinUI 3).
+and operating app stores across Flutter, Rust/Cargo (Rune, GPUI, Iced, egui,
+Slint, Dioxus), Go, Electron, React Native, and native projects (Android
+Gradle, iOS/macOS Xcode & CrossXcodeBuild, Windows .NET / WinUI 3).
 
 ## Command map & references
 
@@ -68,9 +69,9 @@ iwr https://fastforge.dev/install.ps1 | iex
 - **Uninstall:** `https://fastforge.dev/uninstall.sh` / `uninstall.ps1`.
 - **Toolchain prerequisites:** Android SDK/Gradle (`aapt2` or `BUNDLETOOL` for
   APK/AAB analysis), macOS + Xcode (`xcrun` for iOS/macOS builds, DMG/`.app`
-  analysis, App Store upload), .NET SDK (native Windows), Flutter SDK (Flutter
-  projects), Firebase CLI (`firebase` / `firebase-hosting`), Vercel CLI
-  (`vercel`).
+  analysis, App Store upload), Rust/Cargo (Cargo & Rune desktop projects), .NET
+  SDK (native Windows), Flutter SDK (Flutter projects), Firebase CLI (`firebase`
+  / `firebase-hosting`), Vercel CLI (`vercel`).
 
 ## Building & packaging
 
@@ -79,11 +80,15 @@ Always run `fastforge` from the actual project root.
 ### Builder routing (`fastforge package` / `fastforgedev/actions/package`)
 
 1. Flutter project (`pubspec.yaml` in root) → **Flutter Builder**
-2. Native `macos` / `ios` → **Xcode Builder** (`xcodebuild`)
-3. Native Xcode project targeting `windows`/`linux`/`web`/`android`/`ohos` → **Xcode Builder** via CrossXcodeBuild
-4. Native `android` → **Gradle Builder**
-5. Native `windows` → **.NET Builder**
-6. `fastforge build` does no routing — it always runs Flutter Builder.
+2. Cargo project (`Cargo.toml` in root or `manifest-path`, including **Rune** `rune.toml` apps) targeting `macos`/`windows`/`linux` → **Cargo Builder** (see [references/other-platforms.md](references/other-platforms.md))
+3. Go project (`go.mod`) targeting `macos`/`windows`/`linux` → **Go Builder**
+4. Electron project (`package.json` with `electron`) targeting `macos`/`windows`/`linux` → **Electron Builder**
+5. React Native project (`package.json` with `react-native`) targeting `android`/`ios` → **React Native Builder**
+6. Native `macos` / `ios` → **Xcode Builder** (`xcodebuild`)
+7. Native Xcode project targeting `windows`/`linux`/`web`/`android`/`ohos` → **Xcode Builder** via CrossXcodeBuild
+8. Native `android` → **Gradle Builder**
+9. Native `windows` → **.NET Builder**
+10. `fastforge build` does no routing — it always runs Flutter Builder.
 
 ### Platform / format matrix
 
@@ -194,7 +199,7 @@ follow [references/catalog.md](references/catalog.md).
 
 ```text
 .fastforge/
-├── config.yaml      # store apps + auth for `fastforge store` (references/config.md)
+├── config.yaml      # project metadata + store apps/auth (references/config.md)
 ├── workflows/       # local workflow YAML files (references/workflow.md)
 └── stores/          # pulled store catalog data (references/catalog.md)
 ```

@@ -44,7 +44,7 @@ The current detection rules are intentionally simple. Run commands from the actu
 - Native Android Gradle projects: use `fastforge package` or the workflow package action.
 - Native iOS / macOS Xcode projects: use the workflow package action and pass project arguments through `build-args`.
 - Native Windows .NET projects: use the workflow package action, or `fastforge package` with `--flutter-build-args project=...`; see [.NET Builder](dotnet.md).
-- Rust / Cargo desktop projects (GPUI, Iced, egui, Slint, Dioxus, etc.): use `fastforge package --targets ...` directly or the workflow package action; see [Cargo Builder](cargo.md).
+- Rust / Cargo desktop projects (Rune, GPUI, Iced, egui, Slint, Dioxus, etc.): use `fastforge package --targets ...` directly or the workflow package action; see [Cargo Builder](cargo.md).
 - Go desktop projects (Fyne, Gio, Wails, Ebitengine, etc.): use `fastforge package --targets ...` directly or the workflow package action; see [Go Builder](go.md).
 - Electron desktop projects: use `fastforge package --targets ...` directly or the workflow package action; see [Electron Builder](electron.md).
 - React Native mobile projects: use `fastforge package --targets apk,aab` or `--targets ipa`, or the workflow package action; see [React Native Builder](react-native.md).

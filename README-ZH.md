@@ -112,6 +112,7 @@ fastforge workflow run .fastforge/workflows/release.yml
 | **Gradle** | Android | [文档](docs/zh-Hans/builders/gradle.md) |
 | **Xcode** | iOS、macOS（含 CrossXcodeBuild） | [文档](docs/zh-Hans/builders/xcode.md) |
 | **.NET** | Windows（WinUI 3 / .NET） | [文档](docs/zh-Hans/builders/dotnet.md) |
+| **Cargo** | macOS、Windows、Linux（Rune、GPUI、Iced、egui、Slint、Dioxus） | [文档](docs/zh-Hans/builders/cargo.md) |
 | **自定义** | 任意平台（自定义构建命令） | [文档](docs/zh-Hans/building.md) |
 
 ### 打包格式
