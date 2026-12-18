@@ -1,0 +1,4 @@
+[bundle]
+name = "Rune App Fixture"
+id = "dev.fastforge.rune-app-fixture"
+min_macos = "13.0"

@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "rune-app-fixture"
+version = "0.1.0"
+edition = "2024"
+description = "Minimal Rune desktop application fixture for Fastforge"
+homepage = "https://fastforge.dev"
+license = "MIT"
+authors = ["Fastforge <team@fastforge.dev>"]
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "6751b5f0a1494b9456f996237a08401c044f8633" }

@@ -3,8 +3,11 @@ mod templates;
 
 use anyhow::{Context, Result, anyhow};
 use clap::Args;
+use fastforge_core::ProjectSettings;
 use fastforge_engine::builder::Platform;
-use fastforge_engine::doctor::checks::environment::{detect_builders, detect_platforms};
+use fastforge_engine::doctor::checks::environment::{
+    detect_builders, detect_platforms, detect_rune_project,
+};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -67,6 +70,14 @@ pub async fn execute(args: &InitArgs) -> Result<()> {
 
     let detected_builders = detect_builders(&root);
     let detected_platforms = detect_platforms(&root);
+    let is_rune = detect_rune_project(&root);
+    let project_settings = ProjectSettings::load_from(
+        &root.join(ProjectSettings::PATH),
+        &root.join("pubspec.yaml"),
+    )
+    .unwrap_or_default()
+    .with_rune_config(&root.join("rune.toml"))
+    .with_cargo_manifest(&root.join("Cargo.toml"));
     let host_platform = Platform::current();
 
     let interactive =
@@ -74,9 +85,19 @@ pub async fn execute(args: &InitArgs) -> Result<()> {
 
     let plan = if interactive {
         if !detected_builders.is_empty() {
+            let builder_labels: Vec<String> = detected_builders
+                .iter()
+                .map(|b| {
+                    if b == "cargo" && is_rune {
+                        "cargo (Rune)".to_string()
+                    } else {
+                        b.clone()
+                    }
+                })
+                .collect();
             println!(
                 "Detected project: {} (platforms: {})",
-                detected_builders.join(", "),
+                builder_labels.join(", "),
                 if detected_platforms.is_empty() {
                     "none".to_string()
                 } else {
@@ -99,6 +120,10 @@ pub async fn execute(args: &InitArgs) -> Result<()> {
         })?;
         InitPlan {
             project_builders: detected_builders,
+            is_rune,
+            project_display_name: project_settings.display_name,
+            project_app_id: project_settings.app_id,
+            project_maintainer: project_settings.maintainer,
             platforms: result.platforms,
             publishers: result.publishers,
             stores: result.stores,
@@ -106,7 +131,7 @@ pub async fn execute(args: &InitArgs) -> Result<()> {
             output_dir: "dist/".to_string(),
         }
     } else {
-        build_non_interactive_plan(
+        let mut plan = build_non_interactive_plan(
             detected_builders,
             detected_platforms,
             host_platform,
@@ -115,7 +140,12 @@ pub async fn execute(args: &InitArgs) -> Result<()> {
             preset_publishers,
             preset_stores,
             args.workflow.clone(),
-        )?
+        )?;
+        plan.is_rune = is_rune;
+        plan.project_display_name = project_settings.display_name;
+        plan.project_app_id = project_settings.app_id;
+        plan.project_maintainer = project_settings.maintainer;
+        plan
     };
 
     let files = generate_files(&plan)?;
@@ -226,6 +256,10 @@ fn build_non_interactive_plan(
 
     Ok(InitPlan {
         project_builders,
+        is_rune: false,
+        project_display_name: None,
+        project_app_id: None,
+        project_maintainer: None,
         platforms,
         publishers,
         stores,
@@ -433,5 +467,89 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("not valid"));
+    }
+
+    #[test]
+    fn scaffolds_rune_project_reusing_metadata_and_non_gtk_deb_control() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            r#"
+[package]
+name = "rune-notes"
+version = "0.1.0"
+authors = ["Jane Doe <jane@example.com>"]
+
+[dependencies]
+rune = "0.1"
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("rune.toml"),
+            r#"
+[bundle]
+name = "Rune Notes"
+id = "dev.example.rune-notes"
+icon = "assets/icon.png"
+"#,
+        )
+        .unwrap();
+
+        let settings = ProjectSettings::default()
+            .with_rune_config(&dir.path().join("rune.toml"))
+            .with_cargo_manifest(&dir.path().join("Cargo.toml"));
+
+        let mut plan = build_non_interactive_plan(
+            detect_builders(dir.path()),
+            detect_platforms(dir.path()),
+            Some(Platform::MacOS),
+            vec![Platform::MacOS, Platform::Linux],
+            vec!["dmg".into(), "deb".into()],
+            vec!["github".into()],
+            vec!["appstore".into()],
+            "release".into(),
+        )
+        .unwrap();
+        plan.is_rune = detect_rune_project(dir.path());
+        plan.project_display_name = settings.display_name;
+        plan.project_app_id = settings.app_id;
+        plan.project_maintainer = settings.maintainer;
+
+        assert!(plan.is_rune);
+        let files = generate_files(&plan).unwrap();
+        assert_eq!(files.len(), 3);
+        assert_eq!(
+            files[0].relative_path,
+            PathBuf::from(".fastforge/config.yaml")
+        );
+        assert_eq!(
+            files[1].relative_path,
+            PathBuf::from(".fastforge/packaging/linux/deb/control")
+        );
+        assert_eq!(
+            files[2].relative_path,
+            PathBuf::from(".fastforge/workflows/release.yml")
+        );
+
+        // Store config reuses rune.toml display_name and app_id without clobbering rune.toml.
+        assert!(files[0].content.contains("name: Rune Notes"));
+        assert!(
+            files[0]
+                .content
+                .contains("bundle_id: dev.example.rune-notes")
+        );
+        assert!(files[0].content.contains("platform: MAC_OS"));
+        assert!(!files[0].content.contains("\nproject:"));
+
+        // Linux deb control avoids requiring libgtk-3-0.
+        assert!(!files[1].content.contains("libgtk-3-0"));
+        assert!(files[1].content.contains("${shlibs:Depends}"));
+        assert!(files[1].content.contains("libxkbcommon0"));
+        assert!(files[1].content.contains("Maintainer: ${APP_MAINTAINER}"));
+
+        // Workflow is valid and remains the last file.
+        WorkflowParser::parse_yaml(&files[2].content, Some(files[2].relative_path.clone()))
+            .unwrap();
     }
 }

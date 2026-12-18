@@ -1,21 +1,25 @@
-//! Native Cargo / Rust desktop applications (including GPUI, iced, slint,
-//! egui, etc.) built with `cargo build`.
+//! Native Cargo / Rust desktop applications (including Rune, GPUI, iced,
+//! slint, egui, etc.) built with `cargo build`.
 //!
 //! Runs `cargo build`, locates the compiled binary via `cargo metadata`, and
 //! delegates desktop bundle/directory staging to [`crate::builder::desktop_staging`].
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use fastforge_core::{BuildConfig, BuildError, BuildResult, Platform, ProjectSettings};
+use fastforge_core::{
+    BuildConfig, BuildError, BuildResult, Platform, ProjectSettings, RuneBundleConfig,
+    is_rune_crate_name,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::builder::desktop_staging::{
-    DesktopAppMeta, bool_flag, is_desktop_supported_on_current_platform, normalized_architecture,
-    stage_desktop_binary,
+    DesktopAppMeta, DesktopStagingDefaults, ResourceEntry, bool_flag,
+    is_desktop_supported_on_current_platform, normalized_architecture,
+    stage_desktop_binary_with_defaults,
 };
 use crate::builder::xcode::helpers::{extract_optional_str, run};
 
@@ -34,6 +38,9 @@ pub struct CargoProject {
     pub homepage: Option<String>,
     pub license: Option<String>,
     pub authors: Vec<String>,
+    /// Whether the selected package directly depends on `rune` or `rune-ui`
+    /// according to `cargo metadata`.
+    pub is_rune: bool,
 }
 
 impl CargoProject {
@@ -73,6 +80,13 @@ struct CargoMetadataPackage {
     default_run: Option<String>,
     #[serde(default)]
     targets: Vec<CargoMetadataTarget>,
+    #[serde(default)]
+    dependencies: Vec<CargoMetadataDependency>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CargoMetadataDependency {
+    name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -144,6 +158,10 @@ impl CargoProject {
 
         let pkg = select_package(&metadata, &members, requested_package, requested_bin)?;
         let binary_name = select_binary(pkg, requested_bin)?;
+        let is_rune = pkg
+            .dependencies
+            .iter()
+            .any(|dep| is_rune_crate_name(&dep.name));
 
         Ok(Self {
             manifest_path: pkg.manifest_path.clone(),
@@ -155,6 +173,7 @@ impl CargoProject {
             homepage: non_empty(pkg.homepage.as_deref()),
             license: non_empty(pkg.license.as_deref()),
             authors: pkg.authors.clone(),
+            is_rune,
         })
     }
 }
@@ -419,6 +438,93 @@ impl CargoAppBuilder {
             .join(Self::architecture(config))
     }
 
+    /// Resolves `ProjectSettings` and `DesktopStagingDefaults` for `project`,
+    /// applying precedence:
+    /// `Cargo.toml [package]` < `[package.metadata.rune.bundle]` < `rune.toml [bundle]` < `.fastforge/config.yaml`.
+    pub fn resolve_settings_and_staging_defaults(
+        project: &CargoProject,
+        workspace_root: &Path,
+    ) -> (ProjectSettings, DesktopStagingDefaults) {
+        let mut settings = ProjectSettings::load_from(
+            &workspace_root.join(ProjectSettings::PATH),
+            &workspace_root.join("pubspec.yaml"),
+        )
+        .unwrap_or_default();
+
+        let pkg_cargo = project.manifest_path.as_path();
+        let root_cargo = workspace_root.join("Cargo.toml");
+        let sibling_rune = pkg_cargo.parent().map(|d| d.join("rune.toml"));
+        let root_rune = workspace_root.join("rune.toml");
+
+        let has_sibling_rune = sibling_rune.as_deref().is_some_and(Path::is_file);
+        let has_distinct_root_rune = root_rune.is_file()
+            && !sibling_rune
+                .as_deref()
+                .is_some_and(|sib| paths_match(sib, &root_rune));
+        let has_distinct_root_cargo = root_cargo.is_file() && !paths_match(pkg_cargo, &root_cargo);
+
+        if let Some(sib) = sibling_rune.as_deref().filter(|_| has_sibling_rune) {
+            settings = settings.with_rune_config(sib);
+        }
+        if has_distinct_root_rune {
+            settings = settings.with_rune_config(&root_rune);
+        }
+        settings = settings.with_cargo_manifest(pkg_cargo);
+        if has_distinct_root_cargo {
+            settings = settings.with_cargo_manifest(&root_cargo);
+        }
+        settings = settings.with_linux_application_id(&workspace_root.join("linux/CMakeLists.txt"));
+
+        let mut is_rune = project.is_rune;
+        let mut rune_bundle = RuneBundleConfig::default();
+
+        if let Some(sib) = sibling_rune.as_deref().filter(|_| has_sibling_rune) {
+            is_rune = true;
+            rune_bundle = rune_bundle.merge_over(RuneBundleConfig::from_rune_toml_file(sib));
+        }
+        if has_distinct_root_rune {
+            is_rune = true;
+            rune_bundle = rune_bundle.merge_over(RuneBundleConfig::from_rune_toml_file(&root_rune));
+        }
+        let (pkg_is_rune, pkg_bundle) = RuneBundleConfig::inspect_cargo_manifest_file(pkg_cargo);
+        is_rune |= pkg_is_rune;
+        rune_bundle = rune_bundle.merge_over(pkg_bundle);
+        if has_distinct_root_cargo {
+            let (root_is_rune, root_bundle) =
+                RuneBundleConfig::inspect_cargo_manifest_file(&root_cargo);
+            is_rune |= root_is_rune;
+            rune_bundle = rune_bundle.merge_over(root_bundle);
+        }
+
+        let display_name = settings
+            .display_name
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&project.package_name);
+        let minimum_system_version = rune_bundle
+            .min_macos
+            .clone()
+            .or_else(|| is_rune.then(|| RuneBundleConfig::DEFAULT_MIN_MACOS.to_string()));
+        let resources = rune_bundle
+            .resources
+            .clone()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| ResourceEntry {
+                src: r.src,
+                dst: r.dst,
+            })
+            .collect();
+        let info_plist_strings = rune_bundle.macos_info_plist_entries(display_name);
+
+        let defaults = DesktopStagingDefaults {
+            minimum_system_version,
+            resources,
+            info_plist_strings,
+        };
+        (settings, defaults)
+    }
+
     /// Builds the Cargo project for `platform` and stages its output for
     /// `fastforge_engine::packager`.
     pub fn build(
@@ -464,19 +570,20 @@ impl CargoAppBuilder {
             )));
         }
 
-        let settings = ProjectSettings::load()
-            .unwrap_or_default()
-            .with_cargo_manifest(&project.manifest_path);
+        let workspace_root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let (settings, staging_defaults) =
+            Self::resolve_settings_and_staging_defaults(&project, &workspace_root);
         let staging_dir = Self::staging_directory(&project, platform, &config);
         let meta = project.desktop_meta();
 
-        let output_files = stage_desktop_binary(
+        let output_files = stage_desktop_binary_with_defaults(
             platform,
             &meta,
             &binary_path,
             &staging_dir,
             &config,
             &settings,
+            &staging_defaults,
             environment.as_ref(),
         )?;
 
@@ -489,6 +596,16 @@ impl CargoAppBuilder {
             target: Some(format!("{}-cargo", platform.as_str())),
         };
         Ok((result, project))
+    }
+}
+
+fn paths_match(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
     }
 }
 
@@ -615,5 +732,167 @@ mod tests {
             PathBuf::from("/repo/target/aarch64-apple-darwin/release/gpui-notes")
         );
         assert_eq!(CargoAppBuilder::architecture(&config), "arm64");
+    }
+
+    #[test]
+    fn resolves_rune_defaults_precedence_and_min_macos_13() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest_path = dir.path().join("Cargo.toml");
+        std::fs::write(
+            &manifest_path,
+            r#"
+[package]
+name = "rune-notes"
+version = "0.2.0"
+
+[dependencies]
+rune = "0.1"
+
+[package.metadata.rune.bundle]
+name = "From Cargo"
+id = "com.example.from-cargo"
+icon = "assets/cargo.png"
+mic = true
+camera = true
+resources = ["assets/default.txt"]
+
+[package.metadata.rune.bundle.usage_descriptions]
+NSCameraUsageDescription = "Scan receipts"
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("rune.toml"),
+            r#"
+[bundle]
+name = "From rune.toml"
+id = "com.example.from-rune"
+resources = [{ src = "assets/theme.json", dst = "themes/default.json" }]
+copyright = "Copyright 2026 Example"
+"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join(".fastforge")).unwrap();
+        std::fs::write(
+            dir.path().join(".fastforge/config.yaml"),
+            "project:\n  display_name: From Fastforge\n",
+        )
+        .unwrap();
+
+        let project = CargoProject {
+            manifest_path,
+            target_directory: dir.path().join("target"),
+            package_name: "rune-notes".into(),
+            binary_name: "rune-notes".into(),
+            version: "0.2.0".into(),
+            description: None,
+            homepage: None,
+            license: None,
+            authors: Vec::new(),
+            is_rune: true,
+        };
+
+        let (settings, defaults) =
+            CargoAppBuilder::resolve_settings_and_staging_defaults(&project, dir.path());
+
+        // Precedence: .fastforge/config.yaml > rune.toml > [package.metadata.rune.bundle]
+        assert_eq!(settings.display_name.as_deref(), Some("From Fastforge"));
+        assert_eq!(settings.app_id.as_deref(), Some("com.example.from-rune"));
+        assert_eq!(
+            settings.icon.as_deref(),
+            Some(
+                dir.path()
+                    .join("assets/cargo.png")
+                    .to_string_lossy()
+                    .as_ref()
+            )
+        );
+
+        // No min_macos configured -> Rune default 13.0
+        assert_eq!(defaults.minimum_system_version.as_deref(), Some("13.0"));
+        // rune.toml resources override Cargo.toml resources
+        assert_eq!(
+            defaults.resources,
+            vec![ResourceEntry {
+                src: dir.path().join("assets/theme.json"),
+                dst: Some(PathBuf::from("themes/default.json")),
+            }]
+        );
+        // Explicit usage_description wins over camera = true default; mic = true gets default with display_name
+        assert_eq!(
+            defaults
+                .info_plist_strings
+                .get("NSCameraUsageDescription")
+                .map(String::as_str),
+            Some("Scan receipts")
+        );
+        assert!(
+            defaults
+                .info_plist_strings
+                .get("NSMicrophoneUsageDescription")
+                .is_some_and(|v| v.contains("From Fastforge"))
+        );
+        assert_eq!(
+            defaults
+                .info_plist_strings
+                .get("NSHumanReadableCopyright")
+                .map(String::as_str),
+            Some("Copyright 2026 Example")
+        );
+    }
+
+    #[test]
+    fn non_rune_cargo_project_keeps_default_min_macos_unset() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest_path = dir.path().join("Cargo.toml");
+        std::fs::write(
+            &manifest_path,
+            "[package]\nname = \"plain-app\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+
+        let project = CargoProject {
+            manifest_path,
+            target_directory: dir.path().join("target"),
+            package_name: "plain-app".into(),
+            binary_name: "plain-app".into(),
+            version: "0.1.0".into(),
+            description: None,
+            homepage: None,
+            license: None,
+            authors: Vec::new(),
+            is_rune: false,
+        };
+
+        let (_, defaults) =
+            CargoAppBuilder::resolve_settings_and_staging_defaults(&project, dir.path());
+        assert_eq!(defaults.minimum_system_version, None);
+        assert!(defaults.resources.is_empty());
+        assert!(defaults.info_plist_strings.is_empty());
+    }
+
+    #[test]
+    fn detects_rune_dependency_from_cargo_metadata_json() {
+        let json = r#"{
+            "packages": [
+                {
+                    "id": "path+file:///repo#rune-app@0.1.0",
+                    "name": "rune-app",
+                    "version": "0.1.0",
+                    "manifest_path": "/repo/Cargo.toml",
+                    "dependencies": [
+                        { "name": "rune-ui" }
+                    ],
+                    "targets": [
+                        { "name": "rune-app", "kind": ["bin"] }
+                    ]
+                }
+            ],
+            "workspace_members": ["path+file:///repo#rune-app@0.1.0"],
+            "workspace_default_members": ["path+file:///repo#rune-app@0.1.0"],
+            "target_directory": "/repo/target"
+        }"#;
+        let project = CargoProject::from_metadata_json(json, None, None).unwrap();
+        assert!(project.is_rune);
     }
 }

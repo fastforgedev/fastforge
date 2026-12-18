@@ -379,4 +379,66 @@ mod tests {
             .expect("publishers group");
         assert_eq!(pub_group.items[0].name, "msstore");
     }
+
+    #[test]
+    fn detects_rune_project_and_emits_platform_hints() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\nname = \"rune-demo\"\nversion = \"0.1.0\"\n[dependencies]\nrune = \"0.1\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("rune.toml"),
+            "[bundle]\nname = \"Rune Demo\"\nid = \"dev.example.rune-demo\"\n",
+        )
+        .unwrap();
+
+        // Linux host should mention libxkbcommon and libwayland-client.
+        let mut linux_opts = base_options(dir.path().to_path_buf(), Platform::Linux);
+        linux_opts.targets = vec!["tar.gz".into()];
+        let linux_report = run(&linux_opts);
+        assert_eq!(linux_report.project.builders, vec!["cargo"]);
+        assert!(!linux_report.has_errors());
+        let env_group = linux_report
+            .groups
+            .iter()
+            .find(|g| g.id == "environment")
+            .expect("environment group");
+        let rune_item = env_group
+            .items
+            .iter()
+            .find(|item| item.name == "rune")
+            .expect("rune check item");
+        assert_eq!(rune_item.status, CheckStatus::Ok);
+        assert!(
+            rune_item
+                .hint
+                .as_deref()
+                .is_some_and(|h| h.contains("libxkbcommon") && h.contains("libwayland-client"))
+        );
+        assert!(rune_item.details.iter().any(|d| d == "name: Rune Demo"));
+        assert!(rune_item.details.iter().any(|d| d.contains("13.0")));
+
+        // Windows host should mention MSVC or dlltool.
+        let mut win_opts = base_options(dir.path().to_path_buf(), Platform::Windows);
+        win_opts.targets = vec!["zip".into()];
+        let win_report = run(&win_opts);
+        let win_env = win_report
+            .groups
+            .iter()
+            .find(|g| g.id == "environment")
+            .expect("environment group");
+        let win_rune = win_env
+            .items
+            .iter()
+            .find(|item| item.name == "rune")
+            .expect("rune check item on Windows");
+        assert!(
+            win_rune
+                .hint
+                .as_deref()
+                .is_some_and(|h| h.contains("MSVC") && h.contains("dlltool"))
+        );
+    }
 }

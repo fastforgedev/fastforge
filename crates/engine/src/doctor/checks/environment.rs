@@ -1,12 +1,14 @@
 use crate::doctor::{CheckGroup, CheckItem, DoctorOptions, ProjectInfo};
-use fastforge_core::Platform;
+use fastforge_core::{Platform, RuneBundleConfig, is_rune_project};
 use std::path::Path;
 
 /// Inspects the working directory for project markers and `.fastforge/config.yaml`.
 pub fn check(options: &DoctorOptions) -> (ProjectInfo, CheckGroup) {
     let root = &options.cwd;
+    let host = options.host_os.or_else(Platform::current);
     let builders = detect_builders(root);
     let platforms = detect_platforms(root);
+    let rune_detected = detect_rune_project(root);
 
     let mut info = ProjectInfo {
         root: root.display().to_string(),
@@ -25,6 +27,16 @@ pub fn check(options: &DoctorOptions) -> (ProjectInfo, CheckGroup) {
             "No project detected in current directory",
         ));
     } else {
+        let builder_labels: Vec<String> = builders
+            .iter()
+            .map(|b| {
+                if b == "cargo" && rune_detected {
+                    "cargo (Rune)".to_string()
+                } else {
+                    b.clone()
+                }
+            })
+            .collect();
         let platforms_str = if info.platforms.is_empty() {
             String::new()
         } else {
@@ -33,10 +45,14 @@ pub fn check(options: &DoctorOptions) -> (ProjectInfo, CheckGroup) {
         items.push(
             CheckItem::ok(
                 "project",
-                format!("{}{}", builders.join(", "), platforms_str),
+                format!("{}{}", builder_labels.join(", "), platforms_str),
             )
             .with_path(Some(info.root.clone())),
         );
+    }
+
+    if rune_detected {
+        items.push(rune_check_item(root, host));
     }
 
     let config_path = root.join(".fastforge").join("config.yaml");
@@ -105,13 +121,91 @@ fn extract_configured_stores(doc: &serde_yaml::Value) -> Vec<String> {
     stores
 }
 
+pub fn detect_rune_project(root: &Path) -> bool {
+    is_rune_project(root)
+}
+
+fn rune_check_item(root: &Path, host: Option<Platform>) -> CheckItem {
+    let rune_toml = root.join("rune.toml");
+    let cargo_toml = root.join("Cargo.toml");
+    let has_rune_toml = rune_toml.is_file();
+    let (_, cargo_bundle) = RuneBundleConfig::inspect_cargo_manifest_file(&cargo_toml);
+    let has_cargo_bundle = !cargo_bundle.is_empty();
+    let bundle = RuneBundleConfig::load_from_dir(root);
+
+    let summary = match (has_rune_toml, has_cargo_bundle) {
+        (true, true) => {
+            "Rune project detected (rune.toml + Cargo.toml [package.metadata.rune.bundle])"
+        }
+        (true, false) => "Rune project detected (rune.toml)",
+        (false, true) => "Rune project detected (Cargo.toml [package.metadata.rune.bundle])",
+        (false, false) => "Rune project detected (Cargo.toml)",
+    };
+
+    let path = if has_rune_toml {
+        Some(rune_toml.display().to_string())
+    } else if cargo_toml.is_file() {
+        Some(cargo_toml.display().to_string())
+    } else {
+        None
+    };
+
+    let mut details = Vec::new();
+    if let Some(name) = &bundle.name {
+        details.push(format!("name: {name}"));
+    }
+    if let Some(id) = &bundle.id {
+        details.push(format!("id: {id}"));
+    }
+    if let Some(icon) = &bundle.icon {
+        details.push(format!("icon: {icon}"));
+    }
+    match &bundle.min_macos {
+        Some(ver) => details.push(format!("min_macos: {ver} (configured)")),
+        None => details.push(format!(
+            "min_macos: {} (Rune default)",
+            RuneBundleConfig::DEFAULT_MIN_MACOS
+        )),
+    }
+    if let Some(resources) = &bundle.resources
+        && !resources.is_empty()
+    {
+        details.push(format!("resources: {} entries", resources.len()));
+    }
+
+    let mut item = CheckItem::ok("rune", summary)
+        .with_path(path)
+        .with_details(details);
+
+    match host {
+        Some(Platform::Linux) => {
+            item = item.with_hint(
+                "Rune renders via GPU (Wayland/X11/Vulkan, not GTK); ensure runtime libraries such as libxkbcommon and libwayland-client (plus Vulkan drivers) are available, and provide .fastforge/packaging/linux/deb/control (or override deb dependencies) if you do not want libgtk-3-0.",
+            );
+        }
+        Some(Platform::Windows) => {
+            item = item.with_hint(
+                "Rune on Windows requires the MSVC toolchain (Visual Studio Build Tools with C++ and Windows SDK) or a MinGW toolchain with dlltool.",
+            );
+        }
+        Some(Platform::MacOS) => {
+            item = item.with_hint(
+                "Rune uses Metal on macOS and defaults LSMinimumSystemVersion to 13.0 (override via min_macos in rune.toml or build-args.minimum-system-version).",
+            );
+        }
+        _ => {}
+    }
+
+    item
+}
+
 pub fn detect_builders(root: &Path) -> Vec<String> {
     let mut builders = Vec::new();
 
     if root.join("pubspec.yaml").is_file() {
         builders.push("flutter".to_string());
     }
-    if root.join("Cargo.toml").is_file() {
+    if root.join("Cargo.toml").is_file() || root.join("rune.toml").is_file() {
         builders.push("cargo".to_string());
     }
     if root.join("go.mod").is_file() {
@@ -201,7 +295,10 @@ pub fn detect_platforms(root: &Path) -> Vec<Platform> {
     {
         push_unique(&mut platforms, Platform::Windows);
     }
-    if root.join("Cargo.toml").is_file() || root.join("go.mod").is_file() {
+    if root.join("Cargo.toml").is_file()
+        || root.join("rune.toml").is_file()
+        || root.join("go.mod").is_file()
+    {
         push_unique(&mut platforms, Platform::MacOS);
         push_unique(&mut platforms, Platform::Windows);
         push_unique(&mut platforms, Platform::Linux);

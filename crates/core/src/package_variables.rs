@@ -10,7 +10,7 @@ use std::path::Path;
 
 use serde_yaml::Value;
 
-use crate::{PackageConfig, PackageError, Platform};
+use crate::{PackageConfig, PackageError, Platform, RuneBundleConfig};
 
 /// Variable name → value, ordered so rendered output and logs are stable.
 pub type Variables = BTreeMap<String, String>;
@@ -140,18 +140,37 @@ impl ProjectSettings {
     pub fn load_for_flavor(flavor: Option<&str>) -> Result<Self, PackageError> {
         Self::load_from(Path::new(Self::PATH), Path::new("pubspec.yaml")).map(|settings| {
             settings
+                .with_rune_config(Path::new("rune.toml"))
                 .with_cargo_manifest(Path::new("Cargo.toml"))
                 .with_linux_application_id_for_flavor(Path::new("linux/CMakeLists.txt"), flavor)
         })
     }
 
-    /// Fills unset metadata fields (`description`, `homepage`, `license`,
-    /// `maintainer`) from a Cargo manifest's `[package]` or
-    /// `[workspace.package]` section. Missing or unreadable files are ignored.
+    /// Fills unset metadata fields (`display_name`, `app_id`, `icon`) from a
+    /// Rune `rune.toml` `[bundle]` section. Missing or unreadable files are
+    /// ignored. Relative `icon` paths are resolved relative to `path`'s
+    /// directory when it has a non-empty, non-`.` parent.
+    pub fn with_rune_config(mut self, path: &Path) -> Self {
+        let bundle = RuneBundleConfig::from_rune_toml_file(path);
+        self.apply_rune_bundle(bundle);
+        self
+    }
+
+    /// Fills unset metadata fields from a Cargo manifest:
+    /// - `[package.metadata.rune.bundle]` (`display_name`, `app_id`, `icon`)
+    /// - `[package]` or `[workspace.package]` (`description`, `homepage`,
+    ///   `license`, `maintainer`)
+    ///
+    /// Missing or unreadable files are ignored.
     pub fn with_cargo_manifest(mut self, manifest: &Path) -> Self {
         let Ok(content) = std::fs::read_to_string(manifest) else {
             return self;
         };
+        let base_dir = manifest
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty() && *p != Path::new("."));
+        let rune_bundle = RuneBundleConfig::parse_cargo_manifest(&content, base_dir);
+        self.apply_rune_bundle(rune_bundle);
         let meta = parse_cargo_package_metadata(&content);
         if self.description.is_none() {
             self.description = meta.description;
@@ -166,6 +185,18 @@ impl ProjectSettings {
             self.maintainer = meta.maintainer;
         }
         self
+    }
+
+    fn apply_rune_bundle(&mut self, bundle: RuneBundleConfig) {
+        if self.display_name.is_none() {
+            self.display_name = bundle.name;
+        }
+        if self.app_id.is_none() {
+            self.app_id = bundle.id;
+        }
+        if self.icon.is_none() {
+            self.icon = bundle.icon;
+        }
     }
 
     /// Reads `set(APPLICATION_ID "...")` from `cmake` (`linux/CMakeLists.txt`).
@@ -1081,6 +1112,98 @@ homepage.workspace = true
         assert_eq!(
             settings.maintainer.as_deref(),
             Some("Jane Doe <jane@example.com>")
+        );
+    }
+
+    #[test]
+    fn rune_config_and_cargo_metadata_respect_precedence() {
+        let dir = tempfile::tempdir().unwrap();
+        let config_yaml = dir.path().join("config.yaml");
+        let pubspec = dir.path().join("pubspec.yaml");
+        let cargo_toml = dir.path().join("Cargo.toml");
+        let rune_toml = dir.path().join("rune.toml");
+
+        std::fs::write(
+            &config_yaml,
+            "project:\n  display_name: From Fastforge Config\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &cargo_toml,
+            r#"
+[package]
+name = "rune-demo"
+version = "0.1.0"
+description = "Rune package description"
+homepage = "https://rune.example.com"
+license = "MIT"
+authors = ["Rune Dev <dev@example.com>"]
+
+[package.metadata.rune.bundle]
+name = "From Cargo Metadata"
+id = "com.example.from-cargo"
+icon = "assets/cargo-icon.png"
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            &rune_toml,
+            r#"
+[bundle]
+name = "From Rune Toml"
+id = "com.example.from-rune-toml"
+"#,
+        )
+        .unwrap();
+
+        // Precedence: Cargo.toml [package] < [package.metadata.rune.bundle] < rune.toml [bundle] < .fastforge/config.yaml
+        let settings = ProjectSettings::load_from(&config_yaml, &pubspec)
+            .unwrap()
+            .with_rune_config(&rune_toml)
+            .with_cargo_manifest(&cargo_toml);
+
+        // .fastforge/config.yaml wins over rune.toml and Cargo.toml
+        assert_eq!(
+            settings.display_name.as_deref(),
+            Some("From Fastforge Config")
+        );
+        // rune.toml wins over [package.metadata.rune.bundle]
+        assert_eq!(
+            settings.app_id.as_deref(),
+            Some("com.example.from-rune-toml")
+        );
+        // icon falls back to [package.metadata.rune.bundle] (resolved relative to Cargo.toml dir)
+        assert_eq!(
+            settings.icon.as_deref(),
+            Some(
+                dir.path()
+                    .join("assets/cargo-icon.png")
+                    .to_string_lossy()
+                    .as_ref()
+            )
+        );
+        // Cargo.toml [package] metadata still fills remaining fields
+        assert_eq!(
+            settings.description.as_deref(),
+            Some("Rune package description")
+        );
+        assert_eq!(
+            settings.homepage.as_deref(),
+            Some("https://rune.example.com")
+        );
+        assert_eq!(settings.license.as_deref(), Some("MIT"));
+        assert_eq!(
+            settings.maintainer.as_deref(),
+            Some("Rune Dev <dev@example.com>")
+        );
+
+        // Without .fastforge/config.yaml, rune.toml supplies display_name.
+        let without_config = ProjectSettings::default()
+            .with_rune_config(&rune_toml)
+            .with_cargo_manifest(&cargo_toml);
+        assert_eq!(
+            without_config.display_name.as_deref(),
+            Some("From Rune Toml")
         );
     }
 }

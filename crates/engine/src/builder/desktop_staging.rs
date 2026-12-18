@@ -8,8 +8,8 @@
 //! - **Windows / Linux**: copies `<bin>[.exe]` and optional `resources` into a
 //!   clean staging directory.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use fastforge_core::{
@@ -26,6 +26,31 @@ pub struct DesktopAppMeta {
     pub app_name: String,
     pub binary_name: String,
     pub version: String,
+}
+
+/// A resource file or directory to copy into the staged app bundle
+/// (`Contents/Resources/` on macOS, staging root on Windows/Linux).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceEntry {
+    pub src: PathBuf,
+    /// Optional relative destination path inside the resources/staging root.
+    /// When `None`, the source's file name is used.
+    pub dst: Option<PathBuf>,
+}
+
+/// Fallback staging defaults supplied by framework-native config (for example,
+/// Rune's `rune.toml` or `[package.metadata.rune.bundle]`). Explicit
+/// `build-args` always take precedence.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DesktopStagingDefaults {
+    /// Fallback `LSMinimumSystemVersion` when `build-args.minimum-system-version`
+    /// is omitted (defaults to `"11.0"` when `None`).
+    pub minimum_system_version: Option<String>,
+    /// Fallback resources when `build-args.resources` is omitted.
+    pub resources: Vec<ResourceEntry>,
+    /// Extra string entries emitted in generated macOS `Info.plist`
+    /// (such as usage descriptions, copyright, and category).
+    pub info_plist_strings: BTreeMap<String, String>,
 }
 
 /// Whether `platform` is a desktop platform that can be built natively on this
@@ -94,6 +119,32 @@ pub fn stage_desktop_binary(
     settings: &ProjectSettings,
     environment: Option<&HashMap<String, String>>,
 ) -> Result<Vec<PathBuf>, BuildError> {
+    stage_desktop_binary_with_defaults(
+        platform,
+        meta,
+        binary_path,
+        staging_dir,
+        config,
+        settings,
+        &DesktopStagingDefaults::default(),
+        environment,
+    )
+}
+
+/// Like [`stage_desktop_binary`], applying framework-provided
+/// [`DesktopStagingDefaults`] whenever the corresponding `build-args` are not
+/// explicitly specified.
+#[allow(clippy::too_many_arguments)]
+pub fn stage_desktop_binary_with_defaults(
+    platform: Platform,
+    meta: &DesktopAppMeta,
+    binary_path: &Path,
+    staging_dir: &Path,
+    config: &BuildConfig,
+    settings: &ProjectSettings,
+    defaults: &DesktopStagingDefaults,
+    environment: Option<&HashMap<String, String>>,
+) -> Result<Vec<PathBuf>, BuildError> {
     if staging_dir.exists() {
         std::fs::remove_dir_all(staging_dir).map_err(|e| {
             BuildError::Io(format!(
@@ -109,7 +160,10 @@ pub fn stage_desktop_binary(
         ))
     })?;
 
-    let resources = extract_resources(config)?;
+    let resources = match extract_resources(config)? {
+        Some(explicit) => explicit,
+        None => defaults.resources.clone(),
+    };
 
     match platform {
         Platform::MacOS => {
@@ -119,6 +173,7 @@ pub fn stage_desktop_binary(
                 staging_dir,
                 config,
                 settings,
+                defaults,
                 &resources,
                 environment,
             )?;
@@ -158,7 +213,8 @@ fn assemble_macos_app_bundle(
     staging_dir: &Path,
     config: &BuildConfig,
     settings: &ProjectSettings,
-    resources: &[PathBuf],
+    defaults: &DesktopStagingDefaults,
+    resources: &[ResourceEntry],
     environment: Option<&HashMap<String, String>>,
 ) -> Result<PathBuf, BuildError> {
     let display_name = settings
@@ -191,8 +247,14 @@ fn assemble_macos_app_bundle(
 
     let icon_file = install_macos_icon(settings.icon.as_deref(), &resources_dir)?;
 
-    let plist_content =
-        render_macos_info_plist(meta, display_name, config, settings, icon_file.as_deref())?;
+    let plist_content = render_macos_info_plist(
+        meta,
+        display_name,
+        config,
+        settings,
+        defaults,
+        icon_file.as_deref(),
+    )?;
     std::fs::write(contents_dir.join("Info.plist"), plist_content)
         .map_err(|e| BuildError::Io(format!("Failed to write Info.plist: {e}")))?;
 
@@ -326,13 +388,16 @@ fn render_macos_info_plist(
     display_name: &str,
     config: &BuildConfig,
     settings: &ProjectSettings,
+    defaults: &DesktopStagingDefaults,
     icon_file: Option<&str>,
 ) -> Result<String, BuildError> {
     let app_id = settings
         .app_id
         .clone()
         .unwrap_or_else(|| default_bundle_identifier(&meta.app_name));
-    let min_os = extract_optional_str(config, "minimum-system-version").unwrap_or("11.0");
+    let min_os = extract_optional_str(config, "minimum-system-version")
+        .or(defaults.minimum_system_version.as_deref())
+        .unwrap_or("11.0");
     let mut version_parts = meta.version.splitn(2, '+');
     let build_name = version_parts.next().unwrap_or(&meta.version);
     let build_number = version_parts.next().unwrap_or(build_name);
@@ -359,20 +424,31 @@ fn render_macos_info_plist(
         return Ok(render_variables(&raw, &vars));
     }
 
-    let mut entries = vec![
-        ("CFBundleDevelopmentRegion", "en".to_string()),
-        ("CFBundleDisplayName", display_name.to_string()),
-        ("CFBundleExecutable", meta.binary_name.clone()),
-        ("CFBundleIdentifier", app_id),
-        ("CFBundleInfoDictionaryVersion", "6.0".to_string()),
-        ("CFBundleName", display_name.to_string()),
-        ("CFBundlePackageType", "APPL".to_string()),
-        ("CFBundleShortVersionString", build_name.to_string()),
-        ("CFBundleVersion", build_number.to_string()),
-        ("LSMinimumSystemVersion", min_os.to_string()),
+    let mut entries: Vec<(String, String)> = vec![
+        ("CFBundleDevelopmentRegion".to_string(), "en".to_string()),
+        ("CFBundleDisplayName".to_string(), display_name.to_string()),
+        ("CFBundleExecutable".to_string(), meta.binary_name.clone()),
+        ("CFBundleIdentifier".to_string(), app_id),
+        (
+            "CFBundleInfoDictionaryVersion".to_string(),
+            "6.0".to_string(),
+        ),
+        ("CFBundleName".to_string(), display_name.to_string()),
+        ("CFBundlePackageType".to_string(), "APPL".to_string()),
+        (
+            "CFBundleShortVersionString".to_string(),
+            build_name.to_string(),
+        ),
+        ("CFBundleVersion".to_string(), build_number.to_string()),
+        ("LSMinimumSystemVersion".to_string(), min_os.to_string()),
     ];
     if let Some(icon) = icon_file {
-        entries.push(("CFBundleIconFile", icon.to_string()));
+        entries.push(("CFBundleIconFile".to_string(), icon.to_string()));
+    }
+    for (key, value) in &defaults.info_plist_strings {
+        if !entries.iter().any(|(existing, _)| existing == key) {
+            entries.push((key.clone(), value.clone()));
+        }
     }
 
     let mut plist = String::from(
@@ -385,7 +461,7 @@ fn render_macos_info_plist(
     for (key, value) in entries {
         plist.push_str(&format!(
             "    <key>{}</key>\n    <string>{}</string>\n",
-            xml_escape(key),
+            xml_escape(&key),
             xml_escape(&value)
         ));
     }
@@ -422,43 +498,104 @@ fn xml_escape(input: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-fn extract_resources(config: &BuildConfig) -> Result<Vec<PathBuf>, BuildError> {
+fn extract_resources(config: &BuildConfig) -> Result<Option<Vec<ResourceEntry>>, BuildError> {
     match config.arguments.get("resources") {
-        None | Some(Value::Null) => Ok(Vec::new()),
+        None | Some(Value::Null) => Ok(None),
         Some(Value::Array(items)) => items
             .iter()
-            .map(|item| {
-                item.as_str().map(PathBuf::from).ok_or_else(|| {
-                    BuildError::InvalidArgument(format!(
-                        "`resources` entries must be path strings, got {item}"
-                    ))
-                })
+            .map(|item| match item {
+                Value::String(s) => Ok(ResourceEntry {
+                    src: PathBuf::from(s),
+                    dst: None,
+                }),
+                Value::Object(obj) => {
+                    let src = obj
+                        .get("src")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or_else(|| {
+                            BuildError::InvalidArgument(format!(
+                                "`resources` object entry must include non-empty `src`, got {item}"
+                            ))
+                        })?;
+                    let dst = match obj.get("dst") {
+                        None | Some(Value::Null) => None,
+                        Some(Value::String(d)) if !d.trim().is_empty() => Some(PathBuf::from(d)),
+                        Some(other) => {
+                            return Err(BuildError::InvalidArgument(format!(
+                                "`resources` entry `dst` must be a non-empty string, got {other}"
+                            )));
+                        }
+                    };
+                    Ok(ResourceEntry {
+                        src: PathBuf::from(src),
+                        dst,
+                    })
+                }
+                _ => Err(BuildError::InvalidArgument(format!(
+                    "`resources` entries must be path strings or {{src, dst}} objects, got {item}"
+                ))),
             })
-            .collect(),
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some),
         Some(other) => Err(BuildError::InvalidArgument(format!(
             "`resources` must be an array of paths, got {other}"
         ))),
     }
 }
 
-fn copy_resources(resources: &[PathBuf], dest_root: &Path) -> Result<(), BuildError> {
-    for src in resources {
+fn validate_relative_resource_dst(dst: &Path) -> Result<(), BuildError> {
+    if dst.as_os_str().is_empty() {
+        return Err(BuildError::InvalidArgument(
+            "Resource `dst` path must not be empty".into(),
+        ));
+    }
+    for component in dst.components() {
+        match component {
+            Component::Normal(_) | Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(BuildError::InvalidArgument(format!(
+                    "Resource `dst` must be a relative path inside the bundle without `..`: {}",
+                    dst.display()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn copy_resources(resources: &[ResourceEntry], dest_root: &Path) -> Result<(), BuildError> {
+    for entry in resources {
+        let src = &entry.src;
         if !src.exists() {
             return Err(BuildError::ArtifactNotFound(format!(
                 "Configured resource not found: {}",
                 src.display()
             )));
         }
-        let name = src.file_name().ok_or_else(|| {
-            BuildError::InvalidArgument(format!(
-                "Resource path has no file name: {}",
-                src.display()
-            ))
-        })?;
-        let dest = dest_root.join(name);
+        let dest = match &entry.dst {
+            Some(rel_dst) => {
+                validate_relative_resource_dst(rel_dst)?;
+                dest_root.join(rel_dst)
+            }
+            None => {
+                let name = src.file_name().ok_or_else(|| {
+                    BuildError::InvalidArgument(format!(
+                        "Resource path has no file name: {}",
+                        src.display()
+                    ))
+                })?;
+                dest_root.join(name)
+            }
+        };
         if src.is_dir() {
             copy_dir_recursive(src, &dest)?;
         } else {
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    BuildError::Io(format!("Failed to create {}: {e}", parent.display()))
+                })?;
+            }
             std::fs::copy(src, &dest).map_err(|e| {
                 BuildError::Io(format!(
                     "Failed to copy resource {} to {}: {e}",
@@ -604,5 +741,131 @@ mod tests {
             normalized_architecture(Some("x86_64-pc-windows-msvc")),
             "x64"
         );
+    }
+
+    #[test]
+    fn stages_with_rune_defaults_and_allows_build_args_override() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("rune-demo");
+        std::fs::write(&bin, b"#!/bin/sh\necho rune\n").unwrap();
+        let font_file = tmp.path().join("Inter.ttf");
+        std::fs::write(&font_file, b"font-bytes").unwrap();
+        let shader_file = tmp.path().join("ui.wgsl");
+        std::fs::write(&shader_file, b"// shader").unwrap();
+        let override_file = tmp.path().join("override.txt");
+        std::fs::write(&override_file, b"override").unwrap();
+
+        let meta = DesktopAppMeta {
+            app_name: "rune-demo".into(),
+            binary_name: "rune-demo".into(),
+            version: "0.1.0".into(),
+        };
+        let settings = ProjectSettings {
+            display_name: Some("Rune Demo".into()),
+            app_id: Some("dev.example.rune-demo".into()),
+            ..Default::default()
+        };
+        let mut info_plist_strings = BTreeMap::new();
+        info_plist_strings.insert(
+            "NSMicrophoneUsageDescription".into(),
+            "Record voice memos".into(),
+        );
+        info_plist_strings.insert(
+            "NSHumanReadableCopyright".into(),
+            "Copyright 2026 Rune & Friends".into(),
+        );
+        let defaults = DesktopStagingDefaults {
+            minimum_system_version: Some("13.0".into()),
+            resources: vec![
+                ResourceEntry {
+                    src: font_file.clone(),
+                    dst: None,
+                },
+                ResourceEntry {
+                    src: shader_file.clone(),
+                    dst: Some(PathBuf::from("shaders/main.wgsl")),
+                },
+            ],
+            info_plist_strings,
+        };
+
+        // 1. Defaults apply when build-args do not override them.
+        let staging_default = tmp.path().join("stage-default");
+        let files = stage_desktop_binary_with_defaults(
+            Platform::MacOS,
+            &meta,
+            &bin,
+            &staging_default,
+            &BuildConfig::new(Map::new()),
+            &settings,
+            &defaults,
+            None,
+        )
+        .unwrap();
+        let app = &files[0];
+        assert!(app.join("Contents/Resources/Inter.ttf").is_file());
+        assert!(app.join("Contents/Resources/shaders/main.wgsl").is_file());
+        let plist = std::fs::read_to_string(app.join("Contents/Info.plist")).unwrap();
+        assert!(plist.contains("<key>LSMinimumSystemVersion</key>\n    <string>13.0</string>"));
+        assert!(plist.contains(
+            "<key>NSMicrophoneUsageDescription</key>\n    <string>Record voice memos</string>"
+        ));
+        assert!(plist.contains(
+            "<key>NSHumanReadableCopyright</key>\n    <string>Copyright 2026 Rune &amp; Friends</string>"
+        ));
+
+        // 2. Explicit build-args win over Rune defaults.
+        let staging_override = tmp.path().join("stage-override");
+        let mut args = Map::new();
+        args.insert("minimum-system-version".into(), json!("14.2"));
+        args.insert(
+            "resources".into(),
+            json!([override_file.to_string_lossy().to_string()]),
+        );
+        let files = stage_desktop_binary_with_defaults(
+            Platform::MacOS,
+            &meta,
+            &bin,
+            &staging_override,
+            &BuildConfig::new(args),
+            &settings,
+            &defaults,
+            None,
+        )
+        .unwrap();
+        let app2 = &files[0];
+        assert!(app2.join("Contents/Resources/override.txt").is_file());
+        assert!(!app2.join("Contents/Resources/Inter.ttf").exists());
+        let plist2 = std::fs::read_to_string(app2.join("Contents/Info.plist")).unwrap();
+        assert!(plist2.contains("<key>LSMinimumSystemVersion</key>\n    <string>14.2</string>"));
+    }
+
+    #[test]
+    fn rejects_resource_dst_path_traversal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("demo");
+        std::fs::write(&bin, b"#!/bin/sh\n").unwrap();
+        let res = tmp.path().join("data.txt");
+        std::fs::write(&res, b"hi").unwrap();
+
+        let defaults = DesktopStagingDefaults {
+            resources: vec![ResourceEntry {
+                src: res,
+                dst: Some(PathBuf::from("../escape.txt")),
+            }],
+            ..Default::default()
+        };
+        let err = stage_desktop_binary_with_defaults(
+            Platform::Linux,
+            &sample_meta(),
+            &bin,
+            &tmp.path().join("stage"),
+            &BuildConfig::new(Map::new()),
+            &ProjectSettings::default(),
+            &defaults,
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("relative path"));
     }
 }

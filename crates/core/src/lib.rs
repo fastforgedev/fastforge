@@ -6,6 +6,7 @@ pub mod package_variables;
 pub mod packager;
 pub mod path_expansion;
 pub mod publisher;
+pub mod rune_config;
 pub mod signing;
 
 pub use analyzer::{AnalyzeConfig, AnalyzeError, AnalyzeResult, AppAnalyzer};
@@ -24,5 +25,9 @@ pub use packager::{
 pub use path_expansion::path_expansion;
 pub use publisher::{
     AppPublisher, PublishConfig, PublishError, PublishProgressCallback, PublishResult,
+};
+pub use rune_config::{
+    RuneBundleConfig, RuneResource, cargo_manifest_indicates_rune, is_rune_crate_name,
+    is_rune_project,
 };
 pub use signing::{Redacted, SecretError, SecretInput, TempSecretFile};

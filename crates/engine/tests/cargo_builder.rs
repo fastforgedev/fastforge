@@ -3,8 +3,8 @@
 //!
 //! `builds_and_stages_cargo_app_for_current_host` runs against the zero-dep
 //! `fixtures/cargo_app` fixture by default. The real GUI framework fixtures
-//! (`gpui_app`, `iced_app`, `egui_app`, `slint_app`, `dioxus_app`) are
-//! `#[ignore]`d because they compile full native GUI dependency graphs:
+//! (`gpui_app`, `iced_app`, `egui_app`, `slint_app`, `dioxus_app`, `rune_app`)
+//! are `#[ignore]`d because they compile full native GUI dependency graphs:
 //!
 //! ```sh
 //! cargo test -p fastforge_engine --test cargo_builder -- --ignored --nocapture
@@ -17,15 +17,18 @@ use serde_json::Map;
 use serial_test::serial;
 use support::{WorkingDir, fixture_dir};
 
-fn assert_builds_and_stages(fixture: &str, package: &str, display_name: &str, app_id: &str) {
-    let Some(platform) = Platform::current() else {
-        return;
-    };
+fn assert_builds_and_stages(
+    fixture: &str,
+    package: &str,
+    display_name: &str,
+    app_id: &str,
+) -> Option<String> {
+    let platform = Platform::current()?;
     if !matches!(
         platform,
         Platform::MacOS | Platform::Windows | Platform::Linux
     ) {
-        return;
+        return None;
     }
 
     let _cwd = WorkingDir::enter(&fixture_dir(fixture));
@@ -56,6 +59,7 @@ fn assert_builds_and_stages(fixture: &str, package: &str, display_name: &str, ap
                 .expect("Info.plist should exist");
             assert!(plist.contains(&format!("<string>{app_id}</string>")));
             assert!(plist.contains(&format!("<string>{display_name}</string>")));
+            Some(plist)
         }
         Platform::Windows => {
             assert!(result.output_files.is_empty());
@@ -65,10 +69,12 @@ fn assert_builds_and_stages(fixture: &str, package: &str, display_name: &str, ap
                     .join(format!("{package}.exe"))
                     .is_file()
             );
+            None
         }
         Platform::Linux => {
             assert!(result.output_files.is_empty());
             assert!(result.output_directory.join(package).is_file());
+            None
         }
         _ => unreachable!(),
     }
@@ -143,4 +149,21 @@ fn builds_and_stages_dioxus_app() {
         "Dioxus App Fixture",
         "dev.fastforge.dioxus-app-fixture",
     );
+}
+
+#[test]
+#[serial]
+#[ignore = "compiles rune from github.com/anomalyco/rune; run with --ignored"]
+fn builds_and_stages_rune_app() {
+    if let Some(plist) = assert_builds_and_stages(
+        "rune_app",
+        "rune-app-fixture",
+        "Rune App Fixture",
+        "dev.fastforge.rune-app-fixture",
+    ) {
+        assert!(
+            plist.contains("<key>LSMinimumSystemVersion</key>\n    <string>13.0</string>"),
+            "Info.plist should set LSMinimumSystemVersion to 13.0:\n{plist}"
+        );
+    }
 }
