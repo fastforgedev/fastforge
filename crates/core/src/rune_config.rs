@@ -1001,7 +1001,10 @@ dst = "presets/default.json"
         let cfg = RuneBundleConfig::parse_cargo_manifest(cargo, Some(Path::new("apps/desktop")));
         assert_eq!(cfg.name.as_deref(), Some("Cargo Rune App"));
         assert_eq!(cfg.id.as_deref(), Some("com.example.cargo-rune"));
-        assert_eq!(cfg.icon.as_deref(), Some("apps/desktop/icons/app.icns"));
+        assert_eq!(
+            cfg.icon.as_deref().map(Path::new),
+            Some(Path::new("apps/desktop/icons/app.icns"))
+        );
         assert_eq!(cfg.min_macos.as_deref(), Some("13.5"));
         assert_eq!(
             cfg.resources,
