@@ -36,7 +36,7 @@ pub fn create_zip_archive(
     let mut writer = ZipWriter::new(file);
 
     for item in files {
-        let mut options = if compression_level == 0 {
+        let options = if compression_level == 0 {
             SimpleFileOptions::default().compression_method(CompressionMethod::Stored)
         } else {
             SimpleFileOptions::default()
@@ -45,11 +45,11 @@ pub fn create_zip_archive(
         };
 
         #[cfg(unix)]
-        {
+        let options = {
             use std::os::unix::fs::PermissionsExt;
             let meta = fs::metadata(&item.abs_path)?;
-            options = options.unix_permissions(meta.permissions().mode());
-        }
+            options.unix_permissions(meta.permissions().mode())
+        };
 
         writer
             .start_file(&item.archive_path, options)
