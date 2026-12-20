@@ -22,6 +22,7 @@ Top-level commands:
 | Command         | Description                                        |
 | --------------- | -------------------------------------------------- |
 | `analyze`       | Analyze app packages, or a directory of them       |
+| `artifact`      | Upload and download build artifacts via S3 storage |
 | `build`         | Build a project with Flutter Builder               |
 | `doctor`        | Check environment and toolchain readiness          |
 | `init`          | Initialize `.fastforge` config and workflow files  |
@@ -57,6 +58,52 @@ fastforge analyze dist --output report.html
 ```
 
 See [App Package Analysis](tools/analyze.md) for format dependencies and output details.
+
+## `artifact`
+
+Upload and download `.zip` build artifacts using any S3-compatible object store (AWS S3, Cloudflare R2, MinIO, OSS, COS, B2, etc.). Objects are stored under `[<key_prefix>/]<scope>/<artifact_name>.zip`, where `key_prefix` defaults to `artifacts` and `scope` resolves from `--scope` / `FASTFORGE_ARTIFACT_SCOPE`, or `<repository>/<run_id>` (`--repository` / `GITHUB_REPOSITORY` and `--run-id` / `GITHUB_RUN_ID`).
+
+### Upload
+
+```text
+fastforge artifact upload [OPTIONS]
+```
+
+| Option                       | Default    | Description                                                                        |
+| ---------------------------- | ---------- | ---------------------------------------------------------------------------------- |
+| `--name <NAME>`              | `artifact` | Artifact name                                                                      |
+| `--path <PATH_OR_GLOB>`      | —          | File, directory, glob, or `!`-prefixed exclusion pattern; repeatable               |
+| `--path-file <FILE>`         | —          | File containing newline-separated path, glob, and `!` exclusion patterns           |
+| `--if-no-files-found <MODE>` | `warn`     | Behavior when no files match: `warn`, `error`, or `ignore`                         |
+| `--compression-level <0..9>` | `6`        | Zip compression level (`0` = Stored, `1`–`9` = Deflated)                           |
+| `--overwrite`                | `false`    | Overwrite an existing artifact with the same name (otherwise fails via `HEAD`)     |
+| `--include-hidden-files`     | `false`    | Include files and directories whose names start with `.`                           |
+| `--retention-days <DAYS>`    | —          | Optional retention hint written to `x-amz-meta-retention-days`                     |
+| `--scope <SCOPE>`            | —          | Explicit storage scope                                                             |
+| `--repository <OWNER/REPO>`  | —          | Repository for `<repository>/<run_id>` (defaults to `GITHUB_REPOSITORY`)           |
+| `--run-id <RUN_ID>`          | —          | Run ID for `<repository>/<run_id>` (defaults to `GITHUB_RUN_ID`)                   |
+| `--json`                     | `false`    | Emit only the result JSON (`uploaded`, `name`, `key`, `id`, `url`, `digest`, `size`, `file_count`) to stdout |
+
+### Download
+
+```text
+fastforge artifact download [OPTIONS]
+```
+
+| Option                      | Default | Description                                                                   |
+| --------------------------- | ------- | ----------------------------------------------------------------------------- |
+| `--name <NAME>`             | —       | Exact artifact name to download; fails if not found                           |
+| `--path <DIR>`              | `.`     | Destination directory                                                         |
+| `--pattern <GLOB>`          | —       | Glob pattern to filter artifact names when downloading multiple artifacts     |
+| `--merge-multiple`          | `false` | Extract multiple artifacts directly into `--path` instead of `<path>/<name>/` |
+| `--scope <SCOPE>`           | —       | Explicit storage scope                                                        |
+| `--repository <OWNER/REPO>` | —       | Repository for `<repository>/<run_id>` (defaults to `GITHUB_REPOSITORY`)      |
+| `--run-id <RUN_ID>`         | —       | Run ID for `<repository>/<run_id>` (defaults to `GITHUB_RUN_ID`)              |
+| `--json`                    | `false` | Emit only the result JSON (`download_path`, `artifacts`) to stdout            |
+
+S3 configuration is read from environment variables with precedence `FASTFORGE_ARTIFACT_S3_*` → `S3_*` → `AWS_*` (endpoint, bucket, region, access key, secret key, session token, key prefix, path style, and public base URL). With `--json`, all progress and warning messages are written to stderr.
+
+See [Artifacts](artifacts.md) for the full environment variable table, `--json` schemas, and `fastforgedev/actions/upload-artifact` / `download-artifact` GitHub Actions usage.
 
 ## `build`
 

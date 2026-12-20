@@ -178,6 +178,10 @@ If `publish-args` is omitted, every other `with` field except `path` and `target
 
 The action outputs `message`.
 
+## `fastforgedev/actions/upload-artifact` and `download-artifact`
+
+For S3-backed artifact transfer across jobs or workflows, `fastforgedev/actions/upload-artifact` and `fastforgedev/actions/download-artifact` provide drop-in composite action replacements for `actions/upload-artifact@v4` and `actions/download-artifact@v4` backed by `fastforge artifact`. See [Artifacts](artifacts.md) for inputs, outputs, S3 environment variables, and workflow examples.
+
 ## Supported Syntax
 
 The engine follows GitHub Actions syntax. Besides the three Fastforge actions (`fastforgedev/actions/setup`, `fastforgedev/actions/package`, `fastforgedev/actions/publish`) — which match both bare names and `@ref` forms such as `fastforgedev/actions/package@main` so the same workflow runs locally and on GitHub Actions — it supports:
