@@ -15,6 +15,7 @@ The legacy Dart CLI documentation is available at [legacy.fastforge.dev](https:/
 - [Building](building.md): build commands, build results, and builder boundaries
 - [Packaging](packaging.md): the packaging process, build stage, and lifecycle hooks
 - [Publishing](publishing.md): publishing targets, parameters, and credentials
+- [Artifacts](artifacts.md): upload and download build artifacts via S3-compatible storage and GitHub Actions
 - [Local Workflows](workflows.md): discover, validate, and run `.fastforge/workflows`
 - [CLI Reference](cli.md): top-level commands and options
 
@@ -52,6 +53,7 @@ The legacy Dart CLI documentation is available at [legacy.fastforge.dev](https:/
 | Multi-platform packaging | [Packager overview](packagers/README.md)           |
 | Multi-stack builders     | [Builder overview](builders/README.md)             |
 | Artifact publishing      | [Publisher overview](publishers/README.md)         |
+| S3 artifact storage      | [Artifacts](artifacts.md)                          |
 | Local workflows          | [Local workflows](workflows.md)                    |
 | App Store Connect        | [App Store](stores/appstore.md)                    |
 | AppGallery Connect       | [AppGallery](stores/appgallery.md)                 |

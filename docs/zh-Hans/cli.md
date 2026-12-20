@@ -22,6 +22,7 @@ fastforge [OPTIONS] <COMMAND>
 | 命令            | 说明                          |
 | --------------- | ----------------------------- |
 | `analyze`       | 分析应用包，或整个目录        |
+| `artifact`      | 通过 S3 存储上传和下载构建产物 |
 | `build`         | 使用 Flutter Builder 构建项目 |
 | `doctor`        | 一键检查环境与工具链就绪状态  |
 | `init`          | 初始化 `.fastforge` 配置与工作流 |
@@ -57,6 +58,52 @@ fastforge analyze dist --output report.html
 ```
 
 格式依赖和输出说明见[应用包分析](tools/analyze.md)。
+
+## `artifact`
+
+通过任意 S3 兼容对象存储（AWS S3、Cloudflare R2、MinIO、OSS、COS、B2 等）上传和下载 `.zip` 构建产物。对象路径格式为 `[<key_prefix>/]<scope>/<artifact_name>.zip`，其中 `key_prefix` 默认为 `artifacts`，`scope` 依次取 `--scope` / `FASTFORGE_ARTIFACT_SCOPE` 或 `<repository>/<run_id>`（`--repository` / `GITHUB_REPOSITORY` 与 `--run-id` / `GITHUB_RUN_ID`）。
+
+### 上传
+
+```text
+fastforge artifact upload [OPTIONS]
+```
+
+| 参数                         | 默认值     | 说明                                                                         |
+| ---------------------------- | ---------- | ---------------------------------------------------------------------------- |
+| `--name <NAME>`              | `artifact` | 产物名称                                                                     |
+| `--path <PATH_OR_GLOB>`      | —          | 文件、目录、glob 或以 `!` 开头的排除模式；可重复                             |
+| `--path-file <FILE>`         | —          | 从文件读取按行分隔的路径、glob 与 `!` 排除模式                               |
+| `--if-no-files-found <MODE>` | `warn`     | 未匹配到文件时的行为：`warn`、`error` 或 `ignore`                            |
+| `--compression-level <0..9>` | `6`        | Zip 压缩级别（`0` 为 Stored，`1`–`9` 为 Deflated）                           |
+| `--overwrite`                | `false`    | 覆盖同名产物（默认先 `HEAD` 检查，已存在时报错）                             |
+| `--include-hidden-files`     | `false`    | 包含以 `.` 开头的隐藏文件与目录                                              |
+| `--retention-days <DAYS>`    | —          | 可选保留天数提示，写入 `x-amz-meta-retention-days`                           |
+| `--scope <SCOPE>`            | —          | 显式指定存储作用域                                                           |
+| `--repository <OWNER/REPO>`  | —          | 用于 `<repository>/<run_id>` 的仓库名（默认 `GITHUB_REPOSITORY`）            |
+| `--run-id <RUN_ID>`          | —          | 用于 `<repository>/<run_id>` 的运行 ID（默认 `GITHUB_RUN_ID`）               |
+| `--json`                     | `false`    | 仅向 stdout 输出结果 JSON（`uploaded`、`name`、`key`、`id`、`url`、`digest`、`size`、`file_count`） |
+
+### 下载
+
+```text
+fastforge artifact download [OPTIONS]
+```
+
+| 参数                        | 默认值  | 说明                                                               |
+| --------------------------- | ------- | ------------------------------------------------------------------ |
+| `--name <NAME>`             | —       | 指定下载的单个产物名称；不存在时报错                               |
+| `--path <DIR>`              | `.`     | 解压目标目录                                                       |
+| `--pattern <GLOB>`          | —       | 批量下载时用于过滤产物名称的 glob 模式                             |
+| `--merge-multiple`          | `false` | 批量下载时直接合并解压到 `--path`，而非各自解压到 `<path>/<name>/` |
+| `--scope <SCOPE>`           | —       | 显式指定存储作用域                                                 |
+| `--repository <OWNER/REPO>` | —       | 用于 `<repository>/<run_id>` 的仓库名（默认 `GITHUB_REPOSITORY`）  |
+| `--run-id <RUN_ID>`         | —       | 用于 `<repository>/<run_id>` 的运行 ID（默认 `GITHUB_RUN_ID`）     |
+| `--json`                    | `false` | 仅向 stdout 输出结果 JSON（`download_path`、`artifacts`）          |
+
+S3 配置按 `FASTFORGE_ARTIFACT_S3_*` → `S3_*` → `AWS_*` 优先级从环境变量读取（Endpoint、Bucket、Region、Access Key、Secret Key、Session Token、Key Prefix、Path Style 与 Public Base URL）。传入 `--json` 时，所有进度和警告均输出到 stderr。
+
+完整环境变量表、`--json` 输出结构以及 `fastforgedev/actions/upload-artifact` / `download-artifact` 用法见[产物存储](artifacts.md)。
 
 ## `build`
 

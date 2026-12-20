@@ -178,6 +178,10 @@ Action 输出：
 
 Action 输出为 `message`。
 
+## `fastforgedev/actions/upload-artifact` 与 `download-artifact`
+
+如需通过 S3 兼容存储在不同 job 或工作流之间传递构建产物，可使用 `fastforgedev/actions/upload-artifact` 和 `fastforgedev/actions/download-artifact`（基于 `fastforge artifact` 的 Composite Actions）无痛替代 `actions/upload-artifact@v4` 和 `actions/download-artifact@v4`。输入输出、S3 环境变量与示例见[产物存储](artifacts.md)。
+
 ## 支持的语法
 
 引擎遵循 GitHub Actions 语法。除三个 Fastforge 内置 action（`fastforgedev/actions/setup`、`fastforgedev/actions/package`、`fastforgedev/actions/publish`，同时兼容不带 `@ref` 与带 `@main` 等后缀的写法，方便同一份工作流在本地和 GitHub Actions 复用）外，还支持：

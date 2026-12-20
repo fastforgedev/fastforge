@@ -5,8 +5,8 @@ mod config;
 mod utils;
 
 use cli::{
-    AnalyzeArgs, BuildArgs, DoctorArgs, InitArgs, PackageArgs, PublishArgs, ReleaseArgs, StoreArgs,
-    StudioArgs, UpgradeArgs, VersionCheckArgs, WorkflowArgs,
+    AnalyzeArgs, ArtifactArgs, BuildArgs, DoctorArgs, InitArgs, PackageArgs, PublishArgs,
+    ReleaseArgs, StoreArgs, StudioArgs, UpgradeArgs, VersionCheckArgs, WorkflowArgs,
 };
 use fastforge_app_gallery_connect::cli::AppGalleryConnectArgs;
 use fastforge_app_store_connect::cli::AppStoreConnectArgs;
@@ -40,6 +40,8 @@ struct Cli {
 enum Commands {
     #[command(about = "Analyze your project")]
     Analyze(AnalyzeArgs),
+    #[command(about = "Upload and download build artifacts via S3-compatible storage")]
+    Artifact(ArtifactArgs),
     #[command(about = "Build your project")]
     Build(BuildArgs),
     #[command(about = "Check environment and toolchain readiness")]
@@ -151,6 +153,9 @@ async fn main() -> anyhow::Result<()> {
     match &cli.command {
         Commands::Analyze(args) => {
             cli::analyze::execute(args).await?;
+        }
+        Commands::Artifact(args) => {
+            cli::artifact::execute(args).await?;
         }
         Commands::Build(args) => {
             cli::build::execute(args).await?;

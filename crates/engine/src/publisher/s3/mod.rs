@@ -1,16 +1,16 @@
 use crate::publisher::common::{
     argument_or_env, artifact_path, file_body, file_name, http_client, to_publish_error,
 };
-use chrono::Utc;
+use crate::s3::{
+    S3Config, build_object_path, build_object_url, build_public_url as s3_build_public_url,
+    compose_object_key, normalize_endpoint, parse_bool as s3_parse_bool, sha256_file_hex,
+    sign_request,
+};
 use fastforge_core::{
     AppPublisher, PublishConfig, PublishError, PublishProgressCallback, PublishResult,
 };
-use hmac::{Hmac, Mac};
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::StatusCode;
-use sha2::{Digest, Sha256};
-use std::fs::File;
-use std::io::Read;
+use std::path::Path;
 
 mod cos;
 mod oss;
@@ -28,8 +28,6 @@ pub struct MinioPublisher;
 
 const PUBLISHER_NAME: &str = "s3";
 const MINIO_PUBLISHER_NAME: &str = "minio";
-const S3_SERVICE: &str = "s3";
-const S3_REQUEST: &str = "aws4_request";
 const ENV_S3_ENDPOINT: &str = "S3_ENDPOINT";
 const ENV_S3_REGION: &str = "S3_REGION";
 const ENV_S3_ACCESS_KEY: &str = "S3_ACCESS_KEY";
@@ -47,13 +45,6 @@ const ENV_MINIO_ENDPOINT: &str = "MINIO_ENDPOINT";
 const ENV_MINIO_ACCESS_KEY: &str = "MINIO_ACCESS_KEY";
 const ENV_MINIO_SECRET_KEY: &str = "MINIO_SECRET_KEY";
 const DEFAULT_REGION: &str = "us-east-1";
-
-type HmacSha256 = Hmac<Sha256>;
-const AWS_URI_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
-    .remove(b'-')
-    .remove(b'_')
-    .remove(b'.')
-    .remove(b'~');
 
 impl AppPublisher for S3Publisher {
     fn new() -> Self {
@@ -116,55 +107,27 @@ fn upload_artifact(
 ) -> Result<PublishResult, PublishError> {
     let artifact_name = file_name(artifact_path)?;
     let key = compose_object_key(options.key_prefix.as_deref(), &artifact_name);
-    let payload_hash = sha256_file_hex(artifact_path)?;
-    let datetime = Utc::now();
-    let amz_date = datetime.format("%Y%m%dT%H%M%SZ").to_string();
-    let date_stamp = datetime.format("%Y%m%d").to_string();
-    let object_path = build_object_path(options.force_path_style, &options.bucket, &key);
+    let payload_hash = sha256_file_hex(Path::new(artifact_path)).map_err(to_publish_error)?;
+    let s3_config = options.to_s3_config();
     let endpoint = normalize_endpoint(&options.endpoint);
-    let url = build_upload_url(&endpoint, options.force_path_style, &options.bucket, &key)?;
-    let host = build_host(&endpoint, options.force_path_style, &options.bucket)?;
-    let credential_scope = format!(
-        "{}/{}/{}/{}",
-        date_stamp, options.region, S3_SERVICE, S3_REQUEST
-    );
-    let canonical_headers = if options.session_token.is_some() {
-        format!(
-            "host:{host}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\nx-amz-security-token:{}\n",
-            options.session_token.as_deref().unwrap_or_default()
-        )
-    } else {
-        format!("host:{host}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\n")
-    };
-    let signed_headers = if options.session_token.is_some() {
-        "host;x-amz-content-sha256;x-amz-date;x-amz-security-token"
-    } else {
-        "host;x-amz-content-sha256;x-amz-date"
-    };
-    let canonical_request =
-        format!("PUT\n{object_path}\n\n{canonical_headers}\n{signed_headers}\n{payload_hash}");
-    let canonical_request_hash = sha256_hex(canonical_request.as_bytes());
-    let string_to_sign =
-        format!("AWS4-HMAC-SHA256\n{amz_date}\n{credential_scope}\n{canonical_request_hash}");
-    let signing_key = derive_signing_key(&options.secret_key, &date_stamp, &options.region)?;
-    let signature = hmac_hex(&signing_key, &string_to_sign)?;
-    let authorization = format!(
-        "AWS4-HMAC-SHA256 Credential={}/{}, SignedHeaders={}, Signature={}",
-        options.access_key, credential_scope, signed_headers, signature
-    );
+    let object_path = build_object_path(options.force_path_style, &options.bucket, &key);
+    let url = build_object_url(&endpoint, options.force_path_style, &options.bucket, &key)
+        .map_err(to_publish_error)?;
+    let signed = sign_request(&s3_config, "PUT", &object_path, &[], &[], &payload_hash)
+        .map_err(to_publish_error)?;
 
     let body = file_body(artifact_path, on_progress)?;
 
     let client = http_client()?;
     let mut request = client
         .put(&url)
-        .header("host", host)
-        .header("x-amz-content-sha256", payload_hash)
-        .header("x-amz-date", amz_date)
-        .header("authorization", authorization)
+        .header("host", signed.host)
+        .header("x-amz-content-sha256", signed.content_sha256)
+        .header("x-amz-date", signed.amz_date)
+        .header("authorization", signed.authorization)
         .body(body);
 
-    if let Some(session_token) = &options.session_token {
+    if let Some(session_token) = &signed.security_token {
         request = request.header("x-amz-security-token", session_token);
     }
 
@@ -176,7 +139,7 @@ fn upload_artifact(
         )));
     }
 
-    let url = build_public_url(options, &endpoint, &key)?;
+    let url = s3_build_public_url(&s3_config, &key).map_err(to_publish_error)?;
     Ok(PublishResult {
         success: true,
         message: url,
@@ -313,6 +276,20 @@ impl S3PublishOptions {
             force_path_style,
         })
     }
+
+    fn to_s3_config(&self) -> S3Config {
+        S3Config {
+            endpoint: self.endpoint.clone(),
+            region: self.region.clone(),
+            access_key: self.access_key.clone(),
+            secret_key: self.secret_key.clone(),
+            session_token: self.session_token.clone(),
+            bucket: self.bucket.clone(),
+            key_prefix: self.key_prefix.clone(),
+            public_base_url: self.public_base_url.clone(),
+            force_path_style: self.force_path_style,
+        }
+    }
 }
 
 /// Like [`optional_value`], but blank values count as missing.
@@ -345,143 +322,18 @@ fn optional_value(
     argument_or_env(config, argument_keys, env_keys)
 }
 
-fn normalize_endpoint(endpoint: &str) -> String {
-    if endpoint.starts_with("http://") || endpoint.starts_with("https://") {
-        endpoint.to_string()
-    } else {
-        format!("https://{endpoint}")
-    }
+fn parse_bool(value: &str) -> Result<bool, PublishError> {
+    s3_parse_bool(value).map_err(to_publish_error)
 }
 
-fn build_host(
-    endpoint: &str,
-    force_path_style: bool,
-    bucket: &str,
-) -> Result<String, PublishError> {
-    let parsed = reqwest::Url::parse(endpoint).map_err(to_publish_error)?;
-    let endpoint_host = parsed
-        .host_str()
-        .ok_or_else(|| PublishError::General("Invalid endpoint: missing host.".to_string()))?;
-    let host = if force_path_style {
-        endpoint_host.to_string()
-    } else {
-        format!("{bucket}.{endpoint_host}")
-    };
-    if let Some(port) = parsed.port() {
-        Ok(format!("{host}:{port}"))
-    } else {
-        Ok(host)
-    }
-}
-
+#[cfg(test)]
 fn build_upload_url(
     endpoint: &str,
     force_path_style: bool,
     bucket: &str,
     key: &str,
 ) -> Result<String, PublishError> {
-    let parsed = reqwest::Url::parse(endpoint).map_err(to_publish_error)?;
-    let scheme = parsed.scheme();
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| PublishError::General("Invalid endpoint: missing host.".to_string()))?;
-    let port_suffix = parsed
-        .port()
-        .map(|port| format!(":{port}"))
-        .unwrap_or_default();
-    let encoded_key = encode_object_key(key);
-    let url = if force_path_style {
-        format!("{scheme}://{host}{port_suffix}/{bucket}/{encoded_key}")
-    } else {
-        format!("{scheme}://{bucket}.{host}{port_suffix}/{encoded_key}")
-    };
-    Ok(url)
-}
-
-fn build_object_path(force_path_style: bool, bucket: &str, key: &str) -> String {
-    let encoded_key = encode_object_key(key);
-    if force_path_style {
-        format!("/{bucket}/{encoded_key}")
-    } else {
-        format!("/{encoded_key}")
-    }
-}
-
-fn build_public_url(
-    options: &S3PublishOptions,
-    endpoint: &str,
-    key: &str,
-) -> Result<String, PublishError> {
-    if let Some(base_url) = &options.public_base_url {
-        let base = base_url.trim_end_matches('/');
-        return Ok(format!("{base}/{}", encode_object_key(key)));
-    }
-    build_upload_url(endpoint, options.force_path_style, &options.bucket, key)
-}
-
-fn compose_object_key(prefix: Option<&str>, file_name: &str) -> String {
-    match prefix {
-        Some(prefix) if !prefix.trim().is_empty() => {
-            let normalized = prefix.trim_matches('/');
-            format!("{normalized}/{file_name}")
-        }
-        _ => file_name.to_string(),
-    }
-}
-
-fn encode_object_key(key: &str) -> String {
-    key.split('/')
-        .map(|segment| utf8_percent_encode(segment, AWS_URI_ENCODE_SET).to_string())
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
-fn sha256_file_hex(path: &str) -> Result<String, PublishError> {
-    let mut file = File::open(path).map_err(to_publish_error)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 8192];
-    loop {
-        let bytes_read = file.read(&mut buffer).map_err(to_publish_error)?;
-        if bytes_read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..bytes_read]);
-    }
-    Ok(hex::encode(hasher.finalize()))
-}
-
-fn sha256_hex(input: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(input);
-    hex::encode(hasher.finalize())
-}
-
-fn derive_signing_key(secret_key: &str, date: &str, region: &str) -> Result<Vec<u8>, PublishError> {
-    let k_secret = format!("AWS4{secret_key}");
-    let k_date = hmac_bytes(k_secret.as_bytes(), date)?;
-    let k_region = hmac_bytes(&k_date, region)?;
-    let k_service = hmac_bytes(&k_region, S3_SERVICE)?;
-    hmac_bytes(&k_service, S3_REQUEST)
-}
-
-fn hmac_bytes(key: &[u8], message: &str) -> Result<Vec<u8>, PublishError> {
-    let mut mac = HmacSha256::new_from_slice(key).map_err(to_publish_error)?;
-    mac.update(message.as_bytes());
-    Ok(mac.finalize().into_bytes().to_vec())
-}
-
-fn hmac_hex(key: &[u8], message: &str) -> Result<String, PublishError> {
-    Ok(hex::encode(hmac_bytes(key, message)?))
-}
-
-fn parse_bool(value: &str) -> Result<bool, PublishError> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" | "on" => Ok(true),
-        "0" | "false" | "no" | "off" => Ok(false),
-        _ => Err(PublishError::General(format!(
-            "Invalid boolean value: `{value}`"
-        ))),
-    }
+    build_object_url(endpoint, force_path_style, bucket, key).map_err(to_publish_error)
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 pub mod analyze;
+pub mod artifact;
 pub mod build;
 pub mod doctor;
 pub mod init;
@@ -13,6 +14,7 @@ pub mod version_check;
 pub mod workflow;
 
 pub use analyze::AnalyzeArgs;
+pub use artifact::ArtifactArgs;
 pub use build::BuildArgs;
 pub use doctor::DoctorArgs;
 pub use init::InitArgs;
