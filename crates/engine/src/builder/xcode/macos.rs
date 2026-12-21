@@ -395,6 +395,16 @@ fn sign_macos_app_bundle(
     let hardened_runtime = parse_optional_bool(config, "hardened-runtime", false);
     let base_args = codesign_base_args(sign_identity, timestamp, hardened_runtime);
 
+    let sign = |item: &Path, entitlements: Option<&Path>| {
+        let mut args: Vec<std::ffi::OsString> = base_args.iter().map(Into::into).collect();
+        if let Some(ent) = entitlements {
+            args.push("--entitlements".into());
+            args.push(ent.into());
+        }
+        args.push(item.into());
+        fastforge_core::signing::codesign(args).map_err(BuildError::CommandFailed)
+    };
+
     // 1. Sign embedded dylibs under Contents/Frameworks/.
     if frameworks.is_dir() {
         let mut dylibs: Vec<PathBuf> = std::fs::read_dir(&frameworks)
@@ -405,9 +415,7 @@ fn sign_macos_app_bundle(
             .collect();
         dylibs.sort();
         for dylib in dylibs {
-            let mut cmd = Command::new("codesign");
-            cmd.args(&base_args).arg(&dylib);
-            run(&mut cmd)?;
+            sign(&dylib, None)?;
         }
     }
 
@@ -424,9 +432,7 @@ fn sign_macos_app_bundle(
             .collect();
         bundles.sort();
         for bundle in bundles {
-            let mut cmd = Command::new("codesign");
-            cmd.args(&base_args).arg(&bundle);
-            run(&mut cmd)?;
+            sign(&bundle, None)?;
         }
     }
 
@@ -500,13 +506,7 @@ fn sign_macos_app_bundle(
     };
 
     // 4. Sign and verify the `.app` bundle.
-    let mut sign_cmd = Command::new("codesign");
-    sign_cmd.args(&base_args);
-    if let Some(ent) = &effective_entitlements {
-        sign_cmd.arg("--entitlements").arg(ent);
-    }
-    sign_cmd.arg(app_path);
-    run(&mut sign_cmd)?;
+    sign(app_path, effective_entitlements.as_deref())?;
 
     let mut verify_cmd = Command::new("codesign");
     verify_cmd

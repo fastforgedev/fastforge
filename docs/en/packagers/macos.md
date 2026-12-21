@@ -30,6 +30,8 @@ The configuration paths below (`macos/packaging/<format>/`) are the Flutter layo
 - SDKs and build tools required by the project
 - `7z` on `PATH` for ZIP
 
+When macOS reports that the default Apple timestamp service is unavailable during app or DMG signing, Fastforge retries the failed item with up to two IPv4 addresses resolved from `timestamp.apple.com`. The retry keeps the timestamp requirement and signing options. If signing still fails, the build stops.
+
 ## DMG
 
 ### Create a DMG disk image

@@ -324,7 +324,10 @@ fn build_dmg(
             args.push("--timestamp".to_string());
         }
         args.push(target.to_string_lossy().into_owned());
-        run_cmd_owned("codesign", &args)?;
+        fastforge_core::signing::codesign(args).map_err(|stderr| DmgMakerError::CommandFailed {
+            command: "codesign".into(),
+            stderr,
+        })?;
     }
 
     Ok(())

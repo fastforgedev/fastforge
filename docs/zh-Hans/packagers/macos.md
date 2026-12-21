@@ -30,6 +30,8 @@ Xcode 项目的工程参数建议通过工作流 `build-args` 传入，见 [Xcod
 - 项目自身需要的 SDK 和构建工具
 - ZIP 需要 `PATH` 中有 `7z`
 
+签名应用或 DMG 时，如果 macOS 报告 Apple 默认时间戳服务不可用，Fastforge 会从 `timestamp.apple.com` 实时解析 IPv4 地址，最多用两个地址重试当前签名步骤。重试保留时间戳要求和签名选项。如果签名仍然失败，构建将停止。
+
 ## DMG
 
 ### 创建 DMG 磁盘映像

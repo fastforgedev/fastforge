@@ -898,6 +898,7 @@ name = "dmg_maker"
 version = "0.1.0"
 dependencies = [
  "csscolorparser",
+ "fastforge_core",
  "regex",
  "serde",
  "serde_json",

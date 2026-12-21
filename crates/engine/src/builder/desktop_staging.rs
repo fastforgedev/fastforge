@@ -17,7 +17,7 @@ use fastforge_core::{
 };
 use serde_json::Value;
 
-use crate::builder::xcode::helpers::{extract_optional_str, run};
+use crate::builder::xcode::helpers::extract_optional_str;
 
 /// Metadata of a standalone desktop application needed for staging and
 /// downstream `PackageConfig` construction.
@@ -269,18 +269,21 @@ fn assemble_macos_app_bundle(
         .filter(|s| !s.trim().is_empty());
 
     if let Some(identity) = sign_identity {
-        let mut cmd = Command::new("codesign");
-        cmd.args([
-            "--force",
-            "--deep",
-            "--options",
-            "runtime",
-            "--timestamp",
-            "--sign",
-            &identity,
-        ])
-        .arg(&app_bundle);
-        run(&mut cmd)?;
+        fastforge_core::signing::codesign(
+            [
+                "--force",
+                "--deep",
+                "--options",
+                "runtime",
+                "--timestamp",
+                "--sign",
+                &identity,
+            ]
+            .into_iter()
+            .map(std::ffi::OsStr::new)
+            .chain([app_bundle.as_os_str()]),
+        )
+        .map_err(BuildError::CommandFailed)?;
     }
 
     Ok(app_bundle)
