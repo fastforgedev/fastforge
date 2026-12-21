@@ -66,6 +66,17 @@ EXE 是唯一被标记为安装包的 Windows 格式，默认产物名以 `-setu
 
 以名称为 `my_app`、版本为 `1.2.3+4` 的项目为例，将 `dist/1.2.3+4/my_app-1.2.3+4-windows-setup.exe` 复制到与目标架构相同的干净 Windows 系统。运行安装程序并启动已安装的应用，确认插件和运行时 DLL 齐全。如需通过 Microsoft Store 分发，参见 [MSIX](#msix)。
 
+### 覆盖安装与旧文件清理
+
+默认 EXE 安装程序在应用目录的 `.fastforge-*.sha256` 文件中记录相对路径和 SHA-256。各版本应保持应用 ID 和安装目录一致。安装程序用上次安装记录的摘要校验旧清单。新文件安装完成后，只删除新版已移除且内容与旧包一致的文件，并清理空的父目录。用户修改过的文件、清单外文件和重解析点均会保留。自定义 Inno Setup 脚本自行管理升级。
+
+如果旧版本没有清单，打包时可将 `FASTFORGE_WINDOWS_PREVIOUS_DIRS` 设为这些版本的可信解压目录，Windows 下用分号分隔。每个目录应与对应版本安装到应用目录的文件结构一致。请勿指向正在使用的安装目录或用户数据目录。安装程序会内嵌历史清单，仅在没有上次安装记录的摘要时使用。
+
+```powershell
+$env:FASTFORGE_WINDOWS_PREVIOUS_DIRS = 'C:\releases\previous;C:\releases\older'
+fastforge package --targets exe
+```
+
 ### 自定义 Inno Setup 安装程序
 
 Fastforge 依次从 `INNO_SETUP_PATH`、`C:\Program Files (x86)\Inno Setup 6`、`PATH` 中的 `iscc` 查找编译器。`INNO_SETUP_PATH` 也可放在 `.fastforge/config.yaml` 的 `env:` 中。编译时显式指定输出目录和文件名，因此原生脚本也使用配置的产物名。

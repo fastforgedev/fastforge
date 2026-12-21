@@ -66,6 +66,17 @@ EXE is the only Windows format marked as an installer, so the default artifact n
 
 For a project named `my_app` at version `1.2.3+4`, copy `dist/1.2.3+4/my_app-1.2.3+4-windows-setup.exe` to a clean Windows machine of the target architecture. Run the installer and launch the installed app to check that its plugins and runtime DLLs are included. For Microsoft Store distribution, see [MSIX](#msix).
 
+### Upgrading an existing installation
+
+The generated EXE records SHA-256 hashes and relative paths in an app-specific `.fastforge-*.sha256` file next to the executable. Keep the same application ID and install directory across versions. Setup checks the inventory digest against its previous installation data. After installing the new payload, it removes obsolete files only when their contents still match the old package. It removes empty parent directories and skips changed files, unknown files and reparse points. Custom Inno Setup scripts manage their own upgrades.
+
+For upgrades from versions without an inventory, set `FASTFORGE_WINDOWS_PREVIOUS_DIRS` at package time to trusted, unpacked copies of those releases. Separate Windows paths with a semicolon. Each root should mirror the files that were shipped under the installation directory. Do not point it at a live installation or user data. The installer embeds the historical inventories and uses them only when there is no recorded digest.
+
+```powershell
+$env:FASTFORGE_WINDOWS_PREVIOUS_DIRS = 'C:\releases\previous;C:\releases\older'
+fastforge package --targets exe
+```
+
 ### Customize the Inno Setup installer
 
 Fastforge resolves `ISCC.exe` from `INNO_SETUP_PATH`, then `C:\Program Files (x86)\Inno Setup 6`, then `iscc` on `PATH`. `INNO_SETUP_PATH` can also be set in `.fastforge/config.yaml`'s `env:`. The compiler receives the output directory and file name explicitly, so a raw script uses the configured artifact name too.

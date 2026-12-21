@@ -1,3 +1,5 @@
+mod inventory;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -606,7 +608,14 @@ fn prepare_script(
     if variables.setup_icon_file.is_empty() {
         variables.setup_icon_file = prepare_setup_icon(raw.settings.icon.as_deref(), pkg_dir)?;
     }
-    variables.render(&template)
+    let mut script = variables.render(&template)?;
+    if make_config.script_template.is_none() {
+        let previous = raw
+            .value(inventory::PREVIOUS_DIRS)
+            .or_else(|| config.env_var(inventory::PREVIOUS_DIRS));
+        inventory::add(&mut script, pkg_dir, &variables.app_id, previous.as_deref())?;
+    }
+    Ok(script)
 }
 
 fn prepare_setup_icon(icon: Option<&str>, root: &Path) -> Result<String, PackageError> {

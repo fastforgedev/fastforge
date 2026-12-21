@@ -118,6 +118,21 @@ fn native_exe_install_uninstall_and_msix_unpack() {
             packaging_root: None,
             environment: Default::default(),
         };
+        if variant == "generated" {
+            write(
+                &root.join("windows/packaging/exe/make_config.yaml"),
+                "privileges_required: lowest",
+            );
+            let old = root.join("legacy");
+            write(&old.join("legacy.dll"), "old");
+            config.environment.insert(
+                "FASTFORGE_WINDOWS_PREVIOUS_DIRS".into(),
+                old.display().to_string(),
+            );
+            write(&bundle.join("旧资源/old.dll"), "original");
+            write(&bundle.join("modified.ini"), "default");
+            write(&bundle.join("linked/data"), "original");
+        }
         let exe = WindowsExePackager
             .package(&config)
             .unwrap()
@@ -128,6 +143,8 @@ fn native_exe_install_uninstall_and_msix_unpack() {
         if variant == "generated" {
             let install = root.join("installed");
             let _installed = InstalledApp(install.clone());
+            write(&install.join("legacy.dll"), "old");
+            write(&install.join("personal.txt"), "mine");
             run(Command::new(&exe)
                 .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"])
                 .arg(format!("/DIR={}", install.display())));
@@ -139,6 +156,41 @@ fn native_exe_install_uninstall_and_msix_unpack() {
                 std::fs::read_to_string(install.join("version.txt")).unwrap(),
                 "1.2.3+4"
             );
+            assert!(!install.join("legacy.dll").exists());
+            assert!(install.join("旧资源/old.dll").is_file());
+            write(&install.join("modified.ini"), "custom");
+            let outside = root.join("outside");
+            std::fs::rename(install.join("linked"), &outside).unwrap();
+            run(Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(install.join("linked"))
+                .arg(&outside));
+            std::fs::remove_dir_all(bundle.join("旧资源")).unwrap();
+            std::fs::remove_dir_all(bundle.join("linked")).unwrap();
+            std::fs::remove_file(bundle.join("modified.ini")).unwrap();
+
+            let mut next = config.clone();
+            next.app_version = "1.2.4+5".into();
+            next.artifact_name = Some("upgrade.{{ext}}".into());
+            next.environment.remove("FASTFORGE_WINDOWS_PREVIOUS_DIRS");
+            let upgrade = WindowsExePackager
+                .package(&next)
+                .unwrap()
+                .artifacts
+                .remove(0);
+            run(Command::new(upgrade)
+                .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"])
+                .arg(format!("/DIR={}", install.display())));
+            std::fs::remove_dir(install.join("linked")).unwrap();
+            assert!(!install.join("旧资源").exists());
+            for (path, value) in [
+                (install.join("modified.ini"), "custom"),
+                (install.join("personal.txt"), "mine"),
+                (outside.join("data"), "original"),
+                (install.join("version.txt"), "1.2.4+5"),
+            ] {
+                assert_eq!(std::fs::read_to_string(path).unwrap(), value);
+            }
             run(Command::new(install.join("demo.exe")).arg("/user"));
             run(Command::new(install.join("unins000.exe")).args([
                 "/VERYSILENT",
