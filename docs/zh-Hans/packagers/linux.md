@@ -24,7 +24,7 @@ fastforge package --targets deb,appimage
 
 Fastforge 分两步构建每个 Linux 包。第一步按安装后的路径搭好**包根目录**，也就是所有要安装的内容：
 
-- bundle 放在 `/opt/<binary>`（AppImage 为根目录本身），`/usr/bin/<binary>` 链接指向其中的可执行文件；
+- bundle 放在 `/opt/<binary>`（DEB、RPM、Pacman 可通过 `project.install_dir` 自定义；AppImage 为根目录本身），`/usr/bin/<binary>` 链接指向其中的可执行文件；
 - 桌面文件 `${APP_ID}.desktop`；
 - 以 `${APP_ID}` 命名、放进 hicolor 主题的图标；
 - AppStream metainfo 文件 `${APP_ID}.metainfo.xml`；
@@ -66,6 +66,7 @@ project:
   homepage: https://example.com
   app_id: com.example.hello_world
   package_name: hello-world
+  install_dir: /opt/apps/${PACKAGE_NAME} # 可选；默认为 /opt/<binary>
   icon: assets/logo.png
   license: MIT
   maintainer: Jane Doe <jane@example.com>
@@ -79,6 +80,7 @@ project:
 - **Wayland。** 桌面文件按窗口的 app id 匹配，而 GTK 把程序名作为 app id 上报。请让 `linux/CMakeLists.txt` 中的 `APPLICATION_ID` 与 `project.app_id` 一致，或不设置 `project.app_id`。还要像新版 Flutter 模板那样在 `my_application_new()` 中调用 `g_set_prgname(APPLICATION_ID)`，否则窗口上报的是可执行文件名。两者不一致时，Fastforge 会打印提示，并在生成的桌面入口中加入窗口实际报告的 `StartupWMClass=`，GNOME、KDE 等 Dock 也会据此匹配；使用桌面模板时需自行设置。
 - **窗口位置。** Wayland 下应用无法自行放置窗口，因此从桌面启动安装包时，`window_manager` 的 `setPosition` 等调用不会生效，而同一 bundle 在 X11 终端或 IDE 中启动时可以定位窗口。安装包内容就是 bundle 本身，区别只在会话类型。必须定位窗口的应用可以在桌面模板中写 `Exec=env GDK_BACKEND=x11 ${APP_BINARY_NAME} %U`，改为通过 XWayland 运行。
 - **图标。** 图标取自 `project.icon`；`make_config.yaml` 设置了 `icon` 时以它为准。SVG 安装为 scalable 图标。PNG 会先补成正方形，再缩放到不超过原图的各个标准尺寸（16 到 512 像素）。其他格式会导致打包失败。如果想提供手工绘制的各尺寸图标，请放进 `files/` 覆盖树。
+- **安装目录。** DEB、RPM 和 Pacman 默认安装到 `/opt/<binary>`，可通过 `project.install_dir` 自定义（非 `/` 的绝对路径，支持打包变量，如 `/opt/apps/${PACKAGE_NAME}`），`/usr/bin/<binary>` 链接与 `${INSTALL_DIR}` 会同步更新。
 - **包名和版本号。** `PACKAGE_NAME` 优先取 `make_config.yaml` 的 `package_name`，其次取 `project.package_name`，最后为该格式的默认值。`PACKAGE_VERSION` 是按该格式语法书写的版本号，`1.2.3-beta.1` 这类预发布版本会排在正式版之前。
 - 同一目录中有**多个同类模板**（例如两个 `*.desktop` 文件或两个 `*.spec` 文件）时打包失败，因为 Fastforge 无法判断应使用哪一个。
 

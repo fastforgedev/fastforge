@@ -24,7 +24,7 @@ The executable name is read from `set(BINARY_NAME "...")` in `linux/CMakeLists.t
 
 Fastforge builds every Linux package in two steps. First it stages the **package root**, everything that gets installed, at its installed path:
 
-- the bundle in `/opt/<binary>` (the root itself for an AppImage) and a `/usr/bin/<binary>` link to the binary;
+- the bundle in `/opt/<binary>` (or `project.install_dir` for DEB, RPM, and Pacman; the root itself for an AppImage) and a `/usr/bin/<binary>` link to the binary;
 - the desktop entry, `${APP_ID}.desktop`;
 - the icon, as `${APP_ID}`, in the hicolor theme;
 - the AppStream metainfo, `${APP_ID}.metainfo.xml`;
@@ -66,6 +66,7 @@ project:
   homepage: https://example.com
   app_id: com.example.hello_world
   package_name: hello-world
+  install_dir: /opt/apps/${PACKAGE_NAME} # optional; default is /opt/<binary>
   icon: assets/logo.png
   license: MIT
   maintainer: Jane Doe <jane@example.com>
@@ -79,6 +80,7 @@ project:
 - **Wayland.** The desktop file is matched to the window's app ID, and GTK reports the program name as the app ID. Keep `APPLICATION_ID` in `linux/CMakeLists.txt` equal to `project.app_id`, or leave `project.app_id` unset. Also call `g_set_prgname(APPLICATION_ID)` in `my_application_new()`, as current Flutter templates do; otherwise the window reports the binary name. When they differ, Fastforge prints a note and adds `StartupWMClass=` with the ID the window reports to a generated desktop entry, which GNOME, KDE, and other docks also match on; a desktop template must set it itself.
 - **Window position.** Under Wayland, applications cannot place their own windows, so calls such as `window_manager`'s `setPosition` have no effect when the package is launched from the desktop, even though the same bundle positions its window when started from an X11 terminal or IDE. The package contents are the bundle itself; only the session differs. An app that must position its window can run under XWayland with `Exec=env GDK_BACKEND=x11 ${APP_BINARY_NAME} %U` in its desktop template.
 - **Icon.** The icon is `project.icon`, unless a `make_config.yaml` sets `icon`. An SVG is installed as scalable. A PNG is padded to a square and resized to every standard size up to its own, from 16 to 512 px. Other formats fail packaging. To ship hand-drawn sizes, put them in a `files/` overlay instead.
+- **Install directory.** DEB, RPM, and Pacman default to `/opt/<binary>`, which `project.install_dir` can override (an absolute path other than `/`; supports packaging variables such as `/opt/apps/${PACKAGE_NAME}`), updating `/usr/bin/<binary>` and `${INSTALL_DIR}` to match.
 - **Package name and version.** `PACKAGE_NAME` is `package_name` from `make_config.yaml`, else `project.package_name`, else the format's default. `PACKAGE_VERSION` is the version in the format's syntax, with pre-releases such as `1.2.3-beta.1` ordered before the release.
 - **Several templates of one kind** in one directory, such as two `*.desktop` files or two `*.spec` files, fail packaging, since Fastforge cannot tell which one to use.
 

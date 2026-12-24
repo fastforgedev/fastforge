@@ -123,7 +123,7 @@ Fastforge 在原始打包文件中以 `${NAME}` 的形式提供以下变量，�
 | `BUILD_OUTPUT_DIRECTORY`、`OUTPUT_DIRECTORY`              | 构建输出目录和产物输出目录的绝对路径                                                   |
 | `PACKAGE_NAME`、`PACKAGE_VERSION`                         | Linux 的 `make_config.yaml` 的 `package_name`，其次 `project.package_name`，最后为格式默认值；版本采用该格式语法，Windows EXE 使用构建名称，MSIX 使用四段版本号 |
 | `PACKAGE_ARCH`、`ARCH`                                    | 该格式的架构名（DEB 为 `amd64`，Windows 为 `x64`/`arm64`，取自可执行文件的机器类型）以及 `x86_64` 或 `aarch64`                    |
-| `INSTALL_DIR`                                             | DEB、RPM 和 Pacman 为 `/opt/<binary>`；Windows EXE 为 Inno 安装目录                                  |
+| `INSTALL_DIR`                                             | DEB、RPM 和 Pacman 为 `project.install_dir`（支持打包变量渲染）或默认 `/opt/<binary>`；Windows EXE 为 Inno 安装目录 |
 | `RPM_RELEASE`、`RPM_FILE_LIST`、`RPM_PRIVATE_LIBS`        | 仅 RPM。构建号的第一段（没有构建号时为 `1`）、`%files -f` 清单的路径，以及用于 `%__requires_exclude` 的 bundle 库清单 |
 | `PACKAGING_DIRECTORY`、`OUTPUT_ARTIFACT_PATH`             | Linux/Windows 原生包的暂存根目录（AppImage 为 AppDir）和产物路径           |
 
@@ -138,6 +138,7 @@ project:
   homepage: https://example.com
   app_id: com.example.hello
   package_name: hello
+  install_dir: /opt/apps/${PACKAGE_NAME}
   icon: assets/logo.png
   license: MIT
   maintainer: Jane Doe <jane@example.com>

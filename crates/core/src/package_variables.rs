@@ -98,6 +98,7 @@ pub fn environment_variables(variables: &Variables) -> impl Iterator<Item = (&st
 ///   homepage: https://example.com       # falls back to pubspec.yaml
 ///   app_id: dev.example.hello           # Linux: else `APPLICATION_ID` from linux/CMakeLists.txt
 ///   package_name: hello                 # Linux packages' name
+///   install_dir: /opt/apps/hello        # Linux system packages' install dir (default: /opt/<binary>)
 ///   icon: assets/logo.png               # a PNG (resized as needed) or an SVG
 ///   license: MIT                        # an SPDX expression
 ///   maintainer: Jane Doe <jane@example.com>
@@ -113,6 +114,9 @@ pub struct ProjectSettings {
     pub app_id: Option<String>,
     /// The Linux packages' name (`make_config.yaml`'s `package_name` wins).
     pub package_name: Option<String>,
+    /// Custom installation directory for Linux system packages (DEB, RPM,
+    /// Pacman), such as `/opt/apps/${PACKAGE_NAME}` (default: `/opt/<binary>`).
+    pub install_dir: Option<String>,
     pub icon: Option<String>,
     pub license: Option<String>,
     pub maintainer: Option<String>,
@@ -262,6 +266,7 @@ impl ProjectSettings {
             homepage: string_at(&project, "homepage"),
             app_id: string_at(&project, "app_id"),
             package_name: string_at(&project, "package_name"),
+            install_dir: string_at(&project, "install_dir"),
             icon: string_at(&project, "icon"),
             license: string_at(&project, "license"),
             maintainer: string_at(&project, "maintainer"),
@@ -884,7 +889,11 @@ stores: {}
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config.yaml");
         let pubspec = dir.path().join("pubspec.yaml");
-        std::fs::write(&config, "project:\n  homepage: https://own.example\n").unwrap();
+        std::fs::write(
+            &config,
+            "project:\n  homepage: https://own.example\n  install_dir: /opt/apps/${PACKAGE_NAME}\n",
+        )
+        .unwrap();
         std::fs::write(
             &pubspec,
             "name: demo\ndescription: From pubspec\nhomepage: https://pub.example\n",
@@ -893,6 +902,10 @@ stores: {}
         let settings = ProjectSettings::load_from(&config, &pubspec).unwrap();
         assert_eq!(settings.description.as_deref(), Some("From pubspec"));
         assert_eq!(settings.homepage.as_deref(), Some("https://own.example"));
+        assert_eq!(
+            settings.install_dir.as_deref(),
+            Some("/opt/apps/${PACKAGE_NAME}")
+        );
 
         let missing =
             ProjectSettings::load_from(&dir.path().join("none.yaml"), &dir.path().join("none"))

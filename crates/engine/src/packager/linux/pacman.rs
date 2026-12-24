@@ -300,8 +300,8 @@ impl AppPackager for LinuxPacmanPackager {
         // bsdtar runs in the package root, so it needs an absolute path.
         let archive_path = std::path::absolute(&output_file)?;
         let binary_name = &config.app_binary_name;
-        let layout = Layout::system(binary_name);
-        let raw = RawPackaging::load(
+        let mut layout = Layout::system(binary_name);
+        let mut raw = RawPackaging::load(
             &effective,
             "pacman",
             FormatVariables {
@@ -316,6 +316,7 @@ impl AppPackager for LinuxPacmanPackager {
                 extra: vec![],
             },
         )?;
+        raw.apply_install_dir(&mut layout)?;
 
         staging::stage(
             &raw,
