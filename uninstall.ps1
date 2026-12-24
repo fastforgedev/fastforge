@@ -7,13 +7,13 @@ $ErrorActionPreference = 'Stop'
 $BinaryName = "fastforge"
 $InstallDir = if ($env:FASTFORGE_INSTALL_DIR) { $env:FASTFORGE_INSTALL_DIR } else { "$env:LOCALAPPDATA\fastforge\bin" }
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
+# -- Helpers -------------------------------------------------------------------
 function Write-Info    { param($msg) Write-Host "info  $msg" -ForegroundColor Cyan }
-function Write-Success { param($msg) Write-Host "✓     $msg" -ForegroundColor Green }
+function Write-Success { param($msg) Write-Host "$([char]0x2713)     $msg" -ForegroundColor Green }
 function Write-Warn    { param($msg) Write-Host "warn  $msg" -ForegroundColor Yellow }
 function Write-Fail    { param($msg) Write-Host "error $msg" -ForegroundColor Red; exit 1 }
 
-# ── Remove binary ─────────────────────────────────────────────────────────────
+# -- Remove binary -------------------------------------------------------------
 function Remove-Binary {
   $exePath = Join-Path $InstallDir "$BinaryName.exe"
 
@@ -33,7 +33,7 @@ function Remove-Binary {
   Write-Success "Removed $exePath"
 }
 
-# ── Remove install dir from PATH ──────────────────────────────────────────────
+# -- Remove install dir from PATH ----------------------------------------------
 function Remove-FromUserPath {
   $currentPath = [System.Environment]::GetEnvironmentVariable("PATH", "User")
   if ($currentPath -like "*$InstallDir*") {
@@ -47,7 +47,7 @@ function Remove-FromUserPath {
   }
 }
 
-# ── Remove install dir if empty ───────────────────────────────────────────────
+# -- Remove install dir if empty -----------------------------------------------
 function Remove-InstallDirIfEmpty {
   if ((Test-Path $InstallDir) -and -not (Get-ChildItem -Path $InstallDir -ErrorAction SilentlyContinue)) {
     Remove-Item -Path $InstallDir -Force -Recurse -ErrorAction SilentlyContinue
@@ -55,7 +55,7 @@ function Remove-InstallDirIfEmpty {
   }
 }
 
-# ── Main ──────────────────────────────────────────────────────────────────────
+# -- Main ----------------------------------------------------------------------
 function Main {
   Write-Host ""
   Write-Host "fastforge uninstaller" -ForegroundColor White -BackgroundColor DarkRed

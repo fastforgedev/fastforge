@@ -1,4 +1,4 @@
-﻿# fastforge Windows installer
+# fastforge Windows installer
 # Usage:
 #   iwr https://fastforge.dev/install.ps1 | iex
 #   $env:FASTFORGE_VERSION="0.7.0"; iwr https://fastforge.dev/install.ps1 | iex
@@ -10,13 +10,13 @@ $Repo        = "fastforgedev/fastforge"
 $BinaryName  = "fastforge"
 $InstallDir  = if ($env:FASTFORGE_INSTALL_DIR) { $env:FASTFORGE_INSTALL_DIR } else { "$env:LOCALAPPDATA\fastforge\bin" }
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
+# -- Helpers -------------------------------------------------------------------
 function Write-Info    { param($msg) Write-Host "info  $msg" -ForegroundColor Cyan }
-function Write-Success { param($msg) Write-Host "✓     $msg" -ForegroundColor Green }
+function Write-Success { param($msg) Write-Host "$([char]0x2713)     $msg" -ForegroundColor Green }
 function Write-Warn    { param($msg) Write-Host "warn  $msg" -ForegroundColor Yellow }
 function Write-Fail    { param($msg) Write-Host "error $msg" -ForegroundColor Red; exit 1 }
 
-# ── Detect architecture ───────────────────────────────────────────────────────
+# -- Detect architecture -------------------------------------------------------
 function Get-Arch {
   $arch = $env:PROCESSOR_ARCHITECTURE
   switch ($arch) {
@@ -26,7 +26,7 @@ function Get-Arch {
   }
 }
 
-# ── Map to Rust target triple ─────────────────────────────────────────────────
+# -- Map to Rust target triple -------------------------------------------------
 function Get-Target {
   param($arch)
   switch ($arch) {
@@ -36,7 +36,7 @@ function Get-Target {
   }
 }
 
-# ── Build common API request headers ─────────────────────────────────────────
+# -- Build common API request headers -----------------------------------------
 function Get-GitHubToken {
   if ($env:GITHUB_TOKEN) {
     return $env:GITHUB_TOKEN
@@ -63,7 +63,7 @@ function Get-ApiHeaders {
   return $headers
 }
 
-# ── Resolve latest tag via GitHub web redirect (avoids API rate limits) ───────
+# -- Resolve latest tag via GitHub web redirect (avoids API rate limits) -------
 function Resolve-LatestTagFromRedirect {
   $latestUrl = "https://github.com/$Repo/releases/latest"
   try {
@@ -83,11 +83,11 @@ function Resolve-LatestTagFromRedirect {
   return $null
 }
 
-# ── Resolve version + download URL ───────────────────────────────────────────
+# -- Resolve version + download URL -------------------------------------------
 function Resolve-Release {
   param($target)
 
-  # ── Manual version: construct URL directly ────────────────────────────────
+  # -- Manual version: construct URL directly --------------------------------
   if ($env:FASTFORGE_VERSION) {
     $version     = $env:FASTFORGE_VERSION
     $archiveName = "$BinaryName-$version-$target.zip"
@@ -96,7 +96,7 @@ function Resolve-Release {
     return @{ Version = $version; ArchiveName = $archiveName; DownloadUrl = $downloadUrl }
   }
 
-  # ── Auto-detect: prefer web redirect when unauthenticated ─────────────────
+  # -- Auto-detect: prefer web redirect when unauthenticated -----------------
   Write-Info "Fetching latest release version..."
 
   if (-not $env:GITHUB_TOKEN) {
@@ -142,7 +142,7 @@ function Resolve-Release {
   return @{ Version = $version; ArchiveName = $archiveName; DownloadUrl = $downloadUrl }
 }
 
-# ── Check if binary is already on PATH ───────────────────────────────────────
+# -- Check if binary is already on PATH ---------------------------------------
 function Get-InstalledVersion {
   try {
     $v = & fastforge --version 2>$null
@@ -152,7 +152,7 @@ function Get-InstalledVersion {
   }
 }
 
-# ── Download ──────────────────────────────────────────────────────────────────
+# -- Download ------------------------------------------------------------------
 function Download-Archive {
   param($archiveName, $downloadUrl)
 
@@ -178,7 +178,7 @@ function Download-Archive {
   return @{ TmpDir = $tmpDir; ArchivePath = $archivePath }
 }
 
-# ── Install ───────────────────────────────────────────────────────────────────
+# -- Install -------------------------------------------------------------------
 function Install-Binary {
   param($tmpDir, $archivePath, $version, $target)
 
@@ -203,7 +203,7 @@ function Install-Binary {
   Write-Success "Installed $BinaryName to $dest"
 }
 
-# ── Update PATH ───────────────────────────────────────────────────────────────
+# -- Update PATH ---------------------------------------------------------------
 function Test-PathContains {
   param($pathValue, $dir)
   if (-not $pathValue) { return $false }
@@ -268,7 +268,7 @@ function Update-UserPath {
   Add-ToGitHubPath
 }
 
-# ── Verify ────────────────────────────────────────────────────────────────────
+# -- Verify --------------------------------------------------------------------
 function Verify-Install {
   $exePath = Join-Path $InstallDir "$BinaryName.exe"
   if (Test-Path $exePath) {
@@ -308,7 +308,7 @@ function Verify-Install {
   }
 }
 
-# ── Main ──────────────────────────────────────────────────────────────────────
+# -- Main ----------------------------------------------------------------------
 function Main {
   Write-Host ""
   Write-Host "fastforge installer" -ForegroundColor White -BackgroundColor DarkGreen
