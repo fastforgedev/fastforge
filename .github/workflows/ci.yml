@@ -6,6 +6,10 @@ on:
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
+      - "install.ps1"
+      - "uninstall.ps1"
+      - "install.sh"
+      - "uninstall.sh"
       - "crates/**"
       - "apps/cli/**"
       - "fixtures/flutter_app/**"
@@ -15,6 +19,10 @@ on:
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
+      - "install.ps1"
+      - "uninstall.ps1"
+      - "install.sh"
+      - "uninstall.sh"
       - "crates/**"
       - "apps/cli/**"
       - "fixtures/flutter_app/**"
@@ -46,6 +54,7 @@ jobs:
         run: |
           cargo test -p fastforge_core -p fastforge_engine --lib
           cargo test -p fastforge_cli --bin fastforge
+          cargo test -p fastforge_cli --test install_scripts
           cargo test -p fastforge_engine --test ios_analyzer
           cargo test -p fastforge_engine --test windows_packagers
 
@@ -112,6 +121,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           cargo test -p fastforge_core -p fastforge_engine --lib
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test -p fastforge_cli --test install_scripts
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Fastforge CI' -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature -HashAlgorithm SHA256 -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}CA=false')
           $pfx = Join-Path $env:RUNNER_TEMP 'fastforge-ci.pfx'
