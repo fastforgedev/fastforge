@@ -236,6 +236,35 @@ impl RawPackaging {
         &self.variables["PACKAGE_NAME"]
     }
 
+    /// Applies `project.install_dir` from `.fastforge/config.yaml` (rendered
+    /// with packaging variables) to a system package layout and updates
+    /// `INSTALL_DIR` to match.
+    pub fn apply_install_dir(
+        &mut self,
+        layout: &mut super::staging::Layout,
+    ) -> Result<(), PackageError> {
+        let Some(template) = self.settings.install_dir.as_deref() else {
+            return Ok(());
+        };
+        let rendered = render_variables(template, &self.variables);
+        let trimmed = rendered.trim();
+        let rel = trimmed.trim_matches('/');
+        if !trimmed.starts_with('/')
+            || rel.is_empty()
+            || Path::new(rel)
+                .components()
+                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err(PackageError::General(format!(
+                "install_dir '{rendered}' must be an absolute path without '..'"
+            )));
+        }
+        layout.bundle_dir = Path::new(rel).components().collect();
+        self.variables
+            .insert("INSTALL_DIR".to_string(), layout.install_dir());
+        Ok(())
+    }
+
     /// The icon from `make_config.yaml`, else `project.icon`.
     pub fn icon(&self, make_config_icon: Option<&String>) -> Option<String> {
         make_config_icon
@@ -482,6 +511,31 @@ mod tests {
             r.icon(Some(&"make.png".to_string())).as_deref(),
             Some("make.png")
         );
+
+        let custom_dir_settings = ProjectSettings {
+            package_name: Some("com.example.hola".into()),
+            install_dir: Some("/opt/apps/${PACKAGE_NAME}/".into()),
+            ..Default::default()
+        };
+        let mut r = raw(tmp.path(), custom_dir_settings, None);
+        let mut layout = super::super::staging::Layout::system("hola-amigos");
+        r.apply_install_dir(&mut layout).unwrap();
+        assert_eq!(layout.install_dir(), "/opt/apps/com.example.hola");
+        assert_eq!(layout.bundle_dir, Path::new("opt/apps/com.example.hola"));
+        assert_eq!(r.variables["INSTALL_DIR"], "/opt/apps/com.example.hola");
+
+        for invalid in ["", "opt/apps/hola", "/", "///", "/opt/../etc"] {
+            let mut r = raw(
+                tmp.path(),
+                ProjectSettings {
+                    install_dir: Some(invalid.into()),
+                    ..Default::default()
+                },
+                None,
+            );
+            let mut layout = super::super::staging::Layout::system("hola-amigos");
+            assert!(r.apply_install_dir(&mut layout).is_err(), "{invalid}");
+        }
     }
 
     #[test]

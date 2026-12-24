@@ -123,7 +123,7 @@ Fastforge provides these variables to raw packaging files as `${NAME}`. It also 
 | `BUILD_OUTPUT_DIRECTORY`, `OUTPUT_DIRECTORY`              | Absolute paths of the build output and of the output directory                                     |
 | `PACKAGE_NAME`, `PACKAGE_VERSION`                         | `package_name` from `make_config.yaml` (Linux), else `project.package_name`, else the format default; the format's version. Windows uses the build name for EXE and `a.b.c.d` for MSIX |
 | `PACKAGE_ARCH`, `ARCH`                                    | The format's architecture (`amd64` for DEB; `x64`/`arm64` for Windows, from the executable's machine type) and `x86_64` or `aarch64` |
-| `INSTALL_DIR`                                             | DEB, RPM and Pacman: `/opt/<binary>`. Windows EXE: the Inno installation directory                                 |
+| `INSTALL_DIR`                                             | DEB, RPM and Pacman: `project.install_dir` (rendered with packaging variables) or `/opt/<binary>`. Windows EXE: the Inno installation directory                                 |
 | `RPM_RELEASE`, `RPM_FILE_LIST`, `RPM_PRIVATE_LIBS`        | RPM only. The first part of the build number (`1` without one), the path of the `%files -f` list, and the bundle's libraries for `%__requires_exclude` |
 | `PACKAGING_DIRECTORY`, `OUTPUT_ARTIFACT_PATH`             | Linux/Windows native packages: the staged package root (the AppDir for AppImage) and the artifact path |
 
@@ -138,6 +138,7 @@ project:
   homepage: https://example.com
   app_id: com.example.hello
   package_name: hello
+  install_dir: /opt/apps/${PACKAGE_NAME}
   icon: assets/logo.png
   license: MIT
   maintainer: Jane Doe <jane@example.com>

@@ -389,8 +389,8 @@ impl AppPackager for LinuxRpmPackager {
         let root = pkg_dir.join("root");
         let file_list = pkg_dir.join("files.list");
         let binary_name = &config.app_binary_name;
-        let layout = Layout::system(binary_name);
-        let raw = RawPackaging::load(
+        let mut layout = Layout::system(binary_name);
+        let mut raw = RawPackaging::load(
             config,
             "rpm",
             FormatVariables {
@@ -412,6 +412,7 @@ impl AppPackager for LinuxRpmPackager {
                 ],
             },
         )?;
+        raw.apply_install_dir(&mut layout)?;
 
         staging::stage(
             &raw,
@@ -426,7 +427,12 @@ impl AppPackager for LinuxRpmPackager {
         )?;
         // Dart installed /usr/bin/<package>, which may differ from the
         // executable name. Keep that command usable across a native upgrade.
-        install_command_alias(&root, raw.package_name(), binary_name)?;
+        install_command_alias(
+            &root,
+            raw.package_name(),
+            binary_name,
+            &layout.install_dir(),
+        )?;
         // Fix lib_*_plugin.so RPATHs pointing at the build directory
         sanitize_bundle_rpaths(&root.join(&layout.bundle_dir))?;
         std::fs::write(&file_list, staging::rpm_file_list(&root)?)?;
@@ -464,7 +470,12 @@ impl AppPackager for LinuxRpmPackager {
     }
 }
 
-fn install_command_alias(root: &Path, package: &str, binary: &str) -> Result<(), PackageError> {
+fn install_command_alias(
+    root: &Path,
+    package: &str,
+    binary: &str,
+    install_dir: &str,
+) -> Result<(), PackageError> {
     if package != binary {
         if package.is_empty() || package.contains(['/', '\\']) || matches!(package, "." | "..") {
             return Err(PackageError::General(
@@ -474,7 +485,7 @@ fn install_command_alias(root: &Path, package: &str, binary: &str) -> Result<(),
         let link = root.join("usr/bin").join(package);
         // Explicit file overlays retain precedence.
         if link.symlink_metadata().is_err() {
-            staging::symlink(&format!("/opt/{binary}/{binary}"), &link)?;
+            staging::symlink(&format!("{install_dir}/{binary}"), &link)?;
         }
     }
     Ok(())
@@ -507,18 +518,24 @@ mod tests {
     fn command_alias_preserves_dart_package_name_and_overlay_precedence() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(tmp.path().join("usr/bin")).unwrap();
-        super::install_command_alias(tmp.path(), "hola-package", "hola").unwrap();
+        super::install_command_alias(tmp.path(), "hola-package", "hola", "/opt/hola").unwrap();
         assert_eq!(
             std::fs::read_link(tmp.path().join("usr/bin/hola-package")).unwrap(),
             Path::new("/opt/hola/hola")
         );
+        super::install_command_alias(tmp.path(), "hola-apps", "hola", "/opt/apps/hola-apps")
+            .unwrap();
+        assert_eq!(
+            std::fs::read_link(tmp.path().join("usr/bin/hola-apps")).unwrap(),
+            Path::new("/opt/apps/hola-apps/hola")
+        );
         std::fs::write(tmp.path().join("usr/bin/custom"), "overlay").unwrap();
-        super::install_command_alias(tmp.path(), "custom", "hola").unwrap();
+        super::install_command_alias(tmp.path(), "custom", "hola", "/opt/hola").unwrap();
         assert_eq!(
             std::fs::read_to_string(tmp.path().join("usr/bin/custom")).unwrap(),
             "overlay"
         );
-        assert!(super::install_command_alias(tmp.path(), "../bad", "hola").is_err());
+        assert!(super::install_command_alias(tmp.path(), "../bad", "hola", "/opt/hola").is_err());
     }
     use super::*;
     use std::path::PathBuf;

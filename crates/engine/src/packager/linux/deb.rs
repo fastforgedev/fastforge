@@ -358,8 +358,8 @@ impl AppPackager for LinuxDebPackager {
         let pkg_dir = config.packaging_dir()?;
         let output_file = config.output_file()?;
         let binary_name = &config.app_binary_name;
-        let layout = Layout::system(binary_name);
-        let raw = RawPackaging::load(
+        let mut layout = Layout::system(binary_name);
+        let mut raw = RawPackaging::load(
             config,
             "deb",
             FormatVariables {
@@ -374,6 +374,7 @@ impl AppPackager for LinuxDebPackager {
                 extra: vec![],
             },
         )?;
+        raw.apply_install_dir(&mut layout)?;
 
         staging::stage(
             &raw,
