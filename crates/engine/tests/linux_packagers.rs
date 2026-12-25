@@ -772,3 +772,130 @@ fn appimage_lays_out_the_app_dir() {
     assert!(desktop.contains("Exec=hola\n"), "{}", desktop);
     assert!(desktop.contains("Icon=dev.example.hola\n"));
 }
+
+fn project_with_custom_install_dir() -> Project {
+    let project = project();
+    write(
+        &project.root.join(".fastforge/config.yaml"),
+        "project:\n  display_name: Hola\n  description: A packaging test app\n  \
+         homepage: https://example.com\n  app_id: dev.example.hola\n  \
+         package_name: com.example.hola\n  install_dir: /opt/apps/${PACKAGE_NAME}\n  \
+         icon: icon.png\n  license: MIT\n  maintainer: Test <test@example.com>\n",
+    );
+    write(
+        &project
+            .root
+            .join(".fastforge/packaging/linux/shared/files/etc/${APP_ID}/install.conf"),
+        "dir=${INSTALL_DIR}\n",
+    );
+    project
+}
+
+#[test]
+#[ignore = "needs Linux with dpkg-deb"]
+fn deb_uses_custom_install_dir() {
+    if !has("dpkg-deb") {
+        return skip("dpkg-deb not found");
+    }
+    let project = project_with_custom_install_dir();
+    let artifact = package(&project, &LinuxDebPackager, "deb", "1.2.3+4");
+
+    let contents = run("dpkg-deb", &["-c", s(&artifact)]);
+    assert!(
+        contents.contains("./opt/apps/com.example.hola/hola"),
+        "{contents}"
+    );
+    assert!(
+        contents.contains("./usr/bin/hola -> /opt/apps/com.example.hola/hola"),
+        "{contents}"
+    );
+    assert!(!contents.contains("./opt/hola/"), "{contents}");
+
+    let payload = tempfile::tempdir().unwrap();
+    run("dpkg-deb", &["-x", s(&artifact), s(payload.path())]);
+    assert_eq!(
+        std::fs::read_to_string(payload.path().join("etc/dev.example.hola/install.conf")).unwrap(),
+        "dir=/opt/apps/com.example.hola\n"
+    );
+
+    let control = tempfile::tempdir().unwrap();
+    run("dpkg-deb", &["-e", s(&artifact), s(control.path())]);
+    let md5sums = std::fs::read_to_string(control.path().join("md5sums")).unwrap();
+    assert!(
+        md5sums.contains("  opt/apps/com.example.hola/hola\n"),
+        "{md5sums}"
+    );
+    let postinst = std::fs::read_to_string(control.path().join("postinst")).unwrap();
+    assert!(
+        postinst.contains("'/opt/apps/com.example.hola/hola'"),
+        "{postinst}"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux with rpmbuild and rpm"]
+fn rpm_uses_custom_install_dir() {
+    if !has("rpmbuild") {
+        return skip("rpmbuild not found");
+    }
+    let project = project_with_custom_install_dir();
+    let artifact = package(&project, &LinuxRpmPackager, "rpm", "1.2.3+4");
+
+    // Dots in the custom install_dir are regex-escaped in __provides_exclude_from.
+    let provides = run("rpm", &["-qp", "--provides", s(&artifact)]);
+    assert!(!provides.contains("libz"), "{provides}");
+    let requires = run("rpm", &["-qp", "--requires", s(&artifact)]);
+    assert!(requires.contains("libc.so.6"), "{requires}");
+    assert!(!requires.contains("libapp"), "{requires}");
+
+    let files = run("rpm", &["-qlvp", s(&artifact)]);
+    assert!(files.contains("/opt/apps/com.example.hola/hola"), "{files}");
+    assert!(
+        files.contains("/usr/bin/hola -> /opt/apps/com.example.hola/hola"),
+        "{files}"
+    );
+    assert!(
+        files.contains("/usr/bin/com.example.hola -> /opt/apps/com.example.hola/hola"),
+        "{files}"
+    );
+    assert!(!files.contains("/opt/hola"), "{files}");
+    let dirs: Vec<&str> = files
+        .lines()
+        .filter(|l| l.starts_with('d'))
+        .map(|l| l.split_whitespace().last().unwrap())
+        .collect();
+    assert!(dirs.contains(&"/opt/apps/com.example.hola"), "{dirs:?}");
+    assert!(!dirs.contains(&"/opt/apps"), "{dirs:?}");
+}
+
+#[test]
+#[ignore = "needs Linux with bsdtar"]
+fn pacman_follows_custom_install_dir() {
+    if !has("bsdtar") {
+        return skip("bsdtar not found");
+    }
+    let project = project_with_custom_install_dir();
+    let artifact = package(&project, &LinuxPacmanPackager, "pacman", "1.2.3+4");
+
+    let listing = run("bsdtar", &["-tvf", s(&artifact)]);
+    assert!(
+        listing.contains("opt/apps/com.example.hola/hola"),
+        "{listing}"
+    );
+    assert!(
+        listing.contains("usr/bin/hola -> /opt/apps/com.example.hola/hola"),
+        "{listing}"
+    );
+    assert!(!listing.contains("opt/hola/"), "{listing}");
+
+    let pkginfo = run("bsdtar", &["-xOf", s(&artifact), ".PKGINFO"]);
+    assert!(
+        pkginfo.contains("pkgname = com.example.hola\n"),
+        "{pkginfo}"
+    );
+    let conf = run(
+        "bsdtar",
+        &["-xOf", s(&artifact), "etc/dev.example.hola/install.conf"],
+    );
+    assert_eq!(conf, "dir=/opt/apps/com.example.hola\n");
+}

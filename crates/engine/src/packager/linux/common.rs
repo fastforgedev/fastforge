@@ -110,7 +110,7 @@ pub(crate) struct FormatVariables<'a> {
     /// The version in the format's syntax (`PACKAGE_VERSION`).
     pub package_version: String,
     pub package_arch: String,
-    /// Where the bundle is installed (`/opt/<binary>`); `None` for AppImage.
+    /// Where the bundle is installed by default (`/opt/<binary>`); `None` for AppImage.
     pub install_dir: Option<String>,
     /// `display_name` from `make_config.yaml`, used when `project:` has none.
     pub display_name: Option<String>,
@@ -248,18 +248,33 @@ impl RawPackaging {
         };
         let rendered = render_variables(template, &self.variables);
         let trimmed = rendered.trim();
-        let rel = trimmed.trim_matches('/');
         if !trimmed.starts_with('/')
-            || rel.is_empty()
-            || Path::new(rel)
-                .components()
-                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+            || trimmed.contains('\\')
+            || trimmed.chars().any(char::is_control)
         {
             return Err(PackageError::General(format!(
-                "install_dir '{rendered}' must be an absolute path without '..'"
+                "install_dir '{rendered}' must be an absolute path without '.' or '..'"
             )));
         }
-        layout.bundle_dir = Path::new(rel).components().collect();
+        let segments: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
+        if segments.is_empty() || segments.iter().any(|s| matches!(*s, "." | "..")) {
+            return Err(PackageError::General(format!(
+                "install_dir '{rendered}' must be an absolute path without '.' or '..'"
+            )));
+        }
+        let rel_path: PathBuf = segments.iter().collect();
+        if super::staging::is_system_dir(&rel_path)
+            || matches!(
+                segments.as_slice(),
+                ["usr", "bin", ..] | ["DEBIAN", ..] | ["etc", ..]
+            )
+        {
+            return Err(PackageError::General(format!(
+                "install_dir '/{}' conflicts with a reserved package directory",
+                segments.join("/")
+            )));
+        }
+        layout.bundle_dir = rel_path;
         self.variables
             .insert("INSTALL_DIR".to_string(), layout.install_dir());
         Ok(())
@@ -512,19 +527,55 @@ mod tests {
             Some("make.png")
         );
 
-        let custom_dir_settings = ProjectSettings {
-            package_name: Some("com.example.hola".into()),
-            install_dir: Some("/opt/apps/${PACKAGE_NAME}/".into()),
-            ..Default::default()
-        };
-        let mut r = raw(tmp.path(), custom_dir_settings, None);
-        let mut layout = super::super::staging::Layout::system("hola-amigos");
-        r.apply_install_dir(&mut layout).unwrap();
-        assert_eq!(layout.install_dir(), "/opt/apps/com.example.hola");
-        assert_eq!(layout.bundle_dir, Path::new("opt/apps/com.example.hola"));
-        assert_eq!(r.variables["INSTALL_DIR"], "/opt/apps/com.example.hola");
+        for valid in [
+            ("/opt/apps/${PACKAGE_NAME}/", "/opt/apps/com.example.hola"),
+            (
+                "/usr/local/lib/${PACKAGE_NAME}",
+                "/usr/local/lib/com.example.hola",
+            ),
+        ] {
+            let mut r = raw(
+                tmp.path(),
+                ProjectSettings {
+                    package_name: Some("com.example.hola".into()),
+                    install_dir: Some(valid.0.into()),
+                    ..Default::default()
+                },
+                None,
+            );
+            let mut layout = super::super::staging::Layout::system("hola-amigos");
+            r.apply_install_dir(&mut layout).unwrap();
+            assert_eq!(layout.install_dir(), valid.1);
+            assert_eq!(
+                layout.bundle_dir,
+                Path::new(valid.1.trim_start_matches('/'))
+            );
+            assert_eq!(r.variables["INSTALL_DIR"], valid.1);
+        }
 
-        for invalid in ["", "opt/apps/hola", "/", "///", "/opt/../etc"] {
+        for invalid in [
+            "",
+            "opt/apps/hola",
+            "/",
+            "///",
+            "/.",
+            "/./opt/apps",
+            "/opt/./apps",
+            "/opt/../etc",
+            "/opt/apps/hola\nbar",
+            "/opt\\apps\\hola",
+            "/opt",
+            "/opt/apps",
+            "/usr",
+            "/usr/lib",
+            "/usr/local/lib",
+            "/usr/bin",
+            "/usr/bin/hola",
+            "/DEBIAN",
+            "/DEBIAN/hola",
+            "/etc",
+            "/etc/hola",
+        ] {
             let mut r = raw(
                 tmp.path(),
                 ProjectSettings {

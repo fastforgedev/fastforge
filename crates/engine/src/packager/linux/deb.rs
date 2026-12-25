@@ -16,8 +16,9 @@ use super::staging::{self, Contents, Layout};
 /// Dart's `AppPackageMakerDeb`.
 ///
 /// The package root is staged by [`staging::stage`] (bundle in
-/// `/opt/<binary>`, `/usr/bin/<binary>` link, desktop entry, icons,
-/// metainfo, `files/` overlays). Raw files in `.fastforge/packaging/linux/deb/`
+/// `/opt/<binary>` or `project.install_dir`, `/usr/bin/<binary>` link,
+/// desktop entry, icons, metainfo, `files/` overlays). Raw files in
+/// `.fastforge/packaging/linux/deb/`
 /// (`control`, maintainer scripts, `conffiles`, `triggers`, ...) are rendered
 /// with fastforge's variables and win over what would be generated from
 /// `linux/packaging/deb/make_config.yaml` (same schema as Dart's

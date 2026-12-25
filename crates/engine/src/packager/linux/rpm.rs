@@ -15,8 +15,9 @@ use super::staging::{self, Contents, Layout};
 /// Builds an RPM package using `rpmbuild`, mirroring Dart's `AppPackageMakerRPM`.
 ///
 /// The package root is staged by [`staging::stage`] (bundle in
-/// `/opt/<binary>`, `/usr/bin/<binary>` link, desktop entry, icons,
-/// metainfo, `files/` overlays) at `${PACKAGING_DIRECTORY}`, with its
+/// `/opt/<binary>` or `project.install_dir`, `/usr/bin/<binary>` link,
+/// desktop entry, icons, metainfo, `files/` overlays) at
+/// `${PACKAGING_DIRECTORY}`, with its
 /// `%files` list at `${RPM_FILE_LIST}`, so a spec installs it with
 /// `cp -a ${PACKAGING_DIRECTORY}/. %{buildroot}/` and
 /// `%files -f ${RPM_FILE_LIST}`. A raw `.spec` in

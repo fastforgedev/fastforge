@@ -119,7 +119,7 @@ cp -a ${PACKAGING_DIRECTORY}/. %{buildroot}/
 
 清单包含文件、链接以及包自己创建的所有目录（如 `/opt/<binary>`、`/etc/<app id>`），但不占用 `/usr/share/applications` 等系统目录。两行 `%global` 把随包的 Flutter 引擎和插件排除在自动生成的 `Provides` 和 `Requires` 之外，GTK、glibc 等系统库依赖仍会保留。`RPM_PRIVATE_LIBS` 列出 bundle 中的库，并已按 spec 的需要转义。生成的 spec 也会这样处理，并关闭 debuginfo 包和 `.build-id` 链接，否则带有相同引擎的多个应用会冲突。默认包名为 `pubspec.yaml` 中的名称。`Version` 为构建名，其中的 `-` 转为 `~`；`Release` 为构建号按 `.` 分隔的第一段（没有构建号时为 `1`），后接 `%{?dist}`。这些变量同时设置在 rpmbuild 的环境中，因此也可以使用 `%{getenv:APP_VERSION}`。产物会从任意 `RPMS/<arch>/` 目录中查找，spec 可以自行设置 `BuildArch`。`make_config.yaml` 额外的键包括 `summary`、`description`、`group`、`vendor`、`packager`、`packager_email`、`license`、`url`、`requires`、`build_requires`、`build_arch`、`postinstall_scripts`（`%post`）、`postun` 和 `postuninstall_scripts`（`%postun`）、`spec_macros`（追加在生成的 `%global` 宏之后的行）、`supported_mime_type` 以及 `actions`。
 
-RPM 保留 `/opt/<binary>` 安装目录。包名与程序名不同的项目同时提供 `/usr/bin/<binary>` 和旧版 `/usr/bin/<package>` 启动命令，均指向原生安装目录。迁移时保持包名不变，RPM 升级才能清理旧包拥有的 `/usr/share/<package>` 文件；额外的非托管文件或自定义卸载脚本需要项目自行迁移。
+RPM 默认使用 `/opt/<binary>`（或 `project.install_dir`）作为安装目录。包名与程序名不同的项目同时提供 `/usr/bin/<binary>` 和旧版 `/usr/bin/<package>` 启动命令，均指向原生安装目录。迁移时保持包名不变，RPM 升级才能清理旧包拥有的 `/usr/share/<package>` 文件；额外的非托管文件或自定义卸载脚本需要项目自行迁移。
 
 ## Pacman
 

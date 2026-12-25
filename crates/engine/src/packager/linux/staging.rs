@@ -76,7 +76,7 @@ impl Layout {
         }
     }
 
-    /// The bundle's installed path (`/opt/<binary>`).
+    /// The bundle's installed path (by default `/opt/<binary>`).
     pub fn install_dir(&self) -> String {
         format!("/{}", slash_path(&self.bundle_dir))
     }
@@ -542,16 +542,23 @@ pub(crate) fn config_files(root: &Path) -> Result<Vec<String>, PackageError> {
         .collect())
 }
 
-/// Directories that belong to the system (or to `hicolor-icon-theme`), so a
-/// package must not own them.
+/// Directories that belong to the system (or shared app roots such as
+/// `/opt/apps`, or `hicolor-icon-theme`), so a package must not own them.
 const SYSTEM_DIRS: &[&str] = &[
     "etc",
     "opt",
+    "opt/apps",
     "usr",
     "usr/bin",
     "usr/lib",
     "usr/lib64",
     "usr/libexec",
+    "usr/local",
+    "usr/local/bin",
+    "usr/local/lib",
+    "usr/local/lib64",
+    "usr/local/libexec",
+    "usr/local/share",
     "usr/share",
     "usr/share/applications",
     "usr/share/doc",
@@ -565,7 +572,7 @@ const SYSTEM_DIRS: &[&str] = &[
     "var/lib",
 ];
 
-fn is_system_dir(path: &Path) -> bool {
+pub(super) fn is_system_dir(path: &Path) -> bool {
     let path = slash_path(path);
     SYSTEM_DIRS.contains(&path.as_str()) || path.starts_with("usr/share/icons/hicolor")
 }
@@ -785,6 +792,24 @@ mod tests {
              %dir \"/opt/hola/lib\"\n\
              \"/opt/hola/lib/libapp.so\"\n\
              \"/usr/bin/hola\"\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rpm_file_list_leaves_shared_install_parents_unowned() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(root, "opt/apps/com.example.hola/hola", b"bin");
+        write(root, "usr/local/lib/hola/hola", b"bin");
+
+        let list = rpm_file_list(root).unwrap();
+        assert_eq!(
+            list,
+            "%dir \"/opt/apps/com.example.hola\"\n\
+             \"/opt/apps/com.example.hola/hola\"\n\
+             %dir \"/usr/local/lib/hola\"\n\
+             \"/usr/local/lib/hola/hola\"\n"
         );
     }
 

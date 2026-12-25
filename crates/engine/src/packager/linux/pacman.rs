@@ -19,8 +19,9 @@ const PACKAGE_EXTENSION: &str = "pkg.tar.zst";
 /// Dart's `AppPackageMakerPacman`.
 ///
 /// The package root is staged by [`staging::stage`] (bundle in
-/// `/opt/<binary>`, `/usr/bin/<binary>` link, desktop entry, icons,
-/// metainfo, `files/` overlays). Raw `PKGINFO` and `INSTALL` files (with or
+/// `/opt/<binary>` or `project.install_dir`, `/usr/bin/<binary>` link,
+/// desktop entry, icons, metainfo, `files/` overlays). Raw `PKGINFO` and
+/// `INSTALL` files (with or
 /// without the leading dot) in `.fastforge/packaging/linux/pacman/` are
 /// rendered with fastforge's variables and win over what would be generated
 /// from `linux/packaging/pacman/make_config.yaml` (same schema as Dart's
