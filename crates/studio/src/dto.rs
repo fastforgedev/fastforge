@@ -292,6 +292,34 @@ pub struct WorkflowDetail {
     pub parse_error: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowValidationRequest {
+    /// Optional YAML content override to validate instead of the file currently on disk.
+    pub raw_yaml: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowValidationResponse {
+    pub valid: bool,
+    pub errors: Vec<String>,
+    pub warnings: Vec<String>,
+    pub layers: Vec<Vec<String>>,
+    pub job_count: usize,
+    pub step_count: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RunWorkflowRequest {
+    /// Event name for workflow runs (defaults to `workflow_dispatch`).
+    pub event: Option<String>,
+    /// Input key-value pairs for workflow runs.
+    #[serde(default)]
+    pub inputs: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateRunRequest {

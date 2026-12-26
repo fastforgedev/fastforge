@@ -23,6 +23,7 @@ import {
 } from '@dazzlabs/dazzui'
 import {
   AlertCircleIcon,
+  CheckCircle2Icon,
   PlayIcon,
   RefreshCwIcon,
 } from 'lucide-react'
@@ -39,9 +40,14 @@ import {
   Stack,
 } from '#/components/page-body'
 import { PageHeader } from '#/components/page-header'
+import { WorkflowDagGraph } from '#/components/workflow-dag-graph'
 import { useConnection } from '#/lib/connection'
 import { useI18n } from '#/lib/i18n'
 import { useCurrentProject } from '#/lib/project-context'
+import {
+  validateWorkflow,
+  type WorkflowValidationResponse,
+} from '#/lib/workflow-dag'
 
 export const Route = createFileRoute('/p/$projectId/workflows/')({
   component: WorkflowsWorkbenchPage,
@@ -49,7 +55,7 @@ export const Route = createFileRoute('/p/$projectId/workflows/')({
 
 function WorkflowsWorkbenchPage() {
   const project = useCurrentProject()
-  const { client } = useConnection()
+  const { client, credentials } = useConnection()
   const { t } = useI18n()
   const navigate = useNavigate()
 
@@ -59,7 +65,11 @@ function WorkflowsWorkbenchPage() {
   const [loadingList, setLoadingList] = React.useState(true)
   const [loadingDetail, setLoadingDetail] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
-  const [tab, setTab] = React.useState<'structure' | 'yaml'>('structure')
+  const [tab, setTab] = React.useState<'dag' | 'structure' | 'yaml'>('dag')
+  const [selectedJobId, setSelectedJobId] = React.useState<string | null>(null)
+  const [validating, setValidating] = React.useState(false)
+  const [validation, setValidation] =
+    React.useState<WorkflowValidationResponse | null>(null)
   const [inputs, setInputs] = React.useState<Record<string, string>>({})
   const [starting, setStarting] = React.useState(false)
   const [runError, setRunError] = React.useState<string | null>(null)
@@ -98,6 +108,8 @@ function WorkflowsWorkbenchPage() {
     let active = true
     setLoadingDetail(true)
     setRunError(null)
+    setValidation(null)
+    setSelectedJobId(null)
 
     void client.workflows
       .getWorkflow({ projectId: project.id, workflowId: selectedId })
@@ -128,6 +140,21 @@ function WorkflowsWorkbenchPage() {
       active = false
     }
   }, [client, project.id, selectedId])
+
+  const handleValidate = async () => {
+    if (!credentials || !detail) return
+    setValidating(true)
+    try {
+      const res = await validateWorkflow(credentials, project.id, detail.id)
+      setValidation(res)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to validate workflow',
+      )
+    } finally {
+      setValidating(false)
+    }
+  }
 
   const handleRun = async (event?: React.FormEvent<HTMLFormElement>) => {
     event?.preventDefault()
@@ -170,10 +197,15 @@ function WorkflowsWorkbenchPage() {
         ]}
         primary={
           detail ? (
-            <PillTabs<'structure' | 'yaml'>
+            <PillTabs<'dag' | 'structure' | 'yaml'>
               value={tab}
               onValueChange={setTab}
               items={[
+                {
+                  value: 'dag',
+                  label: t('DAG View'),
+                  count: detail.jobs.length,
+                },
                 {
                   value: 'structure',
                   label: t('Structure'),
@@ -187,15 +219,34 @@ function WorkflowsWorkbenchPage() {
         actions={
           <ActionBar>
             {detail ? (
-              <Button
-                size="small"
-                variant="filled"
-                disabled={starting || Boolean(detail.parseError)}
-                onClick={() => void handleRun()}
-              >
-                {starting ? <Spinner size="small" /> : <PlayIcon size={13} />}
-                {starting ? t('Starting run…') : t('Run workflow')}
-              </Button>
+              <>
+                <Button
+                  size="small"
+                  variant="normal"
+                  disabled={validating}
+                  onClick={() => void handleValidate()}
+                >
+                  {validating ? (
+                    <Spinner size="small" />
+                  ) : (
+                    <CheckCircle2Icon size={13} />
+                  )}
+                  {validating ? t('Validating…') : t('Validate')}
+                </Button>
+                <Button
+                  size="small"
+                  variant="filled"
+                  disabled={starting || Boolean(detail.parseError)}
+                  onClick={() => void handleRun()}
+                >
+                  {starting ? (
+                    <Spinner size="small" />
+                  ) : (
+                    <PlayIcon size={13} />
+                  )}
+                  {starting ? t('Starting run…') : t('Run workflow')}
+                </Button>
+              </>
             ) : null}
             <Button
               size="small"
@@ -299,6 +350,51 @@ function WorkflowsWorkbenchPage() {
                     </Callout>
                   ) : null}
 
+                  {validation ? (
+                    <Callout
+                      tint={
+                        !validation.valid
+                          ? 'danger'
+                          : validation.warnings.length > 0
+                            ? 'warning'
+                            : 'success'
+                      }
+                      icon={
+                        validation.valid ? (
+                          <CheckCircle2Icon size={16} />
+                        ) : (
+                          <AlertCircleIcon size={16} />
+                        )
+                      }
+                      title={
+                        validation.valid
+                          ? t('Workflow is valid')
+                          : t('Workflow validation failed')
+                      }
+                    >
+                      <Stack gap="var(--spacing-1)">
+                        {validation.valid ? (
+                          <span>
+                            {t(
+                              '{jobs} job(s), {steps} step(s), {layers} parallel stage(s).',
+                              {
+                                jobs: validation.jobCount,
+                                steps: validation.stepCount,
+                                layers: validation.layers.length,
+                              },
+                            )}
+                          </span>
+                        ) : null}
+                        {validation.errors.map((msg, idx) => (
+                          <span key={`err-${idx}`}>• {msg}</span>
+                        ))}
+                        {validation.warnings.map((msg, idx) => (
+                          <span key={`warn-${idx}`}>• {msg}</span>
+                        ))}
+                      </Stack>
+                    </Callout>
+                  ) : null}
+
                   {runError ? (
                     <Callout
                       tint="danger"
@@ -395,7 +491,61 @@ function WorkflowsWorkbenchPage() {
                     </Card>
                   ) : null}
 
-                  {tab === 'structure' ? (
+                  {tab === 'dag' ? (
+                    <Stack gap="var(--spacing-3)">
+                      <WorkflowDagGraph
+                        jobs={detail.jobs}
+                        selectedJobId={selectedJobId}
+                        onSelectJob={setSelectedJobId}
+                      />
+                      {selectedJobId
+                        ? (() => {
+                            const job = detail.jobs.find(
+                              (j) => j.id === selectedJobId,
+                            )
+                            if (!job) return null
+                            return (
+                              <Card variant="outlined" size="medium">
+                                <Stack gap="var(--spacing-2)">
+                                  <Inline justify="space-between">
+                                    <strong>{job.name || job.id}</strong>
+                                    <ActionBar>
+                                      <Tag size="small">{job.runsOn}</Tag>
+                                      <Badge
+                                        size="small"
+                                        variant="tinted"
+                                        tint="neutral"
+                                      >
+                                        {t('Steps')}: {job.steps.length}
+                                      </Badge>
+                                    </ActionBar>
+                                  </Inline>
+                                  {job.steps.map((step, index) => (
+                                    <React.Fragment
+                                      key={step.id ?? `${job.id}-dag-${index}`}
+                                    >
+                                      {index > 0 ? <Divider /> : null}
+                                      <Stack gap="var(--spacing-1)">
+                                        <strong style={{ fontSize: '13px' }}>
+                                          {step.name ??
+                                            step.uses ??
+                                            `${t('Steps')} #${index + 1}`}
+                                        </strong>
+                                        {step.uses ? (
+                                          <Code>{step.uses}</Code>
+                                        ) : step.run ? (
+                                          <Code>{step.run}</Code>
+                                        ) : null}
+                                      </Stack>
+                                    </React.Fragment>
+                                  ))}
+                                </Stack>
+                              </Card>
+                            )
+                          })()
+                        : null}
+                    </Stack>
+                  ) : tab === 'structure' ? (
                     <Card variant="outlined" size="small">
                       <Accordion
                         divided
