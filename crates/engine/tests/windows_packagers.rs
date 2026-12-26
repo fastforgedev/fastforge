@@ -29,6 +29,7 @@ fn config(root: &Path, format: &str) -> PackageConfig {
         platform: Platform::Windows,
         flavor: None,
         channel: None,
+        layout: None,
         artifact_name: Some("nested/{{name}}.{{ext}}".into()),
         package_format: format.into(),
         is_installer: format == "exe",

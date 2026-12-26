@@ -931,6 +931,7 @@ mod tests {
             platform: Platform::Windows,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "exe".into(),
             is_installer: true,

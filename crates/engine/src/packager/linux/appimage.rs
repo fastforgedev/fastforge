@@ -452,6 +452,7 @@ mod tests {
             platform: Platform::Linux,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "appimage".into(),
             is_installer: false,

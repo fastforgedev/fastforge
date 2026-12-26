@@ -619,6 +619,7 @@ impl Action for FastforgePackageAction {
             .cloned()
             .unwrap_or_else(|| "dist/".to_string());
         let artifact_name = ctx.inputs.get("artifact-name").cloned();
+        let layout = ctx.inputs.get("layout").cloned();
         let skip_clean = ctx
             .inputs
             .get("skip-clean")
@@ -690,6 +691,7 @@ impl Action for FastforgePackageAction {
                 &output,
                 artifact_name,
                 ctx.inputs.get("channel").cloned(),
+                layout,
                 environment,
                 hooks.as_ref(),
             )
@@ -702,6 +704,7 @@ impl Action for FastforgePackageAction {
                 environment,
                 &output,
                 artifact_name,
+                layout,
                 hooks.as_ref(),
             )
             .map_err(|e| WorkflowError::Other(format!("Package failed: {}", e)))?
@@ -714,6 +717,7 @@ impl Action for FastforgePackageAction {
                 &output,
                 artifact_name,
                 ctx.inputs.get("channel").cloned(),
+                layout,
                 !skip_clean,
                 hooks.as_ref(),
             )

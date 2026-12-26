@@ -65,7 +65,7 @@ pub struct DebMakeConfig {
 }
 
 impl DebMakeConfig {
-    fn load() -> Result<Self, PackageError> {
+    pub(super) fn load() -> Result<Self, PackageError> {
         Ok(
             load_make_config(Path::new("linux/packaging/deb/make_config.yaml"))?
                 .unwrap_or_default(),
@@ -75,7 +75,7 @@ impl DebMakeConfig {
     /// Renders the default `DEBIAN/control`. Project metadata
     /// (`APP_MAINTAINER`, `APP_DESCRIPTION`, `APP_HOMEPAGE`) fills what
     /// `make_config.yaml` leaves out; empty lists are omitted.
-    fn control_file(
+    pub(super) fn control_file(
         &self,
         config: &PackageConfig,
         variables: &Variables,
@@ -104,7 +104,13 @@ impl DebMakeConfig {
                         .unwrap_or_else(|| deb_version(&config.app_version)),
                 ),
             ),
-            ("Architecture", Some(deb_architecture().to_string())),
+            (
+                "Architecture",
+                Some(
+                    var(variables, "PACKAGE_ARCH")
+                        .unwrap_or_else(|| deb_architecture().to_string()),
+                ),
+            ),
             (
                 "Maintainer",
                 self.maintainer
@@ -174,7 +180,7 @@ impl DebMakeConfig {
 
     /// Whether the generated control file wants `dpkg-shlibdeps`: an empty
     /// `dependencies` list opts out of every automatic dependency.
-    fn wants_shlib_depends(&self) -> bool {
+    pub(super) fn wants_shlib_depends(&self) -> bool {
         self.dependencies
             .as_ref()
             .is_none_or(|deps| !deps.is_empty())
@@ -260,7 +266,7 @@ fn restore_launcher(link: &str, target: &str) -> String {
 /// Adds `Installed-Size` (KiB) to a control file that does not set it, before
 /// `Description` (whose continuation lines must stay last). Also makes sure
 /// the file ends with a newline, as dpkg requires.
-fn with_installed_size(control: &str, kib: u64) -> String {
+pub(super) fn with_installed_size(control: &str, kib: u64) -> String {
     let mut control = control.trim_end_matches('\n').to_string();
     control.push('\n');
     let has_field = control
@@ -336,25 +342,72 @@ fn run(cmd: &mut Command) -> Result<(), PackageError> {
     Ok(())
 }
 
-impl AppPackager for LinuxDebPackager {
-    fn name(&self) -> &str {
-        "deb"
-    }
+/// Writes `DEBIAN/control` from a raw `control` template (resolving
+/// `${shlibs:Depends}` when present) or from generated defaults, then fills in
+/// `Installed-Size` when absent.
+pub(super) fn write_control_file(
+    raw: &RawPackaging,
+    make_config: &DebMakeConfig,
+    config: &PackageConfig,
+    pkg_dir: &Path,
+    debian_dir: &Path,
+) -> Result<(), PackageError> {
+    let control = match raw.file(&["control"]) {
+        Some(src) => {
+            let control = raw.render(&src)?;
+            if control.contains(SHLIBS_DEPENDS) {
+                let depends = shlib_depends(pkg_dir, &var_or(raw, "PACKAGE_NAME"))?;
+                substitute_shlibs_depends(&control, &depends)
+            } else {
+                control
+            }
+        }
+        None => {
+            let depends = if make_config.wants_shlib_depends() {
+                shlib_depends(pkg_dir, &var_or(raw, "PACKAGE_NAME"))
+                    .map_err(|err| {
+                        eprintln!(
+                            "Warning: shared-library dependencies were not added: {}",
+                            err
+                        )
+                    })
+                    .ok()
+            } else {
+                None
+            };
+            make_config.control_file(config, raw.variables(), depends.as_deref())
+        }
+    };
+    let (_, kib) = staging::installed_size(pkg_dir, &["DEBIAN"])?;
+    std::fs::write(
+        debian_dir.join("control"),
+        with_installed_size(&control, kib),
+    )?;
+    Ok(())
+}
 
-    fn platform(&self) -> Platform {
-        Platform::Linux
-    }
+/// Runs `dpkg-deb --build --root-owner-group -Zxz` on the staged package root.
+pub(super) fn build_deb_archive(
+    raw: &RawPackaging,
+    pkg_dir: &Path,
+    output_file: &Path,
+) -> Result<(), PackageError> {
+    let mut cmd = Command::new("dpkg-deb");
+    cmd.args([
+        "--build",
+        "--root-owner-group",
+        // xz instead of dpkg-deb's default zstd, which older dpkg
+        // releases (Debian before 12, deepin, UOS) cannot unpack.
+        "-Zxz",
+        &pkg_dir.display().to_string(),
+        &output_file.display().to_string(),
+    ]);
+    raw.apply_env(&mut cmd);
+    run(&mut cmd)
+}
 
-    fn package_format(&self) -> &str {
-        "deb"
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn is_supported_on_current_platform(&self) -> bool {
-        false
-    }
-
-    fn package(&self, config: &PackageConfig) -> Result<PackageResult, PackageError> {
+impl LinuxDebPackager {
+    fn package_standard(&self, config: &PackageConfig) -> Result<PackageResult, PackageError> {
         let make_config = DebMakeConfig::load()?;
         let pkg_dir = config.packaging_dir()?;
         let output_file = config.output_file()?;
@@ -395,41 +448,7 @@ impl AppPackager for LinuxDebPackager {
         // permissive umask (such as 000 in some containers) would create.
         make_executable(&debian_dir)?;
 
-        // control, with the installed size filled in. Shared-library
-        // dependencies come from dpkg-shlibdeps: added to a generated
-        // control file when it is available, and substituted for
-        // `${shlibs:Depends}` in a raw one, where it is required.
-        let control = match raw.file(&["control"]) {
-            Some(src) => {
-                let control = raw.render(&src)?;
-                if control.contains(SHLIBS_DEPENDS) {
-                    let depends = shlib_depends(&pkg_dir, &var_or(&raw, "PACKAGE_NAME"))?;
-                    substitute_shlibs_depends(&control, &depends)
-                } else {
-                    control
-                }
-            }
-            None => {
-                let depends = if make_config.wants_shlib_depends() {
-                    shlib_depends(&pkg_dir, &var_or(&raw, "PACKAGE_NAME"))
-                        .map_err(|err| {
-                            eprintln!(
-                                "Warning: shared-library dependencies were not added: {}",
-                                err
-                            )
-                        })
-                        .ok()
-                } else {
-                    None
-                };
-                make_config.control_file(config, raw.variables(), depends.as_deref())
-            }
-        };
-        let (_, kib) = staging::installed_size(&pkg_dir, &["DEBIAN"])?;
-        std::fs::write(
-            debian_dir.join("control"),
-            with_installed_size(&control, kib),
-        )?;
+        write_control_file(&raw, &make_config, config, &pkg_dir, &debian_dir)?;
 
         // Maintainer scripts: raw, else generated from make_config.yaml.
         for name in ["postinst", "postrm", "preinst", "prerm", "config"] {
@@ -470,21 +489,47 @@ impl AppPackager for LinuxDebPackager {
             staging::md5sums(&pkg_dir, &["DEBIAN"])?,
         )?;
 
-        let mut cmd = Command::new("dpkg-deb");
-        cmd.args([
-            "--build",
-            "--root-owner-group",
-            // xz instead of dpkg-deb's default zstd, which older dpkg
-            // releases (Debian before 12, deepin, UOS) cannot unpack.
-            "-Zxz",
-            &pkg_dir.display().to_string(),
-            &output_file.display().to_string(),
-        ]);
-        raw.apply_env(&mut cmd);
-        run(&mut cmd)?;
+        build_deb_archive(&raw, &pkg_dir, &output_file)?;
 
         std::fs::remove_dir_all(&pkg_dir).ok();
         config.resolve_result(output_file)
+    }
+}
+
+impl AppPackager for LinuxDebPackager {
+    fn name(&self) -> &str {
+        "deb"
+    }
+
+    fn platform(&self) -> Platform {
+        Platform::Linux
+    }
+
+    fn package_format(&self) -> &str {
+        "deb"
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn is_supported_on_current_platform(&self) -> bool {
+        false
+    }
+
+    fn package(&self, config: &PackageConfig) -> Result<PackageResult, PackageError> {
+        match config
+            .layout
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            None => self.package_standard(config),
+            Some(layout) if layout.eq_ignore_ascii_case("standard") => {
+                self.package_standard(config)
+            }
+            Some(layout) if layout.eq_ignore_ascii_case("uos") => super::deb_uos::package(config),
+            Some(other) => Err(PackageError::General(format!(
+                "Unsupported layout `{other}` for Linux `deb` target. Supported layouts: standard, uos."
+            ))),
+        }
     }
 }
 
@@ -669,6 +714,7 @@ mod tests {
             platform: Platform::Linux,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "deb".into(),
             is_installer: false,

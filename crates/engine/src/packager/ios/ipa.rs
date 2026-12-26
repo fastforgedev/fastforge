@@ -57,6 +57,7 @@ mod tests {
             platform: Platform::IOS,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "ipa".into(),
             is_installer: false,

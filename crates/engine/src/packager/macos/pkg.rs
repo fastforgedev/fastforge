@@ -537,6 +537,7 @@ mod tests {
             platform: Platform::MacOS,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "pkg".into(),
             is_installer: true,

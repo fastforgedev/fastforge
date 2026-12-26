@@ -50,6 +50,9 @@ pub struct PackageArgs {
     pub targets: Option<String>,
     #[arg(long = "channel")]
     pub channel: Option<String>,
+    /// Package layout variant for the selected target (for example, `uos` for Linux `deb`).
+    #[arg(long = "layout", value_name = "LAYOUT")]
+    pub layout: Option<String>,
     /// Artifact name template (mustache syntax, e.g. `{{name}}-{{build_name}}.{{ext}}`).
     #[arg(long = "artifact-name")]
     pub artifact_name: Option<String>,
@@ -269,6 +272,9 @@ pub async fn execute(args: &PackageArgs) -> Result<()> {
             "--notarize only applies to macOS (dmg, pkg, zip and tar.gz targets)"
         ));
     }
+    let parsed_platform = Platform::from_str(&platform)
+        .map_err(|e| anyhow!("Invalid platform '{}': {}", platform, e))?;
+    let layout = validate_layout(parsed_platform, &targets, args.layout.as_deref())?;
 
     let hooks: Option<HashMap<String, serde_yaml::Value>> = {
         let mut map = HashMap::new();
@@ -309,6 +315,7 @@ pub async fn execute(args: &PackageArgs) -> Result<()> {
             &output,
             args.artifact_name.clone(),
             args.channel.clone(),
+            layout,
             variables,
             hooks.as_ref(),
         )?;
@@ -318,6 +325,7 @@ pub async fn execute(args: &PackageArgs) -> Result<()> {
         platform: &platform,
         targets: &targets,
         channel: args.channel.clone(),
+        layout,
         artifact_name: args.artifact_name.clone(),
         clean_before_build: !args.skip_clean && !args.skip_build,
         skip_build: args.skip_build,
@@ -327,6 +335,48 @@ pub async fn execute(args: &PackageArgs) -> Result<()> {
         output: &output,
     })?;
     Ok(())
+}
+
+fn supported_layouts(platform: Platform, target: &str) -> &'static [&'static str] {
+    match (platform, target) {
+        (Platform::Linux, "deb") => &["standard", "uos"],
+        _ => &[],
+    }
+}
+
+/// Validates and normalizes `--layout` against every target for `platform`
+/// before any build runs (fail-fast).
+pub(crate) fn validate_layout(
+    platform: Platform,
+    targets: &[String],
+    layout: Option<&str>,
+) -> Result<Option<String>> {
+    let Some(raw) = layout.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let normalized = raw.to_ascii_lowercase();
+    for target in targets {
+        let supported = supported_layouts(platform, target);
+        if supported.is_empty() {
+            let hint = if targets.len() > 1 {
+                " Run targets with different layouts in separate `fastforge package` invocations."
+            } else {
+                ""
+            };
+            return Err(anyhow!(
+                "Layout `{normalized}` is not supported for target `{target}` on platform `{}`.{hint}",
+                platform.as_str()
+            ));
+        }
+        if !supported.contains(&normalized.as_str()) {
+            return Err(anyhow!(
+                "Unsupported layout `{normalized}` for target `{target}` on platform `{}`. Supported layouts: {}.",
+                platform.as_str(),
+                supported.join(", ")
+            ));
+        }
+    }
+    Ok(Some(normalized))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -340,6 +390,7 @@ pub(crate) fn package_prebuilt_directory(
     output: &str,
     artifact_name: Option<String>,
     channel: Option<String>,
+    layout: Option<String>,
     environment: HashMap<String, String>,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
 ) -> Result<Vec<PathBuf>> {
@@ -351,6 +402,7 @@ pub(crate) fn package_prebuilt_directory(
             ));
         }
     };
+    let layout = validate_layout(platform, targets, layout.as_deref())?;
     let version = fastforge_core::AppVersion::parse(version).map_err(|e| anyhow!("{e}"))?;
     for (flag, value) in [("--app-name", name), ("--app-binary", binary)] {
         if value.trim().is_empty()
@@ -408,6 +460,7 @@ pub(crate) fn package_prebuilt_directory(
             platform,
             flavor: None,
             channel: channel.clone(),
+            layout: layout.clone(),
             artifact_name: artifact_name.clone(),
             package_format: if target == "direct" {
                 String::new()
@@ -446,6 +499,7 @@ pub struct PackageRequest<'a> {
     pub platform: &'a str,
     pub targets: &'a [String],
     pub channel: Option<String>,
+    pub layout: Option<String>,
     pub artifact_name: Option<String>,
     pub clean_before_build: bool,
     /// Package the existing build output instead of building (Flutter only).
@@ -467,6 +521,10 @@ pub struct PackagedTarget {
 /// output for every target, and a target whose builder can't run on this host
 /// is skipped with a warning.
 pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
+    let platform = Platform::from_str(request.platform)
+        .map_err(|e| anyhow!("Invalid platform '{}': {}", request.platform, e))?;
+    let layout = validate_layout(platform, request.targets, request.layout.as_deref())?;
+
     std::fs::create_dir_all(request.output)
         .with_context(|| format!("Failed to create {}", request.output))?;
 
@@ -494,6 +552,7 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
                 environment.clone(),
                 request.output,
                 request.artifact_name.clone(),
+                layout.clone(),
                 request.hooks,
                 &mut cached_cross_xcode_build,
             )?;
@@ -502,8 +561,6 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
         return Ok(results);
     }
 
-    let platform = Platform::from_str(request.platform)
-        .map_err(|e| anyhow!("Invalid platform '{}': {}", request.platform, e))?;
     let pubspec = ProjectPubspec::load()?;
     let builder = FlutterAppBuilder::default();
     if request.clean_before_build {
@@ -597,6 +654,7 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
             request.output,
             request.artifact_name.clone(),
             request.channel.clone(),
+            layout.clone(),
             request.hooks,
         )?;
         results.push(PackagedTarget { artifacts });
@@ -633,6 +691,7 @@ pub fn package_flutter_artifact(
     output: &str,
     artifact_name: Option<String>,
     channel: Option<String>,
+    layout: Option<String>,
     clean_before_build: bool,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
 ) -> Result<Vec<PathBuf>> {
@@ -641,6 +700,7 @@ pub fn package_flutter_artifact(
         platform: platform_str,
         targets: &targets,
         channel,
+        layout,
         artifact_name,
         clean_before_build,
         skip_build: false,
@@ -665,6 +725,7 @@ pub fn package_flutter_build(
     output: &str,
     artifact_name: Option<String>,
     channel: Option<String>,
+    layout: Option<String>,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
 ) -> Result<Vec<PathBuf>> {
     let platform = *platform;
@@ -690,6 +751,7 @@ pub fn package_flutter_build(
         platform,
         flavor: build.config.flavor().map(ToOwned::to_owned),
         channel,
+        layout,
         artifact_name,
         package_format: if target == "direct" {
             String::new()
@@ -844,6 +906,9 @@ fn make_result_json(
     }
     if let Some(channel) = &config.channel {
         put("channel", Value::String(channel.clone()));
+    }
+    if let Some(layout) = config.layout.as_deref().filter(|s| !s.is_empty()) {
+        put("layout", Value::String(layout.to_string()));
     }
     if let Some(artifact_name) = &config.artifact_name {
         put("artifactName", Value::String(artifact_name.clone()));
@@ -1084,6 +1149,7 @@ pub fn package_native_macos_artifact(
         platform: Platform::MacOS,
         flavor: None,
         channel: None,
+        layout: None,
         artifact_name,
         package_format: target.to_string(),
         is_installer: is_installer_target(target),
@@ -1216,6 +1282,7 @@ pub fn package_native_ios_artifact(
         platform: Platform::IOS,
         flavor: None,
         channel: None,
+        layout: None,
         artifact_name,
         package_format: target.to_string(),
         is_installer: false,
@@ -1398,6 +1465,7 @@ fn package_cross_xcode_artifact_with_cache(
     environment: HashMap<String, String>,
     output: &str,
     artifact_name: Option<String>,
+    layout: Option<String>,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
     cached_build: &mut Option<(BuildResult, CrossXcodeProjectMetadata)>,
 ) -> Result<Vec<PathBuf>> {
@@ -1476,6 +1544,7 @@ fn package_cross_xcode_artifact_with_cache(
         platform,
         flavor: None,
         channel: None,
+        layout,
         artifact_name,
         package_format: if target == "direct" {
             String::new()
@@ -1538,6 +1607,7 @@ pub fn package_native_android_artifact(
         platform: Platform::Android,
         flavor: None,
         channel: None,
+        layout: None,
         artifact_name,
         package_format: target.to_string(),
         is_installer: false,
@@ -1676,6 +1746,7 @@ pub fn package_native_windows_artifact(
         platform: Platform::Windows,
         flavor: None,
         channel: None,
+        layout: None,
         artifact_name,
         package_format: if target == "direct" {
             String::new()
@@ -1717,8 +1788,13 @@ pub fn package_native_artifact(
     environment: HashMap<String, String>,
     output: &str,
     artifact_name: Option<String>,
+    layout: Option<String>,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
 ) -> Result<Vec<PathBuf>> {
+    let platform = Platform::from_str(platform_str)
+        .map_err(|e| anyhow!("Invalid platform '{}': {}", platform_str, e))?;
+    let targets = [target.to_string()];
+    let layout = validate_layout(platform, &targets, layout.as_deref())?;
     let mut cached = None;
     package_native_artifact_with_cache(
         platform_str,
@@ -1727,6 +1803,7 @@ pub fn package_native_artifact(
         environment,
         output,
         artifact_name,
+        layout,
         hooks,
         &mut cached,
     )
@@ -1740,6 +1817,7 @@ fn package_native_artifact_with_cache(
     environment: HashMap<String, String>,
     output: &str,
     artifact_name: Option<String>,
+    layout: Option<String>,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
     cached_cross_xcode_build: &mut Option<(BuildResult, CrossXcodeProjectMetadata)>,
 ) -> Result<Vec<PathBuf>> {
@@ -1754,6 +1832,7 @@ fn package_native_artifact_with_cache(
                     environment,
                     output,
                     artifact_name,
+                    layout,
                     hooks,
                 )
             } else if is_go_project(&build_args) {
@@ -1765,6 +1844,7 @@ fn package_native_artifact_with_cache(
                     environment,
                     output,
                     artifact_name,
+                    layout,
                     hooks,
                 )
             } else if is_electron_project_args(&build_args) {
@@ -1776,6 +1856,7 @@ fn package_native_artifact_with_cache(
                     environment,
                     output,
                     artifact_name,
+                    layout,
                     hooks,
                 )
             } else {
@@ -1823,6 +1904,7 @@ fn package_native_artifact_with_cache(
                     environment,
                     output,
                     artifact_name,
+                    layout,
                     hooks,
                     cached_cross_xcode_build,
                 )
@@ -1858,6 +1940,7 @@ fn package_native_artifact_with_cache(
                     environment,
                     output,
                     artifact_name,
+                    layout,
                     hooks,
                     cached_cross_xcode_build,
                 )
@@ -1870,6 +1953,7 @@ fn package_native_artifact_with_cache(
                     environment,
                     output,
                     artifact_name,
+                    layout,
                     hooks,
                 )
             } else if is_go_project(&build_args) {
@@ -1881,6 +1965,7 @@ fn package_native_artifact_with_cache(
                     environment,
                     output,
                     artifact_name,
+                    layout,
                     hooks,
                 )
             } else if is_electron_project_args(&build_args) {
@@ -1892,6 +1977,7 @@ fn package_native_artifact_with_cache(
                     environment,
                     output,
                     artifact_name,
+                    layout,
                     hooks,
                 )
             } else {
@@ -1921,6 +2007,7 @@ fn package_native_artifact_with_cache(
                     environment,
                     output,
                     artifact_name,
+                    layout,
                     hooks,
                     cached_cross_xcode_build,
                 )
@@ -1933,6 +2020,7 @@ fn package_native_artifact_with_cache(
                     environment,
                     output,
                     artifact_name,
+                    layout,
                     hooks,
                 )
             } else if parsed == Platform::Linux && is_go_project(&build_args) {
@@ -1944,6 +2032,7 @@ fn package_native_artifact_with_cache(
                     environment,
                     output,
                     artifact_name,
+                    layout,
                     hooks,
                 )
             } else if parsed == Platform::Linux && is_electron_project_args(&build_args) {
@@ -1955,6 +2044,7 @@ fn package_native_artifact_with_cache(
                     environment,
                     output,
                     artifact_name,
+                    layout,
                     hooks,
                 )
             } else {
@@ -2044,6 +2134,7 @@ fn package_staged_desktop_artifact<F>(
     environment: HashMap<String, String>,
     output: &str,
     artifact_name: Option<String>,
+    layout: Option<String>,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
     build_fn: F,
 ) -> Result<Vec<PathBuf>>
@@ -2072,6 +2163,7 @@ where
         platform,
         flavor: None,
         channel: None,
+        layout,
         artifact_name,
         package_format: if target == "direct" {
             String::new()
@@ -2099,6 +2191,7 @@ pub fn package_cargo_artifact(
     environment: HashMap<String, String>,
     output: &str,
     artifact_name: Option<String>,
+    layout: Option<String>,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
 ) -> Result<Vec<PathBuf>> {
     package_staged_desktop_artifact(
@@ -2107,6 +2200,7 @@ pub fn package_cargo_artifact(
         environment,
         output,
         artifact_name,
+        layout,
         hooks,
         |platform, env| {
             let (build, project) = CargoAppBuilder
@@ -2127,6 +2221,7 @@ pub fn package_go_artifact(
     environment: HashMap<String, String>,
     output: &str,
     artifact_name: Option<String>,
+    layout: Option<String>,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
 ) -> Result<Vec<PathBuf>> {
     package_staged_desktop_artifact(
@@ -2135,6 +2230,7 @@ pub fn package_go_artifact(
         environment,
         output,
         artifact_name,
+        layout,
         hooks,
         |platform, env| {
             let (build, project) = GoAppBuilder
@@ -2155,6 +2251,7 @@ pub fn package_electron_artifact(
     environment: HashMap<String, String>,
     output: &str,
     artifact_name: Option<String>,
+    layout: Option<String>,
     hooks: Option<&HashMap<String, serde_yaml::Value>>,
 ) -> Result<Vec<PathBuf>> {
     package_staged_desktop_artifact(
@@ -2163,6 +2260,7 @@ pub fn package_electron_artifact(
         environment,
         output,
         artifact_name,
+        layout,
         hooks,
         |platform, env| {
             let (build, project) = ElectronAppBuilder
@@ -2232,6 +2330,7 @@ pub fn package_react_native_android_artifact(
         platform: Platform::Android,
         flavor,
         channel: None,
+        layout: None,
         artifact_name,
         package_format: target.to_string(),
         is_installer: false,
@@ -2299,6 +2398,7 @@ pub fn package_react_native_ios_artifact(
         platform: Platform::IOS,
         flavor: None,
         channel: None,
+        layout: None,
         artifact_name,
         package_format: target.to_string(),
         is_installer: false,
@@ -2618,6 +2718,7 @@ mod tests {
             platform: Platform::Linux,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "pkg.tar.zst".into(),
             is_installer: false,
@@ -2633,6 +2734,7 @@ mod tests {
         };
         let json = make_result_json(&config, "pacman", &result);
         assert!(json["config"].get("appBuildNumber").is_none());
+        assert!(json["config"].get("layout").is_none());
         assert_eq!(json["config"]["appBuildName"], "1.2.3");
         assert_eq!(json["config"]["appBinaryName"], "demo_binary");
         assert_eq!(json["config"]["packageFormat"], "pkg.tar.zst");
@@ -2645,6 +2747,7 @@ mod tests {
             "demo"
         );
         config.app_version = "1.2.3-beta.1+7.8".into();
+        config.layout = Some("uos".into());
         let result = fastforge_core::PackageResult {
             artifacts: vec![],
             config: Some(config.clone()),
@@ -2652,6 +2755,49 @@ mod tests {
         let json = make_result_json(&config, "pacman", &result);
         assert_eq!(json["config"]["appBuildName"], "1.2.3-beta.1");
         assert_eq!(json["config"]["appBuildNumber"], "7.8");
+        assert_eq!(json["config"]["layout"], "uos");
+    }
+
+    #[test]
+    fn validate_layout_checks_platform_and_targets() {
+        let deb = vec!["deb".to_string()];
+        let rpm = vec!["rpm".to_string()];
+        let deb_and_rpm = vec!["deb".to_string(), "rpm".to_string()];
+        let dmg = vec!["dmg".to_string()];
+
+        assert_eq!(validate_layout(Platform::Linux, &deb, None).unwrap(), None);
+        assert_eq!(
+            validate_layout(Platform::Linux, &deb, Some("")).unwrap(),
+            None
+        );
+        assert_eq!(
+            validate_layout(Platform::Linux, &deb, Some("   ")).unwrap(),
+            None
+        );
+        assert_eq!(
+            validate_layout(Platform::Linux, &deb, Some("standard")).unwrap(),
+            Some("standard".to_string())
+        );
+        assert_eq!(
+            validate_layout(Platform::Linux, &deb, Some("uos")).unwrap(),
+            Some("uos".to_string())
+        );
+        assert_eq!(
+            validate_layout(Platform::Linux, &deb, Some(" UOS ")).unwrap(),
+            Some("uos".to_string())
+        );
+
+        let err = validate_layout(Platform::Linux, &deb, Some("kylin")).unwrap_err();
+        assert!(err.to_string().contains("standard, uos"), "{err}");
+
+        let err = validate_layout(Platform::Linux, &rpm, Some("uos")).unwrap_err();
+        assert!(err.to_string().contains("not supported"), "{err}");
+
+        let err = validate_layout(Platform::Linux, &deb_and_rpm, Some("uos")).unwrap_err();
+        assert!(err.to_string().contains("separate"), "{err}");
+
+        let err = validate_layout(Platform::MacOS, &dmg, Some("uos")).unwrap_err();
+        assert!(err.to_string().contains("not supported"), "{err}");
     }
 
     #[test]
