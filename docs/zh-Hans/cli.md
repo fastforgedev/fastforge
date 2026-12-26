@@ -203,7 +203,8 @@ fastforge package [OPTIONS]
 | `--build-target <PATH>`               | 传给 `flutter build` 的 `--target`                               |
 | `--build-flavor <FLAVOR>`             | 传给 `flutter build` 的 `--flavor`                               |
 | `--build-target-platform <PLATFORM>`  | 传给 `flutter build` 的 `--target-platform`                      |
-| `--build-export-options-plist <PATH>` | 传给 `flutter build` 的 `--export-options-plist`                 |
+| `--build-export-options-plist <PATH>` | 传给 `flutter build` 的 `--export-options-plist`（iOS 省略时根据已安装描述文件自动生成） |
+| `--build-export-method <METHOD>`      | iOS 导出方式（`app-store-connect`、`release-testing`、`enterprise`、`debugging`） |
 | `--build-dart-define <KEY=VALUE>`     | 传给 `flutter build` 的 `--dart-define`；可重复                  |
 | `--hook-pre <COMMAND>`                | 打包前 shell 命令                                                |
 | `--hook-post <COMMAND>`               | 打包后 shell 命令                                                |

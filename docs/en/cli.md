@@ -203,7 +203,8 @@ fastforge package [OPTIONS]
 | `--build-target <PATH>`               | `--target` passed to `flutter build`                                        |
 | `--build-flavor <FLAVOR>`             | `--flavor` passed to `flutter build`                                        |
 | `--build-target-platform <PLATFORM>`  | `--target-platform` passed to `flutter build`                               |
-| `--build-export-options-plist <PATH>` | `--export-options-plist` passed to `flutter build`                          |
+| `--build-export-options-plist <PATH>` | `--export-options-plist` passed to `flutter build` (auto-generated from installed profiles when omitted on iOS) |
+| `--build-export-method <METHOD>`      | iOS export method (`app-store-connect`, `release-testing`, `enterprise`, `debugging`) |
 | `--build-dart-define <KEY=VALUE>`     | `--dart-define` passed to `flutter build`; repeatable                       |
 | `--hook-pre <COMMAND>`                | Shell command to run before packaging                                       |
 | `--hook-post <COMMAND>`               | Shell command to run after packaging                                        |

@@ -1,7 +1,15 @@
+use fastforge_core::signing::apple::provisioning::{
+    ExportMethod, ExportOptionsRequest, ProvisioningError, default_provisioning_profiles_dirs,
+    discover_bundle_ids_from_xcodeproj, generate_export_options,
+    installed_code_signing_identity_sha1s, scan_provisioning_profiles,
+};
 use fastforge_core::{AppBuilder, BuildConfig, BuildError, BuildResult, Platform, android_apk_abi};
 use glob::{MatchOptions, glob_with};
+use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+use tempfile::NamedTempFile;
 
 pub mod command;
 pub mod flutter_version;
@@ -254,6 +262,96 @@ impl AppBuilder for AndroidAabBuilder {
             platform: Platform::Android,
             target: Some("aab".to_string()),
         }
+    }
+}
+
+/// Auto-generates a temporary `ExportOptions.plist` for Flutter iOS builds when
+/// neither `--export-options-plist` nor `--no-codesign` was supplied.
+///
+/// Scans installed provisioning profiles for `ios/Runner.xcodeproj`'s main App
+/// and App Extension Bundle IDs, validates expiration and local Keychain
+/// private keys before invoking `flutter build ipa`, and injects
+/// `export-options-plist` into `arguments` (removing `export-method` because
+/// `flutter build ipa` rejects passing both flags together).
+pub(crate) fn prepare_ios_export_options(
+    arguments: &mut Map<String, Value>,
+) -> Result<Option<NamedTempFile>, BuildError> {
+    let dirs = default_provisioning_profiles_dirs();
+    let identities = installed_code_signing_identity_sha1s();
+    prepare_ios_export_options_with(
+        arguments,
+        Path::new("ios/Runner.xcodeproj"),
+        &dirs,
+        identities.as_deref(),
+        SystemTime::now(),
+    )
+}
+
+pub(crate) fn prepare_ios_export_options_with(
+    arguments: &mut Map<String, Value>,
+    xcodeproj: &Path,
+    profiles_dirs: &[PathBuf],
+    available_identities: Option<&[String]>,
+    now: SystemTime,
+) -> Result<Option<NamedTempFile>, BuildError> {
+    if arguments.contains_key("no-codesign") || arguments.contains_key("export-options-plist") {
+        return Ok(None);
+    }
+
+    let raw_method = arguments
+        .get("export-method")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let parsed_method = raw_method
+        .as_deref()
+        .map(|m| {
+            m.parse::<ExportMethod>()
+                .map_err(|e| BuildError::InvalidArgument(e.to_string()))
+        })
+        .transpose()?;
+
+    let flavor = arguments
+        .get("flavor")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let bundle_ids = discover_bundle_ids_from_xcodeproj(xcodeproj, flavor);
+    if bundle_ids.is_empty() {
+        return Ok(None);
+    }
+
+    let profiles = scan_provisioning_profiles(profiles_dirs);
+    let mut request = ExportOptionsRequest::new(Platform::IOS, bundle_ids);
+    request.export_method = parsed_method;
+    request.searched_dirs = profiles_dirs.to_vec();
+    request.now = now;
+
+    match generate_export_options(&request, &profiles, available_identities) {
+        Ok(generated) => {
+            let temp = generated.write_temp_file().map_err(|e| {
+                BuildError::Io(format!(
+                    "Failed to write temporary ExportOptions.plist: {e}"
+                ))
+            })?;
+            eprintln!(
+                "[fastforge] Generated temporary ExportOptions.plist (method={}, teamID={}, profiles={})",
+                generated.method,
+                generated.team_id,
+                generated.provisioning_profiles.len()
+            );
+            arguments.remove("export-method");
+            arguments.insert(
+                "export-options-plist".to_string(),
+                Value::String(temp.path().to_string_lossy().into_owned()),
+            );
+            Ok(Some(temp))
+        }
+        Err(ProvisioningError::NoMatchingProfile { .. }) if parsed_method.is_some() => Ok(None),
+        Err(ProvisioningError::NoMatchingProfile { .. }) if profiles.is_empty() => Ok(None),
+        Err(err) => Err(BuildError::InvalidArgument(err.to_string())),
     }
 }
 
@@ -787,6 +885,143 @@ mod tests {
                 .validate_arguments(&BuildConfig::new(args))
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn flutter_ios_auto_generates_export_options_plist_for_app_and_extension() {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::STANDARD;
+        use sha1::{Digest, Sha1};
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let tmp = tempdir().unwrap();
+        let xcodeproj = tmp.path().join("ios/Runner.xcodeproj");
+        let profiles_dir = tmp.path().join("profiles");
+        fs::create_dir_all(&xcodeproj).unwrap();
+        fs::create_dir_all(&profiles_dir).unwrap();
+
+        fs::write(
+            xcodeproj.join("project.pbxproj"),
+            r#"// !$*UTF8*$!
+{
+/* Begin PBXNativeTarget section */
+		1111 /* Runner */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2222;
+			productType = "com.apple.product-type.application";
+		};
+		3333 /* ShareExt */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4444;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+/* Begin XCBuildConfiguration section */
+		2223 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = com.acme.flutterapp; };
+			name = Release;
+		};
+		4445 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = com.acme.flutterapp.share; };
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+/* Begin XCConfigurationList section */
+		2222 = { isa = XCConfigurationList; buildConfigurations = (2223,); };
+		4444 = { isa = XCConfigurationList; buildConfigurations = (4445,); };
+/* End XCConfigurationList section */
+}
+"#,
+        )
+        .unwrap();
+
+        let cert_der = b"flutter-dist-cert";
+        let cert_sha1 = {
+            let mut hex = String::new();
+            for b in Sha1::digest(cert_der) {
+                hex.push_str(&format!("{b:02X}"));
+            }
+            hex
+        };
+        let cert_b64 = STANDARD.encode(cert_der);
+
+        let write_profile = |file: &str, name: &str, uuid: &str, app_id: &str| {
+            let xml = format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>Name</key><string>{name}</string>
+  <key>UUID</key><string>{uuid}</string>
+  <key>TeamIdentifier</key><array><string>TEAM000001</string></array>
+  <key>ApplicationIdentifierPrefix</key><array><string>TEAM000001</string></array>
+  <key>Platform</key><array><string>iOS</string></array>
+  <key>ExpirationDate</key><date>2027-06-01T00:00:00Z</date>
+  <key>DeveloperCertificates</key><array><data>{cert_b64}</data></array>
+  <key>Entitlements</key><dict>
+    <key>application-identifier</key><string>{app_id}</string>
+    <key>get-task-allow</key><false/>
+  </dict>
+</dict></plist>"#
+            );
+            fs::write(profiles_dir.join(file), xml).unwrap();
+        };
+
+        write_profile(
+            "main.mobileprovision",
+            "Acme Main AppStore",
+            "UUID-M",
+            "TEAM000001.com.acme.flutterapp",
+        );
+        write_profile(
+            "ext.mobileprovision",
+            "Acme Share AppStore",
+            "UUID-E",
+            "TEAM000001.com.acme.flutterapp.share",
+        );
+
+        let now = UNIX_EPOCH + Duration::from_secs(1_780_272_000);
+
+        // No export-options-plist AND no export-method -> auto-generates!
+        let mut args = Map::new();
+        let guard = prepare_ios_export_options_with(
+            &mut args,
+            &xcodeproj,
+            std::slice::from_ref(&profiles_dir),
+            Some(std::slice::from_ref(&cert_sha1)),
+            now,
+        )
+        .unwrap()
+        .expect("should generate temporary ExportOptions.plist");
+
+        let plist_path = args
+            .get("export-options-plist")
+            .and_then(Value::as_str)
+            .expect("export-options-plist injected");
+        assert!(!args.contains_key("export-method"));
+        let content = fs::read_to_string(plist_path).unwrap();
+        assert!(content.contains("app-store-connect"), "{content}");
+        assert!(content.contains("TEAM000001"), "{content}");
+        assert!(content.contains("Acme Main AppStore"), "{content}");
+        assert!(content.contains("Acme Share AppStore"), "{content}");
+        assert!(
+            IOSBuilder
+                .validate_arguments(&BuildConfig::new(args))
+                .is_ok()
+        );
+        drop(guard);
+
+        // Missing local private key fails fast before build.
+        let mut missing_key_args = Map::new();
+        let err = prepare_ios_export_options_with(
+            &mut missing_key_args,
+            &xcodeproj,
+            std::slice::from_ref(&profiles_dir),
+            Some(&["0000000000000000000000000000000000000000".to_string()]),
+            now,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("private key"), "{err}");
     }
 
     #[test]

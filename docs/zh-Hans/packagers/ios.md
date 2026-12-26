@@ -17,9 +17,20 @@ Fastforge 构建并整理 iOS 应用产物，输出格式为 [IPA](#ipa)。构�
 
 ### 为 TestFlight 构建签名的 IPA
 
-在 Mac 上打开 Xcode，为应用 target 选择 Apple 开发者团队，并使用已注册的 Bundle ID 配置签名。将[导出配置示例](#签名)保存到项目中（例如 `ExportOptions.plist` 或 Flutter 项目的 `ios/ExportOptions.plist`）。分发到 TestFlight 时，使用 App Store Connect 导出方式，并填写团队的签名配置。
+只要 macOS 构建机已安装匹配的描述文件与签名证书（位于 `~/Library/Developer/Xcode/UserData/Provisioning Profiles/`、`~/Library/MobileDevice/Provisioning Profiles/`，或通过 `FASTFORGE_PROVISIONING_PROFILES_DIR` 指定），Fastforge 就会自动扫描已安装的描述文件，匹配主 App 及全部 App Extensions，并在构建前校验描述文件未过期且本地钥匙串存在对应私钥，自动生成临时 `ExportOptions.plist`：
 
-在项目根目录执行：
+```bash
+fastforge package --platform ios --targets ipa
+```
+
+若本机同时安装了多种分发类型的描述文件，可通过 `--build-export-method` 指定导出方式（`app-store-connect`、`release-testing`、`enterprise` 或 `debugging`，兼容旧名 `app-store`、`ad-hoc`、`development`）：
+
+```bash
+fastforge package --platform ios --targets ipa \
+  --build-export-method release-testing
+```
+
+也可以显式传入 `ExportOptions.plist`（例如 `ios/ExportOptions.plist`）以跳过自动生成：
 
 ```bash
 fastforge package --targets ipa \
@@ -58,7 +69,7 @@ fastforge package --targets ipa \
 </plist>
 ```
 
-`method` 可为 `app-store-connect`、`release-testing`（ad hoc）、`enterprise` 或 `debugging`（Xcode 15.3 之前为 `app-store`、`ad-hoc`、`development`）。签名证书和描述文件需安装在构建机上；在 CI 中，请在运行 Fastforge 前把证书导入临时钥匙串，并把描述文件复制到 `~/Library/MobileDevice/Provisioning Profiles/`。
+`method` 可为 `app-store-connect`、`release-testing`（ad hoc）、`enterprise` 或 `debugging`（Xcode 15.3 之前为 `app-store`、`ad-hoc`、`development`）。签名证书和描述文件需安装在构建机上；在 CI 中，请在运行 Fastforge 前把证书导入临时钥匙串，并把描述文件复制到 `~/Library/MobileDevice/Provisioning Profiles/`（或 `~/Library/Developer/Xcode/UserData/Provisioning Profiles/`，或设置 `FASTFORGE_PROVISIONING_PROFILES_DIR`）。省略 `--build-export-options-plist` 时，Fastforge 会根据已安装的描述文件自动生成该 plist，并在匹配到的描述文件已过期或本地缺少对应私钥时提前报错。
 
 Xcode 项目通过工作流打包：
 

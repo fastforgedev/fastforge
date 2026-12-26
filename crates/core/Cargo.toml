@@ -8,9 +8,11 @@ license.workspace = true
 
 [dependencies]
 base64.workspace = true
+plist = "1.7"
 semver = "1"
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
+sha1 = "0.10"
 tempfile.workspace = true
 thiserror.workspace = true

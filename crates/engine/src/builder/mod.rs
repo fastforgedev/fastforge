@@ -112,6 +112,13 @@ impl FlutterAppBuilder {
             )));
         }
 
+        let mut arguments = arguments;
+        let _ios_export_options_guard = if platform == &Platform::IOS {
+            crate::builder::flutter::prepare_ios_export_options(&mut arguments)?
+        } else {
+            None
+        };
+
         let config = BuildConfig::new(arguments);
         builder.validate_arguments(&config)?;
 
