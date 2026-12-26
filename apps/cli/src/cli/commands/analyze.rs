@@ -1,8 +1,8 @@
 use anyhow::{Result, anyhow};
-use clap::{Args, ValueEnum};
+use clap::{Args, Subcommand, ValueEnum};
 use fastforge_engine::analyzer::{
-    AnalyzeConfig, AndroidAabAnalyzer, AndroidApkAnalyzer, AppAnalyzer, IOSIpaAnalyzer,
-    MacOSAppAnalyzer, MacOSDmgAnalyzer,
+    AnalyzeConfig, AndroidAabAnalyzer, AndroidApkAnalyzer, AppAnalyzer, DiffThresholds,
+    IOSIpaAnalyzer, MacOSAppAnalyzer, MacOSDmgAnalyzer, diff,
 };
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -22,7 +22,10 @@ const MAX_SCAN_DEPTH: usize = 16;
 const MAX_ANALYSIS_THREADS: usize = 8;
 
 #[derive(Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
 pub struct AnalyzeArgs {
+    #[command(subcommand)]
+    pub command: Option<AnalyzeCommand>,
     /// Artifacts to analyze. A directory is scanned for supported packages.
     #[arg(value_name = "PATH", required = true, num_args = 1..)]
     pub paths: Vec<String>,
@@ -33,10 +36,61 @@ pub struct AnalyzeArgs {
     pub format: Option<ReportFormat>,
 }
 
+#[derive(Subcommand)]
+pub enum AnalyzeCommand {
+    /// Compare size, dependencies, permissions and signing between two artifacts or analysis JSON files
+    Diff(AnalyzeDiffArgs),
+}
+
+#[derive(Args)]
+pub struct AnalyzeDiffArgs {
+    /// Baseline artifact or pre-generated analysis JSON file
+    #[arg(value_name = "BASE")]
+    pub base: String,
+    /// Target (new) artifact or pre-generated analysis JSON file
+    #[arg(value_name = "HEAD")]
+    pub head: String,
+    /// Write the diff report to a file instead of stdout
+    #[arg(short, long = "output")]
+    pub output: Option<String>,
+    /// Output format. Defaults to the one implied by `--output`, else JSON.
+    #[arg(long, value_enum)]
+    pub format: Option<DiffOutputFormat>,
+    /// Fail when package size grows by more than this amount (e.g. 500KB, 2MB, 1.5MiB)
+    #[arg(long = "max-size-increase", value_name = "SIZE")]
+    pub max_size_increase: Option<String>,
+    /// Fail when package size grows by more than this percentage (e.g. 5 or 5.0)
+    #[arg(long = "max-size-increase-percent", value_name = "PERCENT")]
+    pub max_size_increase_percent: Option<String>,
+    /// Fail when any new permission or capability is added
+    #[arg(long = "fail-on-new-permissions")]
+    pub fail_on_new_permissions: bool,
+    /// Fail when any newly added permission is classified as sensitive
+    #[arg(long = "fail-on-sensitive-permissions")]
+    pub fail_on_sensitive_permissions: bool,
+    /// Fail if a specific permission is newly added (repeatable)
+    #[arg(long = "forbid-permission", value_name = "PERMISSION")]
+    pub forbid_permission: Vec<String>,
+    /// Fail when more than N new dependencies are added
+    #[arg(long = "max-new-dependencies", value_name = "COUNT")]
+    pub max_new_dependencies: Option<usize>,
+    /// Fail when code signing regresses (e.g. signed -> unsigned)
+    #[arg(long = "fail-on-signing-downgrade")]
+    pub fail_on_signing_downgrade: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ReportFormat {
     Json,
     Html,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum DiffOutputFormat {
+    Json,
+    #[value(alias = "md")]
+    Markdown,
+    Text,
 }
 
 /// An artifact to analyze, and whether the user named it directly.
@@ -52,6 +106,10 @@ struct Analysis {
 }
 
 pub async fn execute(args: &AnalyzeArgs) -> Result<()> {
+    if let Some(AnalyzeCommand::Diff(diff_args)) = &args.command {
+        return execute_diff(diff_args);
+    }
+
     log::info!("Executing analyze command");
 
     let artifacts = discover(&args.paths)?;
@@ -86,6 +144,153 @@ pub async fn execute(args: &AnalyzeArgs) -> Result<()> {
     }
 
     Ok(())
+}
+
+// ── Diff ──────────────────────────────────────────────────────────────────────
+
+fn execute_diff(args: &AnalyzeDiffArgs) -> Result<()> {
+    log::info!(
+        "Executing analyze diff command: {} -> {}",
+        args.base,
+        args.head
+    );
+
+    let thresholds = build_thresholds(args)?;
+    let base_payload = load_or_analyze_input(&args.base)?;
+    let head_payload = load_or_analyze_input(&args.head)?;
+
+    let report = diff::diff_analyses(&base_payload, &head_payload, &thresholds);
+    let format = resolve_diff_format(args);
+    let rendered = match format {
+        DiffOutputFormat::Json => serde_json::to_string_pretty(&report)?,
+        DiffOutputFormat::Markdown => diff::render_markdown(&report),
+        DiffOutputFormat::Text => diff::render_text(&report),
+    };
+
+    match &args.output {
+        Some(output) => {
+            std::fs::write(output, &rendered)?;
+            eprintln!("Diff report written to {}", output);
+        }
+        None => {
+            if rendered.ends_with('\n') {
+                print!("{}", rendered);
+            } else {
+                println!("{}", rendered);
+            }
+        }
+    }
+
+    if !report.gate.passed {
+        let summary = report
+            .gate
+            .violations
+            .iter()
+            .map(|v| format!("[{}] {}", v.rule, v.message))
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(anyhow!(
+            "Analysis diff gate failed ({} violation(s)): {}",
+            report.gate.violations.len(),
+            summary
+        ));
+    }
+
+    Ok(())
+}
+
+fn build_thresholds(args: &AnalyzeDiffArgs) -> Result<DiffThresholds> {
+    let max_size_increase_bytes = match args.max_size_increase.as_deref() {
+        Some(raw) => Some(diff::parse_byte_size(raw).map_err(|e| anyhow!(e))?),
+        None => None,
+    };
+    let max_size_increase_percent = match args.max_size_increase_percent.as_deref() {
+        Some(raw) => Some(parse_percent(raw)?),
+        None => None,
+    };
+
+    Ok(DiffThresholds {
+        max_size_increase_bytes,
+        max_size_increase_percent,
+        fail_on_new_permissions: args.fail_on_new_permissions,
+        fail_on_sensitive_permissions: args.fail_on_sensitive_permissions,
+        forbidden_permissions: args.forbid_permission.clone(),
+        max_new_dependencies: args.max_new_dependencies,
+        fail_on_signing_downgrade: args.fail_on_signing_downgrade,
+    })
+}
+
+fn parse_percent(raw: &str) -> Result<f64> {
+    let cleaned = raw.trim().trim_end_matches('%').trim();
+    let value: f64 = cleaned
+        .parse()
+        .map_err(|_| anyhow!("Invalid percentage value: '{}'", raw))?;
+    if !value.is_finite() || value < 0.0 {
+        return Err(anyhow!("Percentage value must be non-negative: '{}'", raw));
+    }
+    Ok(value)
+}
+
+fn resolve_diff_format(args: &AnalyzeDiffArgs) -> DiffOutputFormat {
+    if let Some(format) = args.format {
+        return format;
+    }
+    let extension = args
+        .output
+        .as_deref()
+        .and_then(|output| Path::new(output).extension())
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase);
+    match extension.as_deref() {
+        Some("md" | "markdown") => DiffOutputFormat::Markdown,
+        Some("txt" | "text") => DiffOutputFormat::Text,
+        _ => DiffOutputFormat::Json,
+    }
+}
+
+/// Loads a pre-generated analysis JSON file or runs the artifact analyzer
+/// directly when pointed at an application package.
+fn load_or_analyze_input(raw_path: &str) -> Result<Value> {
+    let path = Path::new(raw_path.trim());
+    if !path.exists() {
+        return Err(anyhow!("Path not found: {}", path.display()));
+    }
+    let is_json = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+    if is_json {
+        let text = std::fs::read_to_string(path)?;
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|e| anyhow!("Failed to parse analysis JSON {}: {}", path.display(), e))?;
+        return unwrap_single_artifact_json(value, path);
+    }
+    analyze_artifact(path)
+}
+
+fn unwrap_single_artifact_json(value: Value, path: &Path) -> Result<Value> {
+    if let Some(artifacts) = value.get("artifacts").and_then(Value::as_array) {
+        return match artifacts.as_slice() {
+            [only] => Ok(only.clone()),
+            [] => Err(anyhow!(
+                "Analysis JSON {} contains no artifacts",
+                path.display()
+            )),
+            _ => Err(anyhow!(
+                "Analysis JSON {} contains {} artifacts; pass a single-artifact report or package file",
+                path.display(),
+                artifacts.len()
+            )),
+        };
+    }
+    if value.is_object() {
+        Ok(value)
+    } else {
+        Err(anyhow!(
+            "Analysis JSON {} must be a JSON object",
+            path.display()
+        ))
+    }
 }
 
 /// Falls back to the format implied by the output file's extension, so
@@ -411,5 +616,174 @@ mod tests {
         assert!(!html.contains("</script><img"));
         // One block for the data, one for the page's own script.
         assert_eq!(html.matches("<script").count(), 2);
+    }
+
+    #[test]
+    fn clap_parses_analyze_paths_and_diff_subcommand() {
+        use clap::Parser;
+
+        #[derive(Parser)]
+        struct Harness {
+            #[command(flatten)]
+            analyze: AnalyzeArgs,
+        }
+
+        let single = Harness::try_parse_from(["analyze", "dist/app.apk", "-o", "out.json"])
+            .expect("parse single artifact");
+        assert!(single.analyze.command.is_none());
+        assert_eq!(single.analyze.paths, vec!["dist/app.apk"]);
+        assert_eq!(single.analyze.output.as_deref(), Some("out.json"));
+
+        let diff_cmd = Harness::try_parse_from([
+            "analyze",
+            "diff",
+            "base.json",
+            "head.json",
+            "--max-size-increase",
+            "1.5MB",
+            "--max-size-increase-percent",
+            "5%",
+            "--fail-on-new-permissions",
+            "--fail-on-sensitive-permissions",
+            "--forbid-permission",
+            "android.permission.CAMERA",
+            "--max-new-dependencies",
+            "2",
+            "--fail-on-signing-downgrade",
+            "--format",
+            "md",
+            "--output",
+            "diff.md",
+        ])
+        .expect("parse diff subcommand");
+
+        let Some(AnalyzeCommand::Diff(args)) = diff_cmd.analyze.command else {
+            panic!("expected diff subcommand");
+        };
+        assert_eq!(args.base, "base.json");
+        assert_eq!(args.head, "head.json");
+        assert_eq!(args.format, Some(DiffOutputFormat::Markdown));
+        let thresholds = build_thresholds(&args).expect("build thresholds");
+        assert_eq!(thresholds.max_size_increase_bytes, Some(1_500_000));
+        assert_eq!(thresholds.max_size_increase_percent, Some(5.0));
+        assert!(thresholds.fail_on_new_permissions);
+        assert!(thresholds.fail_on_sensitive_permissions);
+        assert_eq!(
+            thresholds.forbidden_permissions,
+            vec!["android.permission.CAMERA"]
+        );
+        assert_eq!(thresholds.max_new_dependencies, Some(2));
+        assert!(thresholds.fail_on_signing_downgrade);
+    }
+
+    #[test]
+    fn execute_diff_writes_markdown_report_even_when_gate_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let base_path = dir.path().join("base.json");
+        let head_path = dir.path().join("head.json");
+        let out_path = dir.path().join("diff.md");
+
+        std::fs::write(
+            &base_path,
+            json!({
+                "platform": "android",
+                "format": "apk",
+                "name": "Demo",
+                "version": "1.0.0",
+                "sizeBytes": 1_000_000,
+                "manifest": { "permissions": ["android.permission.INTERNET"] },
+                "signature": { "verified": true }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        // Wrapped single-artifact JSON should unwrap cleanly too.
+        std::fs::write(
+            &head_path,
+            json!({
+                "artifactCount": 1,
+                "artifacts": [{
+                    "platform": "android",
+                    "format": "apk",
+                    "name": "Demo",
+                    "version": "1.1.0",
+                    "sizeBytes": 1_500_000,
+                    "manifest": {
+                        "permissions": [
+                            "android.permission.INTERNET",
+                            "android.permission.CAMERA"
+                        ]
+                    },
+                    "signature": { "verified": true }
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let args = AnalyzeDiffArgs {
+            base: base_path.to_string_lossy().into_owned(),
+            head: head_path.to_string_lossy().into_owned(),
+            output: Some(out_path.to_string_lossy().into_owned()),
+            format: None,
+            max_size_increase: Some("200KB".to_string()),
+            max_size_increase_percent: None,
+            fail_on_new_permissions: false,
+            fail_on_sensitive_permissions: true,
+            forbid_permission: Vec::new(),
+            max_new_dependencies: None,
+            fail_on_signing_downgrade: false,
+        };
+
+        let err = execute_diff(&args).unwrap_err();
+        assert!(err.to_string().contains("Analysis diff gate failed"));
+        assert!(err.to_string().contains("max-size-increase"));
+        assert!(err.to_string().contains("fail-on-sensitive-permissions"));
+
+        let written = std::fs::read_to_string(&out_path).unwrap();
+        assert!(written.contains("## Package Diff: Demo"));
+        assert!(written.contains("Threshold Violations"));
+        assert!(written.contains("android.permission.CAMERA"));
+    }
+
+    #[test]
+    fn execute_diff_passes_and_writes_json_when_within_thresholds() {
+        let dir = tempfile::tempdir().unwrap();
+        let base_path = dir.path().join("base.json");
+        let head_path = dir.path().join("head.json");
+        let out_path = dir.path().join("diff.json");
+
+        std::fs::write(
+            &base_path,
+            json!({ "platform": "ios", "format": "ipa", "name": "Demo", "sizeBytes": 5_000_000 })
+                .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            &head_path,
+            json!({ "platform": "ios", "format": "ipa", "name": "Demo", "sizeBytes": 5_100_000 })
+                .to_string(),
+        )
+        .unwrap();
+
+        let args = AnalyzeDiffArgs {
+            base: base_path.to_string_lossy().into_owned(),
+            head: head_path.to_string_lossy().into_owned(),
+            output: Some(out_path.to_string_lossy().into_owned()),
+            format: None,
+            max_size_increase: Some("500KB".to_string()),
+            max_size_increase_percent: Some("5".to_string()),
+            fail_on_new_permissions: true,
+            fail_on_sensitive_permissions: true,
+            forbid_permission: Vec::new(),
+            max_new_dependencies: Some(0),
+            fail_on_signing_downgrade: true,
+        };
+
+        execute_diff(&args).expect("within thresholds");
+        let parsed: Value =
+            serde_json::from_str(&std::fs::read_to_string(&out_path).unwrap()).unwrap();
+        assert_eq!(parsed["gate"]["passed"], true);
+        assert_eq!(parsed["size"]["deltaBytes"], 100_000);
     }
 }

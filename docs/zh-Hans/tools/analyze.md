@@ -240,6 +240,45 @@ export BUNDLETOOL=/path/to/bundletool.jar
 fastforge analyze dist/app-release.aab
 ```
 
+## 对比两个版本（`analyze diff`）
+
+`fastforge analyze diff <base> <head>` 用于对比两个版本之间的包体积、体积构成、
+依赖、权限/能力、架构以及代码签名变化。两个参数既可以是安装包产物，也可以是预先生成
+的分析 JSON 文件（便于 CI 直接用基线 JSON 对比本次构建的新产物）：
+
+```bash
+fastforge analyze diff baseline.json dist/app-release.apk \
+  --max-size-increase 2MB \
+  --max-size-increase-percent 5 \
+  --fail-on-sensitive-permissions \
+  --fail-on-signing-downgrade \
+  --output diff.md
+```
+
+### 输出格式
+
+- `--format json`（未指定 `--output` 或扩展名为 `.json` 时的默认格式）：输出包含
+  `size`、`sizeBreakdown`、`dependencies`、`permissions`、`architectures`、`signing`
+  与 `gate` 的结构化 JSON。
+- `--format markdown`（别名 `md`，输出路径为 `.md`/`.markdown` 时自动启用）：生成
+  可直接用于 GitHub PR 评论的 Markdown 表格与阈值告警列表。
+- `--format text`（输出路径为 `.txt` 时自动启用）：精简的终端文本摘要。
+
+### CI 阈值卡点
+
+当任意阈值规则触发失败时，`fastforge analyze diff` 仍会完整写出对比报告（到
+`--output` 或 stdout），随后以非零状态码退出：
+
+| 参数                                     | 说明                                                                    |
+| ---------------------------------------- | ----------------------------------------------------------------------- |
+| `--max-size-increase <SIZE>`             | 包体增量超过 `<SIZE>` 时失败（支持 `500KB`、`2MB`、`1.5MiB` 等单位）    |
+| `--max-size-increase-percent <PERCENT>`  | 包体增幅超过 `<PERCENT>` 时失败（如 `5` 或 `5%`）                       |
+| `--fail-on-new-permissions`              | 新增任意权限或能力时失败                                                |
+| `--fail-on-sensitive-permissions`        | 新增敏感权限时失败（如相机、麦克风、定位、通讯录、短信等）              |
+| `--forbid-permission <PERMISSION>`       | 新增指定权限时失败（可重复传入）                                        |
+| `--max-new-dependencies <COUNT>`         | 新增依赖数量超过 `<COUNT>` 时失败                                       |
+| `--fail-on-signing-downgrade`            | 签名状态降级时失败（如已签名变为未签名、验证通过变为未通过）            |
+
 ## CI 用法
 
 ```bash
