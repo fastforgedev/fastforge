@@ -88,6 +88,35 @@ pub fn check(
                 "Set GITEA_TOKEN to publish releases to Gitea",
                 explicit,
             )),
+            "gitlab" => items.push(check_gitlab(explicit)),
+            "cloudflare-pages" => items.push(check_env_publisher(
+                "cloudflare-pages",
+                &[
+                    ("CLOUDFLARE_API_TOKEN", "Cloudflare API Token"),
+                    ("CLOUDFLARE_ACCOUNT_ID", "Cloudflare Account ID"),
+                ],
+                "Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to deploy to Cloudflare Pages",
+                explicit,
+            )),
+            "r2" => items.push(check_env_publisher(
+                "r2",
+                &[
+                    ("R2_ACCESS_KEY_ID", "R2 Access Key ID"),
+                    ("R2_SECRET_ACCESS_KEY", "R2 Secret Access Key"),
+                    ("R2_BUCKET", "R2 Bucket"),
+                ],
+                "Set R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, and CLOUDFLARE_ACCOUNT_ID (or R2_ACCOUNT_ID / R2_ENDPOINT)",
+                explicit,
+            )),
+            "netlify" => items.push(check_env_publisher(
+                "netlify",
+                &[
+                    ("NETLIFY_AUTH_TOKEN", "Netlify Auth Token"),
+                    ("NETLIFY_SITE_ID", "Netlify Site ID"),
+                ],
+                "Set NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID to deploy to Netlify",
+                explicit,
+            )),
             "pgyer" => items.push(check_env_publisher(
                 "pgyer",
                 &[("PGYER_API_KEY", "Pgyer API Key")],
@@ -103,7 +132,7 @@ pub fn check(
             other => {
                 items.push(
                     CheckItem::error(other, format!("Unknown publisher `{}`", other)).with_hint(
-                        "Supported publishers: appstore, appgallery, msstore, playstore, firebase, firebase_hosting, vercel, github, gitea, aur, apt, pacman, pgyer, fir",
+                        "Supported publishers: appstore, appgallery, msstore, playstore, firebase, firebase_hosting, vercel, cloudflare-pages, netlify, r2, github, gitea, gitlab, aur, apt, pacman, pgyer, fir",
                     ),
                 );
             }
@@ -287,6 +316,21 @@ fn check_msstore(required: bool) -> CheckItem {
             ("MICROSOFT_STORE_CLIENT_SECRET", "Client Secret"),
         ],
         "Configure Microsoft Store Entra ID credentials via MICROSOFT_STORE_TENANT_ID, MICROSOFT_STORE_CLIENT_ID, and MICROSOFT_STORE_CLIENT_SECRET (or MICROSOFT_STORE_CREDENTIALS)",
+        required,
+    )
+}
+
+fn check_gitlab(required: bool) -> CheckItem {
+    if std::env::var("GITLAB_TOKEN").is_ok_and(|v| !v.trim().is_empty()) {
+        return CheckItem::ok("gitlab", "env configured (GITLAB_TOKEN)");
+    }
+    if std::env::var("CI_JOB_TOKEN").is_ok_and(|v| !v.trim().is_empty()) {
+        return CheckItem::ok("gitlab", "env configured (CI_JOB_TOKEN)");
+    }
+    missing(
+        "gitlab",
+        "missing env: GITLAB_TOKEN (or CI_JOB_TOKEN)",
+        "Set GITLAB_TOKEN (or run inside GitLab CI with CI_JOB_TOKEN) to publish GitLab Releases",
         required,
     )
 }

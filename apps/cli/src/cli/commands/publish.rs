@@ -2,10 +2,11 @@ use anyhow::{Result, anyhow};
 use clap::Args;
 use fastforge_engine::publisher::{
     AppGalleryPublisher, AppPublisher, AppStorePublisher, AptRepoPublisher, AurPublisher,
-    CosPublisher, CustomPublisher, FirPublisher, FirebaseHostingPublisher, FirebasePublisher,
-    GitHubPublisher, GiteaPublisher, MicrosoftStorePublisher, MinioPublisher, OssPublisher,
-    PacmanRepoPublisher, PgyerPublisher, PlayStorePublisher, PublishConfig,
-    PublishProgressCallback, QiniuPublisher, S3Publisher, VercelPublisher,
+    CloudflarePagesPublisher, CosPublisher, CustomPublisher, FirPublisher,
+    FirebaseHostingPublisher, FirebasePublisher, GitHubPublisher, GitLabPublisher, GiteaPublisher,
+    MicrosoftStorePublisher, MinioPublisher, NetlifyPublisher, OssPublisher, PacmanRepoPublisher,
+    PgyerPublisher, PlayStorePublisher, PublishConfig, PublishProgressCallback, QiniuPublisher,
+    R2Publisher, S3Publisher, VercelPublisher,
 };
 use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
@@ -28,7 +29,7 @@ pub struct PublishArgs {
         short,
         long = "targets",
         alias = "target",
-        value_name = "appgallery,appstore,fir,firebase,gitea,github,msstore,playstore,pgyer,qiniu,vercel"
+        value_name = "appgallery,appstore,cloudflare-pages,fir,firebase,gitea,github,gitlab,msstore,netlify,playstore,pgyer,qiniu,r2,vercel"
     )]
     pub targets: Option<String>,
     /// The version of the app
@@ -51,6 +52,22 @@ pub struct ProviderArgs {
     /// The unique ID of the application on AppGallery.
     #[arg(long = "appgallery-app-id", help_heading = "appgallery")]
     pub appgallery_app_id: Option<String>,
+
+    /// Cloudflare Account ID for Cloudflare Pages Direct Upload
+    #[arg(
+        long = "cloudflare-pages-account-id",
+        help_heading = "cloudflare-pages"
+    )]
+    pub cloudflare_pages_account_id: Option<String>,
+    /// Cloudflare Pages project name
+    #[arg(
+        long = "cloudflare-pages-project-name",
+        help_heading = "cloudflare-pages"
+    )]
+    pub cloudflare_pages_project_name: Option<String>,
+    /// Deployment branch for Cloudflare Pages (e.g., main)
+    #[arg(long = "cloudflare-pages-branch", help_heading = "cloudflare-pages")]
+    pub cloudflare_pages_branch: Option<String>,
 
     /// The unique ID of the application on Firebase.
     /// This is NOT your bundle identifier
@@ -113,6 +130,28 @@ pub struct ProviderArgs {
     )]
     pub github_release_prerelease: String,
 
+    /// GitLab server base URL (defaults to https://gitlab.com)
+    #[arg(long = "gitlab-server", help_heading = "gitlab")]
+    pub gitlab_server: Option<String>,
+    /// GitLab project numeric ID or namespace/project path
+    #[arg(long = "gitlab-project", help_heading = "gitlab")]
+    pub gitlab_project: Option<String>,
+    /// Generic package name in the GitLab Package Registry
+    #[arg(long = "gitlab-package-name", help_heading = "gitlab")]
+    pub gitlab_package_name: Option<String>,
+    /// GitLab release tag name (defaults to v<appVersion>)
+    #[arg(long = "gitlab-release-tag", help_heading = "gitlab")]
+    pub gitlab_release_tag: Option<String>,
+    /// GitLab release title
+    #[arg(long = "gitlab-release-title", help_heading = "gitlab")]
+    pub gitlab_release_title: Option<String>,
+    /// GitLab release description / release notes
+    #[arg(long = "gitlab-release-description", help_heading = "gitlab")]
+    pub gitlab_release_description: Option<String>,
+    /// Git ref (branch/commit) to tag if creating a new GitLab release
+    #[arg(long = "gitlab-release-ref", help_heading = "gitlab")]
+    pub gitlab_release_ref: Option<String>,
+
     #[arg(long = "minio-endpoint", help_heading = "minio")]
     pub minio_endpoint: Option<String>,
     #[arg(long = "minio-access-key", help_heading = "minio")]
@@ -166,6 +205,23 @@ pub struct ProviderArgs {
     /// Release notes to apply across existing listing locales
     #[arg(long = "msstore-release-notes", help_heading = "msstore")]
     pub msstore_release_notes: Option<String>,
+
+    /// Netlify Site ID
+    #[arg(long = "netlify-site-id", help_heading = "netlify")]
+    pub netlify_site_id: Option<String>,
+    /// Optional deploy title / message on Netlify
+    #[arg(long = "netlify-title", help_heading = "netlify")]
+    pub netlify_title: Option<String>,
+    /// Optional branch name for Netlify deploy
+    #[arg(long = "netlify-branch", help_heading = "netlify")]
+    pub netlify_branch: Option<String>,
+    /// Deploy as a draft preview on Netlify instead of production
+    #[arg(
+        long = "netlify-draft",
+        value_name = "true|false",
+        help_heading = "netlify"
+    )]
+    pub netlify_draft: Option<String>,
 
     /// Upload acceleration: 1=overseas, 2=domestic, empty=auto-detect
     #[arg(long = "pgyer-oversea", value_name = "1|2", help_heading = "pgyer")]
@@ -223,6 +279,22 @@ pub struct ProviderArgs {
     #[arg(long = "qiniu-savekey-prefix", help_heading = "qiniu")]
     pub qiniu_savekey_prefix: Option<String>,
 
+    /// Cloudflare Account ID for R2 endpoint derivation
+    #[arg(long = "r2-account-id", help_heading = "r2")]
+    pub r2_account_id: Option<String>,
+    /// Cloudflare R2 bucket name
+    #[arg(long = "r2-bucket", help_heading = "r2")]
+    pub r2_bucket: Option<String>,
+    /// Optional object key prefix inside the R2 bucket
+    #[arg(long = "r2-key-prefix", help_heading = "r2")]
+    pub r2_key_prefix: Option<String>,
+    /// Optional public base URL / custom domain (e.g., https://pub-xxx.r2.dev)
+    #[arg(long = "r2-public-domain", help_heading = "r2")]
+    pub r2_public_domain: Option<String>,
+    /// Optional R2 jurisdiction (eu, fedramp)
+    #[arg(long = "r2-jurisdiction", help_heading = "r2")]
+    pub r2_jurisdiction: Option<String>,
+
     #[arg(long = "vercel-org-id", help_heading = "vercel")]
     pub vercel_org_id: Option<String>,
     #[arg(long = "vercel-project-id", help_heading = "vercel")]
@@ -235,6 +307,18 @@ impl ProviderArgs {
     fn to_arguments(&self) -> HashMap<String, String> {
         let entries = [
             ("appgallery-app-id", self.appgallery_app_id.as_ref()),
+            (
+                "cloudflare-pages-account-id",
+                self.cloudflare_pages_account_id.as_ref(),
+            ),
+            (
+                "cloudflare-pages-project-name",
+                self.cloudflare_pages_project_name.as_ref(),
+            ),
+            (
+                "cloudflare-pages-branch",
+                self.cloudflare_pages_branch.as_ref(),
+            ),
             ("firebase-app", self.firebase_app.as_ref()),
             (
                 "firebase-release-notes",
@@ -261,6 +345,16 @@ impl ProviderArgs {
                 "github-release-prerelease",
                 Some(&self.github_release_prerelease),
             ),
+            ("gitlab-server", self.gitlab_server.as_ref()),
+            ("gitlab-project", self.gitlab_project.as_ref()),
+            ("gitlab-package-name", self.gitlab_package_name.as_ref()),
+            ("gitlab-release-tag", self.gitlab_release_tag.as_ref()),
+            ("gitlab-release-title", self.gitlab_release_title.as_ref()),
+            (
+                "gitlab-release-description",
+                self.gitlab_release_description.as_ref(),
+            ),
+            ("gitlab-release-ref", self.gitlab_release_ref.as_ref()),
             ("minio-endpoint", self.minio_endpoint.as_ref()),
             ("minio-access-key", self.minio_access_key.as_ref()),
             ("minio-secret-key", self.minio_secret_key.as_ref()),
@@ -284,6 +378,10 @@ impl ProviderArgs {
                 self.msstore_rollout_percentage.as_ref(),
             ),
             ("msstore-release-notes", self.msstore_release_notes.as_ref()),
+            ("netlify-site-id", self.netlify_site_id.as_ref()),
+            ("netlify-title", self.netlify_title.as_ref()),
+            ("netlify-branch", self.netlify_branch.as_ref()),
+            ("netlify-draft", self.netlify_draft.as_ref()),
             ("pgyer-oversea", self.pgyer_oversea.as_ref()),
             ("pgyer-install-type", self.pgyer_install_type.as_ref()),
             ("pgyer-password", self.pgyer_password.as_ref()),
@@ -313,6 +411,11 @@ impl ProviderArgs {
             ("qiniu-bucket", self.qiniu_bucket.as_ref()),
             ("qiniu-bucket-domain", self.qiniu_bucket_domain.as_ref()),
             ("qiniu-savekey-prefix", self.qiniu_savekey_prefix.as_ref()),
+            ("r2-account-id", self.r2_account_id.as_ref()),
+            ("r2-bucket", self.r2_bucket.as_ref()),
+            ("r2-key-prefix", self.r2_key_prefix.as_ref()),
+            ("r2-public-domain", self.r2_public_domain.as_ref()),
+            ("r2-jurisdiction", self.r2_jurisdiction.as_ref()),
             ("vercel-org-id", self.vercel_org_id.as_ref()),
             ("vercel-project-id", self.vercel_project_id.as_ref()),
         ];
@@ -467,23 +570,27 @@ pub fn publish_artifact_with_env(
         "qiniu" => QiniuPublisher::new().publish(publish_config, progress),
         "oss" => OssPublisher::new().publish(publish_config, progress),
         "cos" => CosPublisher::new().publish(publish_config, progress),
+        "r2" => R2Publisher::new().publish(publish_config, progress),
         "fir" => FirPublisher::new().publish(publish_config, progress),
         "firebase" => FirebasePublisher::new().publish(publish_config, progress),
         "firebase-hosting" => FirebaseHostingPublisher::new().publish(publish_config, progress),
         "github" => GitHubPublisher::new().publish(publish_config, progress),
         "gitea" => GiteaPublisher::new().publish(publish_config, progress),
+        "gitlab" => GitLabPublisher::new().publish(publish_config, progress),
         "appstore" => AppStorePublisher::new().publish(publish_config, progress),
         "appgallery" => AppGalleryPublisher::new().publish(publish_config, progress),
         "msstore" => MicrosoftStorePublisher::new().publish(publish_config, progress),
         "playstore" => PlayStorePublisher::new().publish(publish_config, progress),
         "pgyer" => PgyerPublisher::new().publish(publish_config, progress),
         "vercel" => VercelPublisher::new().publish(publish_config, progress),
+        "cloudflare-pages" => CloudflarePagesPublisher::new().publish(publish_config, progress),
+        "netlify" => NetlifyPublisher::new().publish(publish_config, progress),
         "apt-repo" => AptRepoPublisher::new().publish(publish_config, progress),
         "pacman-repo" => PacmanRepoPublisher::new().publish(publish_config, progress),
         "aur" => AurPublisher::new().publish(publish_config, progress),
         "custom" => CustomPublisher::new().publish(publish_config, progress),
         _ => Err(fastforge_engine::publisher::PublishError::General(format!(
-            "Unsupported publish target: `{}`. Currently supported: s3, minio, qiniu, oss, cos, fir, firebase, firebase-hosting, github, gitea, appstore, appgallery, msstore, playstore, pgyer, vercel, apt-repo, pacman-repo, aur, custom",
+            "Unsupported publish target: `{}`. Currently supported: s3, minio, qiniu, oss, cos, r2, fir, firebase, firebase-hosting, github, gitea, gitlab, appstore, appgallery, msstore, playstore, pgyer, vercel, cloudflare-pages, netlify, apt-repo, pacman-repo, aur, custom",
             target
         ))),
     };
@@ -565,5 +672,37 @@ mod tests {
         assert_eq!(resolved["flight-id"], "flt-1");
         assert_eq!(resolved["commit"], "false");
         assert_eq!(resolved["replace-pending"], "true");
+    }
+
+    #[test]
+    fn gitlab_cloudflare_r2_netlify_provider_flags_resolve() {
+        let provider = ProviderArgs {
+            gitlab_project: Some("acme/app".to_string()),
+            gitlab_release_tag: Some("v1.0.0".to_string()),
+            cloudflare_pages_account_id: Some("acc-1".to_string()),
+            cloudflare_pages_project_name: Some("web-app".to_string()),
+            r2_bucket: Some("builds".to_string()),
+            r2_public_domain: Some("downloads.example.com".to_string()),
+            netlify_site_id: Some("site-9".to_string()),
+            netlify_draft: Some("true".to_string()),
+            ..Default::default()
+        };
+        let args = provider.to_arguments();
+
+        let gl = resolve_target_arguments("gitlab", args.clone());
+        assert_eq!(gl["project"], "acme/app");
+        assert_eq!(gl["release-tag"], "v1.0.0");
+
+        let cf = resolve_target_arguments("cloudflare-pages", args.clone());
+        assert_eq!(cf["account-id"], "acc-1");
+        assert_eq!(cf["project-name"], "web-app");
+
+        let r2 = resolve_target_arguments("r2", args.clone());
+        assert_eq!(r2["bucket"], "builds");
+        assert_eq!(r2["public-domain"], "downloads.example.com");
+
+        let netlify = resolve_target_arguments("netlify", args);
+        assert_eq!(netlify["site-id"], "site-9");
+        assert_eq!(netlify["draft"], "true");
     }
 }

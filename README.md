@@ -133,9 +133,9 @@ See [Getting Started](docs/en/getting-started.md), [CLI Reference](docs/en/cli.m
 | Category | Targets |
 | --- | --- |
 | **App Stores** | [App Store](docs/en/publishers/appstore.md), [Play Store](docs/en/publishers/playstore.md), [AppGallery](docs/en/publishers/appgallery.md) |
-| **Beta & Hosting** | [Firebase](docs/en/publishers/firebase.md), [Firebase Hosting](docs/en/publishers/firebase.md#firebase-hosting), [FIR](docs/en/publishers/fir.md), [PGYER](docs/en/publishers/pgyer.md), [Vercel](docs/en/publishers/vercel.md) |
-| **Git & Linux Repos** | [GitHub Releases](docs/en/publishers/github.md), [Gitea / Forgejo](docs/en/publishers/gitea.md), [APT & Pacman repos](docs/en/publishers/repositories.md), [AUR](docs/en/publishers/aur.md) |
-| **Object Storage** | [S3 / MinIO](docs/en/publishers/s3.md#s3--minio), [Qiniu](docs/en/publishers/s3.md#qiniu), [Alibaba Cloud OSS](docs/en/publishers/s3.md#alibaba-cloud-oss), [Tencent Cloud COS](docs/en/publishers/s3.md#tencent-cloud-cos) |
+| **Beta & Hosting** | [Firebase](docs/en/publishers/firebase.md), [Firebase Hosting](docs/en/publishers/firebase.md#firebase-hosting), [FIR](docs/en/publishers/fir.md), [PGYER](docs/en/publishers/pgyer.md), [Vercel](docs/en/publishers/vercel.md), [Cloudflare Pages](docs/en/publishers/cloudflare-pages.md), [Netlify](docs/en/publishers/netlify.md) |
+| **Git & Linux Repos** | [GitHub Releases](docs/en/publishers/github.md), [Gitea / Forgejo](docs/en/publishers/gitea.md), [GitLab Releases](docs/en/publishers/gitlab.md), [APT & Pacman repos](docs/en/publishers/repositories.md), [AUR](docs/en/publishers/aur.md) |
+| **Object Storage** | [S3 / MinIO](docs/en/publishers/s3.md#s3--minio), [Cloudflare R2](docs/en/publishers/s3.md#cloudflare-r2), [Qiniu](docs/en/publishers/s3.md#qiniu), [Alibaba Cloud OSS](docs/en/publishers/s3.md#alibaba-cloud-oss), [Tencent Cloud COS](docs/en/publishers/s3.md#tencent-cloud-cos) |
 | **Custom** | [Custom shell command](docs/en/publishers/custom.md) |
 
 ## CI/CD Integration

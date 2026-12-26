@@ -7,6 +7,7 @@ use crate::config::Config;
 
 pub const SUPPORTED_PUBLISHERS: &[&str] = &[
     "github",
+    "gitlab",
     "appstore",
     "playstore",
     "appgallery",
@@ -14,9 +15,12 @@ pub const SUPPORTED_PUBLISHERS: &[&str] = &[
     "firebase",
     "firebase_hosting",
     "vercel",
+    "cloudflare-pages",
+    "netlify",
     "fir",
     "pgyer",
     "s3",
+    "r2",
 ];
 
 pub const SUPPORTED_STORES: &[&str] = &["appstore", "appgallery", "googleplay", "msstore"];
@@ -376,7 +380,7 @@ fn publisher_applies_to_platform(publisher: &str, platform: Platform) -> bool {
         "playstore" => platform == Platform::Android,
         "appgallery" => matches!(platform, Platform::Android | Platform::Ohos),
         "msstore" => platform == Platform::Windows,
-        "firebase_hosting" | "vercel" => platform == Platform::Web,
+        "firebase_hosting" | "vercel" | "cloudflare-pages" | "netlify" => platform == Platform::Web,
         _ => true,
     }
 }
@@ -384,6 +388,14 @@ fn publisher_applies_to_platform(publisher: &str, platform: Platform) -> bool {
 fn publisher_args_comment(publisher: &str) -> Option<&'static str> {
     match publisher {
         "github" => Some("publish-args: '{\"repo-owner\":\"OWNER\",\"repo-name\":\"REPO\"}'"),
+        "gitlab" => Some("publish-args: '{\"project\":\"GROUP/PROJECT\"}'"),
+        "cloudflare-pages" => {
+            Some("publish-args: '{\"account-id\":\"ACCOUNT_ID\",\"project-name\":\"MY_SITE\"}'")
+        }
+        "netlify" => Some("publish-args: '{\"site-id\":\"SITE_ID\"}'"),
+        "r2" => Some(
+            "publish-args: '{\"account-id\":\"ACCOUNT_ID\",\"bucket\":\"my-bucket\",\"public-domain\":\"https://pub-xxx.r2.dev\"}'",
+        ),
         "playstore" => {
             Some("publish-args: '{\"package-name\":\"com.example.app\",\"track\":\"internal\"}'")
         }
