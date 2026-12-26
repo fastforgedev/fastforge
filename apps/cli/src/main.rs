@@ -5,7 +5,7 @@ mod config;
 mod utils;
 
 use cli::{
-    AnalyzeArgs, ArtifactArgs, BuildArgs, DoctorArgs, InitArgs, PackageArgs, PublishArgs,
+    AnalyzeArgs, ArtifactArgs, BuildArgs, DoctorArgs, InitArgs, McpArgs, PackageArgs, PublishArgs,
     ReleaseArgs, StoreArgs, StudioArgs, UpgradeArgs, VersionCheckArgs, WorkflowArgs,
 };
 use fastforge_app_gallery_connect::cli::AppGalleryConnectArgs;
@@ -48,6 +48,8 @@ enum Commands {
     Doctor(DoctorArgs),
     #[command(about = "Initialize .fastforge configuration and workflow files")]
     Init(InitArgs),
+    #[command(about = "Start the built-in Model Context Protocol (MCP) server over stdio")]
+    Mcp(McpArgs),
     #[command(
         about = "Package an application for distribution",
         long_about = "Package an application for distribution.\n\n\
@@ -141,10 +143,11 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     // Mirrors the Dart CLI's `--[no-]version-check` (default on). The
-    // `upgrade` / `version-check` commands perform their own check.
+    // `upgrade` / `version-check` commands perform their own check, and `mcp`
+    // reserves stdio strictly for JSON-RPC frames.
     let checks_itself = matches!(
         cli.command,
-        Commands::Upgrade(_) | Commands::VersionCheck(_)
+        Commands::Upgrade(_) | Commands::VersionCheck(_) | Commands::Mcp(_)
     );
     if !cli.no_version_check && !checks_itself {
         cli::version_check::run_startup_check().await;
@@ -165,6 +168,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Commands::Init(args) => {
             cli::init::execute(args).await?;
+        }
+        Commands::Mcp(args) => {
+            cli::mcp::execute(args).await?;
         }
         Commands::Package(args) => {
             cli::package::execute(args).await?;

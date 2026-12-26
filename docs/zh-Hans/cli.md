@@ -390,6 +390,24 @@ fastforge studio ./my-app --port 7391
 fastforge studio --no-open --web-url http://localhost:5173
 ```
 
+## `mcp`
+
+```text
+fastforge mcp [OPTIONS]
+```
+
+启动内置的 stdio JSON-RPC 2.0 Model Context Protocol（MCP）Server，让 AI Coding Agent 以强类型 Schema 安全调用 Fastforge。完整的工具、资源和安全说明见 [MCP Server](mcp.md)。
+
+| 参数 | 说明 |
+| --- | --- |
+| `--transport <stdio>` | 传输协议（默认：`stdio`） |
+| `-C, --workspace <DIR>` | 工作区 / 项目根目录（默认当前目录） |
+| `--read-only` | 严格只读模式：禁用 `build`、`package`、`workflow_run` 与 `publish` |
+| `--allow-publish` | 显式启用 `fastforge_publish`（默认关闭，与 `--read-only` 互斥） |
+| `--allow-outside-workspace` | 允许访问 `--workspace` 之外的路径参数 |
+| `--allow-tools <NAME,...>` | 逗号分隔的 MCP 工具白名单 |
+| `--print-config` | 输出可直接粘贴的 `mcpServers` JSON 配置片段后退出 |
+
 ## `version-check`
 
 ```text

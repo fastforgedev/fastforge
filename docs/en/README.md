@@ -17,6 +17,7 @@ The legacy Dart CLI documentation is available at [legacy.fastforge.dev](https:/
 - [Publishing](publishing.md): publishing targets, parameters, and credentials
 - [Artifacts](artifacts.md): upload and download build artifacts via S3-compatible storage and GitHub Actions
 - [Local Workflows](workflows.md): discover, validate, and run `.fastforge/workflows`
+- [MCP Server](mcp.md): built-in Model Context Protocol server for AI coding agents
 - [CLI Reference](cli.md): top-level commands and options
 
 ### Builders
@@ -55,6 +56,7 @@ The legacy Dart CLI documentation is available at [legacy.fastforge.dev](https:/
 | Artifact publishing      | [Publisher overview](publishers/README.md)         |
 | S3 artifact storage      | [Artifacts](artifacts.md)                          |
 | Local workflows          | [Local workflows](workflows.md)                    |
+| AI Agent MCP server      | [MCP Server](mcp.md)                               |
 | App Store Connect        | [App Store](stores/appstore.md)                    |
 | AppGallery Connect       | [AppGallery](stores/appgallery.md)                 |
 | Google Play Console      | [Google Play](stores/googleplay.md)                |
