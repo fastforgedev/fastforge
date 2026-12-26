@@ -341,7 +341,7 @@ fn all_tools() -> Vec<ToolSpec> {
                         "build_args": {
                             "type": "object",
                             "additionalProperties": { "type": "string" },
-                            "description": "Additional `--build-<key>=<value>` arguments."
+                            "description": "Additional build key-value arguments forwarded via `--flutter-build-args`."
                         }
                     },
                     "additionalProperties": false
@@ -388,12 +388,24 @@ fn all_tools() -> Vec<ToolSpec> {
                         },
                         "input_dir": {
                             "type": "string",
-                            "description": "Prebuilt application directory to package directly."
+                            "description": "Prebuilt application directory to package directly (requires `app_name`, `app_binary`, and `app_version`; conflicts with `skip_build`)."
+                        },
+                        "app_name": {
+                            "type": "string",
+                            "description": "Application name used in artifact filenames with `input_dir`."
+                        },
+                        "app_binary": {
+                            "type": "string",
+                            "description": "Main executable filename (without `.exe` on Windows) with `input_dir`."
+                        },
+                        "app_version": {
+                            "type": "string",
+                            "description": "Version of the prebuilt application (e.g. `1.2.3+4`) with `input_dir`."
                         },
                         "build_args": {
                             "type": "object",
                             "additionalProperties": { "type": "string" },
-                            "description": "Additional `--build-<key>=<value>` arguments."
+                            "description": "Additional build key-value arguments forwarded via `--flutter-build-args`."
                         }
                     },
                     "required": ["targets"],
@@ -1132,11 +1144,12 @@ fn build_build_argv(args: &Map<String, Value>) -> Result<Vec<String>> {
         argv.push("--target".into());
         argv.push(target);
     }
+    let mut extra_build_args = Vec::new();
     if let Some(mode) = get_optional_string(args, "mode")? {
         match mode.as_str() {
-            "release" => argv.push("--release".into()),
-            "profile" => argv.push("--profile".into()),
-            "debug" => argv.push("--debug".into()),
+            "release" => {}
+            "profile" => argv.push("--build-profile".into()),
+            "debug" => extra_build_args.push("debug".to_string()),
             other => return Err(anyhow!("Invalid build mode `{other}`")),
         }
     }
@@ -1146,10 +1159,31 @@ fn build_build_argv(args: &Map<String, Value>) -> Result<Vec<String>> {
         argv.push(flavor);
     }
     for (k, v) in get_string_map(args, "build_args")? {
-        validate_safe_key("build_args", &k)?;
-        argv.push(format!("--build-{k}={v}"));
+        extra_build_args.push(format_flutter_build_arg_item(&k, &v)?);
+    }
+    if !extra_build_args.is_empty() {
+        argv.push("--flutter-build-args".into());
+        argv.push(extra_build_args.join(","));
     }
     Ok(argv)
+}
+
+fn format_flutter_build_arg_item(key: &str, value: &str) -> Result<String> {
+    validate_safe_key("build_args", key)?;
+    if value.contains(',') {
+        return Err(anyhow!(
+            "Value for `build_args.{key}` cannot contain `,` when forwarded via `--flutter-build-args`."
+        ));
+    }
+    if value == "true" {
+        Ok(key.to_string())
+    } else if value.contains('=') {
+        Err(anyhow!(
+            "Value for `build_args.{key}` cannot contain `=` when forwarded via `--flutter-build-args`."
+        ))
+    } else {
+        Ok(format!("{key}={value}"))
+    }
 }
 
 fn build_package_argv(args: &Map<String, Value>, policy: &McpPolicy) -> Result<Vec<String>> {
@@ -1171,11 +1205,12 @@ fn build_package_argv(args: &Map<String, Value>, policy: &McpPolicy) -> Result<V
     argv.push("--targets".into());
     argv.push(targets.join(","));
 
+    let mut extra_build_args = Vec::new();
     if let Some(mode) = get_optional_string(args, "mode")? {
         match mode.as_str() {
-            "release" => argv.push("--release".into()),
-            "profile" => argv.push("--profile".into()),
-            "debug" => argv.push("--debug".into()),
+            "release" => {}
+            "profile" => extra_build_args.push("profile".to_string()),
+            "debug" => extra_build_args.push("debug".to_string()),
             other => return Err(anyhow!("Invalid build mode `{other}`")),
         }
     }
@@ -1194,10 +1229,28 @@ fn build_package_argv(args: &Map<String, Value>, policy: &McpPolicy) -> Result<V
         argv.push("--output".into());
         argv.push(resolved.display().to_string());
     }
-    if get_bool(args, "skip_build", false)? {
+    let skip_build = get_bool(args, "skip_build", false)?;
+    if skip_build {
         argv.push("--skip-build".into());
     }
-    if let Some(input_dir) = get_optional_string(args, "input_dir")? {
+    let input_dir = get_optional_string(args, "input_dir")?;
+    let app_name = get_optional_string(args, "app_name")?;
+    let app_binary = get_optional_string(args, "app_binary")?;
+    let app_version = get_optional_string(args, "app_version")?;
+
+    if let Some(input_dir) = input_dir {
+        if skip_build {
+            return Err(anyhow!("`input_dir` cannot be combined with `skip_build`."));
+        }
+        let name = app_name
+            .ok_or_else(|| anyhow!("`app_name` is required when `input_dir` is specified."))?;
+        let binary = app_binary
+            .ok_or_else(|| anyhow!("`app_binary` is required when `input_dir` is specified."))?;
+        let version = app_version
+            .ok_or_else(|| anyhow!("`app_version` is required when `input_dir` is specified."))?;
+        validate_safe_value("app_name", &name)?;
+        validate_safe_value("app_binary", &binary)?;
+        validate_safe_value("app_version", &version)?;
         let resolved = resolve_workspace_path(
             &policy.workspace,
             &input_dir,
@@ -1206,10 +1259,24 @@ fn build_package_argv(args: &Map<String, Value>, policy: &McpPolicy) -> Result<V
         )?;
         argv.push("--input-dir".into());
         argv.push(resolved.display().to_string());
+        argv.push("--app-name".into());
+        argv.push(name);
+        argv.push("--app-binary".into());
+        argv.push(binary);
+        argv.push("--app-version".into());
+        argv.push(version);
+    } else if app_name.is_some() || app_binary.is_some() || app_version.is_some() {
+        return Err(anyhow!(
+            "`app_name`, `app_binary`, and `app_version` are only valid when `input_dir` is specified."
+        ));
     }
+
     for (k, v) in get_string_map(args, "build_args")? {
-        validate_safe_key("build_args", &k)?;
-        argv.push(format!("--build-{k}={v}"));
+        extra_build_args.push(format_flutter_build_arg_item(&k, &v)?);
+    }
+    if !extra_build_args.is_empty() {
+        argv.push("--flutter-build-args".into());
+        argv.push(extra_build_args.join(","));
     }
     Ok(argv)
 }
@@ -1816,5 +1883,102 @@ mod tests {
             allow_tools: None,
         };
         assert!(build_package_argv(&bad_args, &policy).is_err());
+    }
+
+    #[test]
+    fn generated_subcommand_argvs_parse_with_real_clap_cli() {
+        use clap::Parser;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = std::fs::canonicalize(tmp.path()).unwrap();
+        let prebuilt_dir = ws.join("prebuilt");
+        std::fs::create_dir_all(&prebuilt_dir).unwrap();
+        let wf_file = ws.join(".fastforge/workflows/release.yml");
+        std::fs::create_dir_all(wf_file.parent().unwrap()).unwrap();
+        std::fs::write(&wf_file, "name: Release\n").unwrap();
+        let artifact = ws.join("dist/app.apk");
+        std::fs::create_dir_all(artifact.parent().unwrap()).unwrap();
+        std::fs::write(&artifact, b"apk").unwrap();
+
+        let policy = McpPolicy {
+            workspace: ws,
+            read_only: false,
+            allow_publish: true,
+            allow_outside_workspace: false,
+            allow_tools: None,
+        };
+
+        let parse_cli = |argv: Vec<String>| {
+            let full: Vec<String> = std::iter::once("fastforge".to_string())
+                .chain(std::iter::once("--no-version-check".to_string()))
+                .chain(argv)
+                .collect();
+            crate::Cli::try_parse_from(&full).unwrap_or_else(|e| {
+                panic!("Clap rejected generated argv {:?}: {e}", full);
+            })
+        };
+
+        // 1. fastforge build (release, profile, debug + build_args)
+        for mode in ["release", "profile", "debug"] {
+            let mut args = Map::new();
+            args.insert("platform".into(), json!("android"));
+            args.insert("target".into(), json!("apk"));
+            args.insert("mode".into(), json!(mode));
+            args.insert("flavor".into(), json!("prod"));
+            args.insert(
+                "build_args".into(),
+                json!({ "obfuscate": "true", "split-debug-info": "symbols" }),
+            );
+            let argv = build_build_argv(&args).unwrap();
+            parse_cli(argv);
+        }
+
+        // 2. fastforge package (release, profile, debug + build_args)
+        for mode in ["release", "profile", "debug"] {
+            let mut args = Map::new();
+            args.insert("platform".into(), json!("linux"));
+            args.insert("targets".into(), json!(["deb", "appimage"]));
+            args.insert("mode".into(), json!(mode));
+            args.insert("flavor".into(), json!("staging"));
+            args.insert("output".into(), json!("dist"));
+            args.insert("skip_build".into(), json!(true));
+            args.insert("build_args".into(), json!({ "verbose": "true" }));
+            let argv = build_package_argv(&args, &policy).unwrap();
+            parse_cli(argv);
+        }
+
+        // 3. fastforge package with --input-dir + companion flags
+        let mut input_args = Map::new();
+        input_args.insert("platform".into(), json!("linux"));
+        input_args.insert("targets".into(), json!(["zip"]));
+        input_args.insert("input_dir".into(), json!("prebuilt"));
+        input_args.insert("app_name".into(), json!("demo"));
+        input_args.insert("app_binary".into(), json!("demo"));
+        input_args.insert("app_version".into(), json!("1.2.3+4"));
+        let argv = build_package_argv(&input_args, &policy).unwrap();
+        parse_cli(argv);
+
+        // Missing companion flags must error before spawning.
+        let mut incomplete_input = Map::new();
+        incomplete_input.insert("targets".into(), json!(["zip"]));
+        incomplete_input.insert("input_dir".into(), json!("prebuilt"));
+        assert!(build_package_argv(&incomplete_input, &policy).is_err());
+
+        // 4. fastforge workflow run
+        let mut wf_args = Map::new();
+        wf_args.insert("file".into(), json!(".fastforge/workflows/release.yml"));
+        wf_args.insert("event".into(), json!("workflow_dispatch"));
+        wf_args.insert("inputs".into(), json!({ "channel": "beta" }));
+        let argv = build_workflow_run_argv(&wf_args, &policy).unwrap();
+        parse_cli(argv);
+
+        // 5. fastforge publish
+        let mut pub_args = Map::new();
+        pub_args.insert("path".into(), json!("dist/app.apk"));
+        pub_args.insert("targets".into(), json!(["github"]));
+        pub_args.insert("app_version".into(), json!("1.2.3+4"));
+        pub_args.insert("publish_args".into(), json!({ "github-repo": "org/repo" }));
+        let argv = build_publish_argv(&pub_args, &policy).unwrap();
+        parse_cli(argv);
     }
 }

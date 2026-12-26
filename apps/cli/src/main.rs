@@ -17,7 +17,7 @@ use fastforge_microsoft_store::cli::MicrosoftStoreArgs;
 #[command(name = "fastforge")]
 #[command(about = "Package and publish your apps with ease.")]
 #[command(version = env!("FASTFORGE_BUILD_VERSION"))]
-struct Cli {
+pub(crate) struct Cli {
     /// Check for updates when this command runs (default: on).
     #[arg(
         long = "version-check",
