@@ -5,13 +5,21 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use clap::{Args, Subcommand};
+use fastforge_core::model::Platform;
 use minact_core::actions::{Action, ActionContext, ActionOutput};
+use minact_core::workflow::JobContainer;
 use minact_core::{
-    ActionRegistry, CommandStream, Engine, EngineResult, LogEvent, LogLevel, Reporter, SearchPath,
-    StepConclusion, WorkflowError, WorkflowParser,
+    ActionRegistry, CommandStream, Engine, EngineResult, LogEvent, LogLevel, Reporter, RunnerSpec,
+    SearchPath, StepConclusion, WorkflowError, WorkflowParser,
 };
 use serde_json::{Map, Value};
 use tokio::sync::Mutex;
+
+use super::workflow_runners::{
+    ResolvedRunners, build_resolved_runners, initial_job_targets, run_remote_package,
+};
+
+type JobRunnerSpecs = HashMap<String, (Option<String>, Option<JobContainer>)>;
 
 #[derive(Args)]
 pub struct WorkflowArgs {
@@ -38,6 +46,18 @@ pub enum WorkflowCommands {
         /// Input parameters (key=value)
         #[arg(short, long, value_parser = parse_key_val)]
         input: Vec<KeyVal>,
+
+        /// Path to a hosts.yaml file (defaults to `~/.fastforge/hosts.yaml` merged with `.fastforge/hosts.yaml`)
+        #[arg(long = "hosts", value_name = "PATH")]
+        hosts: Option<PathBuf>,
+
+        /// Override a `runs-on` label mapping for this run (`LABEL=HOST` or `LABEL=local`, repeatable)
+        #[arg(long = "runner", value_name = "LABEL=HOST", value_parser = parse_key_val)]
+        runner: Vec<KeyVal>,
+
+        /// Run only the specified job ID(s) and their `needs` dependencies (repeatable)
+        #[arg(short = 'j', long = "job", value_name = "JOB_ID")]
+        job: Vec<String>,
     },
 
     /// List available workflows
@@ -91,7 +111,10 @@ pub async fn execute(args: &WorkflowArgs) -> anyhow::Result<()> {
             event,
             workspace,
             input,
-        } => cmd_run(file, event, workspace, input).await,
+            hosts,
+            runner,
+            job,
+        } => cmd_run(file, event, workspace, input, hosts, runner, job).await,
         WorkflowCommands::List { dir, verbose } => cmd_list(dir, *verbose),
         WorkflowCommands::Validate { file } => cmd_validate(file),
     }
@@ -102,11 +125,18 @@ async fn cmd_run(
     event: &str,
     workspace: &Option<PathBuf>,
     input: &[KeyVal],
+    hosts_file: &Option<PathBuf>,
+    runner_overrides: &[KeyVal],
+    jobs: &[String],
 ) -> anyhow::Result<()> {
     let workspace = workspace
         .clone()
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     let inputs: HashMap<String, String> = input
+        .iter()
+        .map(|kv| (kv.key.clone(), kv.value.clone()))
+        .collect();
+    let runner_pairs: Vec<(String, String)> = runner_overrides
         .iter()
         .map(|kv| (kv.key.clone(), kv.value.clone()))
         .collect();
@@ -144,16 +174,47 @@ async fn cmd_run(
         }
     };
 
-    // Create engine with fastforge-specific built-in actions
-    let reporter: Arc<dyn Reporter> = Arc::new(PrettyReporter::default());
-    let mut engine =
-        Engine::with_actions_and_reporter(workspace.clone(), ActionRegistry::new(), reporter);
-    engine.register_action(Box::new(FastforgeSetupAction));
-    engine.register_action(Box::new(FastforgePackageAction));
+    // Merge `~/.fastforge/hosts.yaml`, `.fastforge/hosts.yaml`, `.minact/config.yml`,
+    // `.fastforge/config.yaml` (`runners:`), and CLI `--runner` overrides.
+    let resolved_runners = Arc::new(build_resolved_runners(
+        &workspace,
+        hosts_file.as_deref(),
+        &runner_pairs,
+        Platform::current(),
+    )?);
+    let initial_targets = initial_job_targets(&workflow, &resolved_runners);
+    let job_specs: Arc<JobRunnerSpecs> = Arc::new(
+        workflow
+            .jobs
+            .iter()
+            .map(|(id, job)| (id.clone(), (job.runs_on.clone(), job.container.clone())))
+            .collect(),
+    );
+
+    // Create engine with fastforge-specific built-in actions and runner routing
+    let pretty_reporter = Arc::new(PrettyReporter::with_targets(initial_targets));
+    let reporter: Arc<dyn Reporter> = pretty_reporter.clone();
+    let mut engine = Engine::with_actions_and_reporter(
+        workspace.clone(),
+        ActionRegistry::new(),
+        reporter.clone(),
+    )
+    .with_config(resolved_runners.minact_config.clone())
+    .with_jobs(jobs.to_vec());
+    engine.register_action(Box::new(FastforgeSetupAction {
+        runners: resolved_runners.clone(),
+        job_specs: job_specs.clone(),
+    }));
+    engine.register_action(Box::new(FastforgePackageAction {
+        runners: resolved_runners,
+        job_specs,
+        reporter,
+    }));
     engine.register_action(Box::new(FastforgePublishAction));
     let result = engine.run_workflow(&workflow, event, inputs).await?;
 
-    print_pretty_summary(&result);
+    let final_targets = pretty_reporter.recorded_targets().await;
+    print_pretty_summary(&result, &final_targets);
 
     if !result.success {
         std::process::exit(1);
@@ -168,7 +229,19 @@ fn sorted_job_results(result: &EngineResult) -> Vec<(&String, &minact_core::engi
     jobs
 }
 
-fn print_pretty_summary(result: &EngineResult) {
+fn lookup_job_target<'a>(targets: &'a HashMap<String, String>, job_id: &str) -> &'a str {
+    if let Some(target) = targets.get(job_id) {
+        return target.as_str();
+    }
+    if let Some((base, _)) = job_id.split_once(" (")
+        && let Some(target) = targets.get(base)
+    {
+        return target.as_str();
+    }
+    "local"
+}
+
+fn print_pretty_summary(result: &EngineResult, targets: &HashMap<String, String>) {
     println!();
     println!("{}", paint("Summary", Color::Bold));
 
@@ -179,7 +252,14 @@ fn print_pretty_summary(result: &EngineResult) {
             StepConclusion::Cancelled => paint("◯", Color::Yellow),
             StepConclusion::Skipped => paint("−", Color::Yellow),
         };
-        println!("  {} {:<12} {}", status, job_id, job_result.job_name);
+        let target = lookup_job_target(targets, job_id);
+        println!(
+            "  {} {:<12} {} {}",
+            status,
+            job_id,
+            job_result.job_name,
+            paint(&format!("[{target}]"), Color::Dim)
+        );
     }
 }
 
@@ -188,9 +268,25 @@ struct PrettyReporter {
     state: Mutex<PrettyState>,
 }
 
+impl PrettyReporter {
+    fn with_targets(targets: HashMap<String, String>) -> Self {
+        Self {
+            state: Mutex::new(PrettyState {
+                current_job: String::new(),
+                job_targets: targets,
+            }),
+        }
+    }
+
+    async fn recorded_targets(&self) -> HashMap<String, String> {
+        self.state.lock().await.job_targets.clone()
+    }
+}
+
 #[derive(Default)]
 struct PrettyState {
     current_job: String,
+    job_targets: HashMap<String, String>,
 }
 
 #[async_trait]
@@ -218,13 +314,15 @@ impl Reporter for PrettyReporter {
                 println!("  {} {}", paint("plan", Color::Dim), plan);
             }
             LogEvent::JobStarted { job_id, job_name } => {
+                let target = lookup_job_target(&state.job_targets, &job_id).to_string();
                 state.current_job = job_id;
                 println!();
                 println!(
-                    "{} {} {}",
+                    "{} {} {} {}",
                     paint("◆", Color::Blue),
                     paint(&state.current_job, Color::Bold),
-                    paint(&job_name, Color::Dim)
+                    paint(&job_name, Color::Dim),
+                    paint(&format!("[{target}]"), Color::Cyan)
                 );
             }
             LogEvent::JobSkipped {
@@ -331,6 +429,16 @@ impl Reporter for PrettyReporter {
                 }
             }
             LogEvent::Message { level, message } => {
+                if matches!(level, LogLevel::Info)
+                    && let Some(runtime_runner) = message.strip_prefix("runner: ")
+                    && !state.current_job.is_empty()
+                {
+                    let job_key = state.current_job.clone();
+                    state
+                        .job_targets
+                        .entry(job_key)
+                        .or_insert_with(|| runtime_runner.to_string());
+                }
                 let label = match level {
                     LogLevel::Info => paint("info", Color::Dim),
                     LogLevel::Warn => paint("warn", Color::Yellow),
@@ -478,7 +586,31 @@ impl Drop for WorkingDirectoryGuard {
 // Built-in action: fastforgedev/actions/setup
 // ---------------------------------------------------------------------------
 
-struct FastforgeSetupAction;
+struct FastforgeSetupAction {
+    runners: Arc<ResolvedRunners>,
+    job_specs: Arc<JobRunnerSpecs>,
+}
+
+impl Default for FastforgeSetupAction {
+    fn default() -> Self {
+        Self {
+            runners: Arc::new(ResolvedRunners::default()),
+            job_specs: Arc::new(HashMap::new()),
+        }
+    }
+}
+
+impl FastforgeSetupAction {
+    fn resolve_runner(&self, ctx: &ActionContext) -> Result<RunnerSpec, WorkflowError> {
+        let (runs_on, container) = self
+            .job_specs
+            .get(&ctx.context.github.job)
+            .map(|(r, c)| (r.as_deref(), c.as_ref()))
+            .unwrap_or((None, None));
+        self.runners
+            .resolve_runtime_spec(runs_on, container, &ctx.context)
+    }
+}
 
 #[async_trait]
 impl Action for FastforgeSetupAction {
@@ -491,6 +623,27 @@ impl Action for FastforgeSetupAction {
     }
 
     async fn run(&self, ctx: &ActionContext) -> Result<ActionOutput, WorkflowError> {
+        let spec = self.resolve_runner(ctx)?;
+        if !spec.is_local() {
+            tracing::info!(
+                "[fastforgedev/actions/setup] Delegating to fastforge installed on remote runner ({})",
+                spec.describe()
+            );
+            return Ok(ActionOutput {
+                success: true,
+                conclusion: StepConclusion::Success,
+                outputs: HashMap::from([
+                    (
+                        "version".to_string(),
+                        env!("FASTFORGE_BUILD_VERSION").to_string(),
+                    ),
+                    ("path".to_string(), String::new()),
+                    ("crossxcodebuild-version".to_string(), String::new()),
+                ]),
+                artifacts: vec![],
+            });
+        }
+
         let version = env!("FASTFORGE_BUILD_VERSION").to_string();
         let install_dir = std::env::current_exe()
             .ok()
@@ -577,7 +730,33 @@ impl Action for FastforgeSetupAction {
 // Built-in action: fastforgedev/actions/package
 // ---------------------------------------------------------------------------
 
-struct FastforgePackageAction;
+struct FastforgePackageAction {
+    runners: Arc<ResolvedRunners>,
+    job_specs: Arc<JobRunnerSpecs>,
+    reporter: Arc<dyn Reporter>,
+}
+
+impl Default for FastforgePackageAction {
+    fn default() -> Self {
+        Self {
+            runners: Arc::new(ResolvedRunners::default()),
+            job_specs: Arc::new(HashMap::new()),
+            reporter: Arc::new(PrettyReporter::default()),
+        }
+    }
+}
+
+impl FastforgePackageAction {
+    fn resolve_runner(&self, ctx: &ActionContext) -> Result<RunnerSpec, WorkflowError> {
+        let (runs_on, container) = self
+            .job_specs
+            .get(&ctx.context.github.job)
+            .map(|(r, c)| (r.as_deref(), c.as_ref()))
+            .unwrap_or((None, None));
+        self.runners
+            .resolve_runtime_spec(runs_on, container, &ctx.context)
+    }
+}
 
 #[async_trait]
 impl Action for FastforgePackageAction {
@@ -600,6 +779,40 @@ impl Action for FastforgePackageAction {
     }
 
     async fn run(&self, ctx: &ActionContext) -> Result<ActionOutput, WorkflowError> {
+        let spec = self.resolve_runner(ctx)?;
+        if !spec.is_local() {
+            tracing::info!(
+                "[fastforgedev/actions/package] Delegating packaging (platform={} target={}) to {}",
+                &ctx.inputs["platform"],
+                &ctx.inputs["target"],
+                spec.describe()
+            );
+            let artifacts = run_remote_package(&spec, ctx, self.reporter.clone()).await?;
+            let artifact_paths: Vec<String> = artifacts
+                .iter()
+                .map(|p| p.to_string_lossy().to_string())
+                .collect();
+            return Ok(ActionOutput {
+                success: true,
+                conclusion: StepConclusion::Success,
+                outputs: HashMap::from([
+                    ("artifact-count".to_string(), artifacts.len().to_string()),
+                    ("artifact-paths".to_string(), artifact_paths.join(",")),
+                ]),
+                artifacts: artifacts
+                    .into_iter()
+                    .map(|p| minact_core::Artifact {
+                        name: p
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string(),
+                        path: p,
+                    })
+                    .collect(),
+            });
+        }
+
         // Change to the working directory if specified (restored on drop)
         let _wd_guard = if let Some(ref wd) = ctx.working_directory {
             let prev = std::env::current_dir().ok();
@@ -842,8 +1055,8 @@ mod tests {
     #[test]
     fn builtin_action_ids_match_github_actions_names() {
         let mut registry = ActionRegistry::new();
-        registry.register(Box::new(FastforgeSetupAction));
-        registry.register(Box::new(FastforgePackageAction));
+        registry.register(Box::new(FastforgeSetupAction::default()));
+        registry.register(Box::new(FastforgePackageAction::default()));
         registry.register(Box::new(FastforgePublishAction));
 
         for uses in [
@@ -862,5 +1075,97 @@ mod tests {
 
         assert!(!registry.has_action(registry_name("fastforge/package")));
         assert!(!registry.has_action(registry_name("fastforge/publish")));
+    }
+
+    #[tokio::test]
+    async fn workflow_passes_runner_config_and_shares_uploaded_artifacts_across_jobs() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().to_path_buf();
+
+        // Map a custom label `my-builder` to `local` via `.fastforge/config.yaml`.
+        std::fs::create_dir_all(workspace.join(".fastforge/workflows")).unwrap();
+        std::fs::write(
+            workspace.join(".fastforge/config.yaml"),
+            "runners:\n  my-builder:\n    type: local\n",
+        )
+        .unwrap();
+
+        let wf_path = workspace.join(".fastforge/workflows/release.yml");
+        let (shell, produce_cmd, check_cmd) = if cfg!(windows) {
+            (
+                "powershell.exe -NoLogo -NoProfile -Command Invoke-Expression (Get-Content -Raw '{0}')",
+                "New-Item -ItemType Directory -Force -Path dist | Out-Null; Set-Content -NoNewline -Path dist/app.txt -Value 'artifact-v1'",
+                "if ((Get-Content -Raw downloaded/app.txt) -ne 'artifact-v1') { exit 1 }",
+            )
+        } else {
+            (
+                "sh",
+                "mkdir -p dist && printf 'artifact-v1' > dist/app.txt",
+                "test \"$(cat downloaded/app.txt)\" = \"artifact-v1\"",
+            )
+        };
+        std::fs::write(
+            &wf_path,
+            format!(
+                r#"
+name: Cross-job artifact flow
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: my-builder
+    steps:
+      - name: Produce artifact
+        shell: {shell}
+        run: {produce_cmd}
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: dist/app.txt
+  verify:
+    needs: build
+    runs-on: my-builder
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-bundle
+          path: downloaded
+      - name: Check artifact
+        shell: {shell}
+        run: {check_cmd}
+"#
+            ),
+        )
+        .unwrap();
+
+        let workflow = WorkflowParser::parse_file(&wf_path).unwrap();
+        let hosts_file = workspace.join("empty-hosts.yaml");
+        std::fs::write(&hosts_file, "hosts: {}\n").unwrap();
+
+        let resolved = Arc::new(
+            build_resolved_runners(&workspace, Some(&hosts_file), &[], Platform::current())
+                .unwrap(),
+        );
+        assert!(resolved.minact_config.resolve(Some("my-builder")).is_some());
+
+        let targets = initial_job_targets(&workflow, &resolved);
+        assert_eq!(targets.get("build").map(String::as_str), Some("local"));
+        assert_eq!(targets.get("verify").map(String::as_str), Some("local"));
+
+        let reporter = Arc::new(PrettyReporter::with_targets(targets));
+        let engine =
+            Engine::with_actions_and_reporter(workspace.clone(), ActionRegistry::new(), reporter)
+                .with_config(resolved.minact_config.clone());
+        let result = engine
+            .run_workflow(&workflow, "workflow_dispatch", HashMap::new())
+            .await
+            .unwrap();
+
+        assert!(result.success, "multi-job workflow should succeed");
+        assert_eq!(
+            std::fs::read_to_string(workspace.join("downloaded/app.txt")).unwrap(),
+            "artifact-v1"
+        );
     }
 }

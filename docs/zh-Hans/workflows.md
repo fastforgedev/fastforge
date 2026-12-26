@@ -87,14 +87,45 @@ fastforge workflow run \
   --input channel=beta
 ```
 
-模拟事件或改变工作目录：
+模拟事件、改变工作目录或覆盖 runner 路由：
 
 ```bash
 fastforge workflow run \
   --file .fastforge/workflows/release.yml \
   --event push \
-  --workspace /path/to/project
+  --workspace /path/to/project \
+  --runner windows-latest=win-box \
+  --job build-windows
 ```
+
+## 远程执行与 `runs-on` 路由
+
+`fastforge workflow run` 将工作流的 `runs-on` 标签接入 `minact` 的本地、Docker/Podman 与 SSH 执行器，使同一份多平台发布工作流可以从单台开发机同时调度 macOS、Linux 与 Windows 构建。
+
+Runner 映射按以下顺序合并（后者覆盖前者）：
+
+1. `~/.fastforge/hosts.yaml` 与项目级 `.fastforge/hosts.yaml`（通过 [`fastforge host add`](hosts.md) 注册；依次按主机名、显式 `labels` 以及非本机 `platform` 默认标签 `windows-latest` / `ubuntu-latest` / `macos-latest` 匹配）
+2. `.minact/config.yml`（兼容原有 runner 配置）
+3. `.fastforge/config.yaml` 中的 `runners:` 配置段（支持引用 `hosts.yaml` 主机名或内联 `type: local | docker | ssh` 定义）
+4. 命令行 `--runner <LABEL=HOST>` 参数（如 `--runner windows-latest=win-box` 或 `--runner ubuntu-latest=local`）
+
+`.fastforge/config.yaml` 示例：
+
+```yaml
+runners:
+  macos-latest:
+    type: local
+  ubuntu-latest:
+    type: docker
+    image: ubuntu:24.04
+  windows-latest: win-box # 引用 ~/.fastforge/hosts.yaml 中注册的主机
+```
+
+执行期间的行为：
+
+- 每个 Job 在开始与结束汇总时都会打印实际路由到的执行目标（`[local]`、`[docker:<image>]` 或 `[ssh:<host>]`）。
+- SSH Job 默认自动同步工作区（默认排除 `.git`、`target`、`build` 与 `.minact/_work`），并在完成后将远程产出的 `dist/` 拉回本机。
+- 当 Job 路由到非本机 runner 时，`fastforgedev/actions/package` 会自动在远程 SSH/Docker 上调用 `fastforge package`，拉回生成的产物并交由后续 `actions/upload-artifact` 与下游 Job（`actions/download-artifact`）消费。
 
 ## `fastforgedev/actions/package` action
 
@@ -190,7 +221,7 @@ Action 输出为 `message`。
 - job 的 `needs`、`if`、`outputs` 和 `strategy.matrix`；`${{ }}` 表达式可访问 `inputs`、`env`、`steps`、`needs`、`matrix`、`strategy`、`job`、`runner` 和 `github`（`secrets` 和 `vars` 始终为空字符串）
 - `uses:` 依次解析为内置 action（`fastforgedev/actions/setup`、`fastforgedev/actions/package`、`fastforgedev/actions/publish`、`actions/checkout`、`actions/cache`、`actions/upload-artifact`、`actions/download-artifact`）、带 `action.yml` 的本地 `./path` action、`docker://image`，或远程 `owner/repo@ref` action。远程 action 需要联网获取，并缓存在 `~/.minact/actions`。
 
-job 在本机运行。`runs-on` 不会选择 runner：与本机不符的标签只会输出警告。带 `container:` 的 job 会在对应的 Docker 镜像中执行 step，`services:` 不会启动。引擎把临时文件放在工作区下的 `.minact/_work/` 中。
+job 会根据 `runs-on` 路由到对应的 runner（来自 `~/.fastforge/hosts.yaml`、`.fastforge/config.yaml`、`.minact/config.yml` 或 `--runner`）；未配置映射的标签会输出警告并回退到本机运行。带 `container:` 的 job 会在对应的 Docker 镜像中执行 step，`services:` 不会启动。引擎把临时文件放在工作区下的 `.minact/_work/` 中。
 
 Fastforge 尚未集成的构建系统可以作为 `run` step 执行，再把产物路径交给 `fastforgedev/actions/publish` step。
 

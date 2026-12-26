@@ -3,8 +3,21 @@ pub mod release;
 
 use anyhow::{Context, Result};
 pub use distribute_options::DistributeOptions;
+use minact_core::RunnerSpec;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
+
+/// Entry in `.fastforge/config.yaml`'s `runners:` section.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RunnerMapping {
+    /// Reference a host alias/label in `~/.fastforge/hosts.yaml` or `.fastforge/hosts.yaml`,
+    /// or `"local"`.
+    HostRef(String),
+    /// Inline `minact` runner specification (`type: local | docker | ssh`).
+    Spec(RunnerSpec),
+}
 
 /// Parsed contents of `.fastforge/config.yaml`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -12,6 +25,9 @@ pub struct Config {
     /// Distribution store definitions.
     #[serde(default)]
     pub stores: StoresConfig,
+    /// Workflow `runs-on` runner mappings (host references or inline runner specs).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub runners: BTreeMap<String, RunnerMapping>,
 }
 
 impl Config {
@@ -25,6 +41,18 @@ impl Config {
             .with_context(|| format!("Failed to parse {}", path.display()))?;
         config.resolve_env_refs();
         Ok(config)
+    }
+
+    /// Load `.fastforge/config.yaml` (or `.yml`) from `dir`, returning an empty
+    /// config when neither file exists.
+    pub fn load_in(dir: &Path) -> Result<Self> {
+        for rel in [".fastforge/config.yaml", ".fastforge/config.yml"] {
+            let path = dir.join(rel);
+            if path.is_file() {
+                return Self::from_file(&path);
+            }
+        }
+        Ok(Self::default())
     }
 
     /// Load `.fastforge/config.yaml` from the current working directory,
@@ -598,6 +626,35 @@ stores:
 
         let error = Config::from_file(file.path()).unwrap_err().to_string();
         assert!(error.contains("Failed to parse"));
+    }
+
+    #[test]
+    fn parses_runners_section_with_host_ref_and_inline_specs() {
+        let config = parse_yaml(
+            r#"
+runners:
+  windows-latest: win-box
+  ubuntu-latest:
+    type: docker
+    image: ubuntu:24.04
+  macos-latest:
+    type: local
+"#,
+        );
+
+        assert_eq!(config.runners.len(), 3);
+        assert!(matches!(
+            config.runners.get("windows-latest"),
+            Some(RunnerMapping::HostRef(name)) if name == "win-box"
+        ));
+        assert!(matches!(
+            config.runners.get("ubuntu-latest"),
+            Some(RunnerMapping::Spec(RunnerSpec::Docker { image, .. })) if image == "ubuntu:24.04"
+        ));
+        assert!(matches!(
+            config.runners.get("macos-latest"),
+            Some(RunnerMapping::Spec(RunnerSpec::Local))
+        ));
     }
 
     #[test]

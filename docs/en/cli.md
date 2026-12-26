@@ -292,6 +292,9 @@ fastforge workflow run [OPTIONS]
 | `-e, --event <EVENT>`         | Simulate an event; defaults to `workflow_dispatch`   |
 | `-w, --workspace <WORKSPACE>` | Working directory; defaults to the current directory |
 | `-i, --input <KEY=VALUE>`     | Input; repeatable                                    |
+| `--hosts <PATH>`              | Path to `hosts.yaml` (defaults to `~/.fastforge/hosts.yaml` + `.fastforge/hosts.yaml`) |
+| `--runner <LABEL=HOST>`       | Override a `runs-on` label mapping for this run (`LABEL=HOST` or `LABEL=local`); repeatable |
+| `-j, --job <JOB_ID>`          | Run only the specified job(s) and their `needs` dependencies; repeatable |
 
 Without `--file`, workflows are discovered in `.fastforge/workflows/`, `.minact/workflows/` and `.github/workflows/` under the workspace; the command runs only when exactly one is found. See [Local Workflows](workflows.md#discover-workflows).
 

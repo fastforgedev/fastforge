@@ -292,6 +292,9 @@ fastforge workflow run [OPTIONS]
 | `-e, --event <EVENT>`         | 模拟事件，默认 `workflow_dispatch` |
 | `-w, --workspace <WORKSPACE>` | 工作目录，默认当前目录             |
 | `-i, --input <KEY=VALUE>`     | input；可重复                      |
+| `--hosts <PATH>`              | 指定 `hosts.yaml` 路径（默认合并 `~/.fastforge/hosts.yaml` 与 `.fastforge/hosts.yaml`） |
+| `--runner <LABEL=HOST>`       | 临时覆盖本次运行的 `runs-on` 映射（`LABEL=HOST` 或 `LABEL=local`）；可重复 |
+| `-j, --job <JOB_ID>`          | 仅运行指定 job 及其 `needs` 依赖；可重复 |
 
 未指定 `--file` 时，会在工作目录的 `.fastforge/workflows/`、`.minact/workflows/` 和 `.github/workflows/` 中发现工作流，且只有恰好找到一个时才会运行。详见[本地工作流](workflows.md#发现工作流)。
 

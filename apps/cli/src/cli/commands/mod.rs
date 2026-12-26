@@ -13,6 +13,7 @@ pub mod studio;
 pub mod upgrade;
 pub mod version_check;
 pub mod workflow;
+pub mod workflow_runners;
 
 pub use analyze::AnalyzeArgs;
 pub use artifact::ArtifactArgs;
