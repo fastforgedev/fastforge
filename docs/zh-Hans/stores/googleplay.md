@@ -48,46 +48,58 @@ fastforge googleplay bundle upload dist/app-release.aab \
   --edit-id <edit-id>
 ```
 
-也可以指定 track 并在上传后直接提交：
+也可以在上传时指定 track、分阶段灰度比例、多语言更新日志并直接提交：
 
 ```bash
 fastforge googleplay bundle upload dist/app-release.aab \
   --package-name com.example.myapp \
-  --track internal \
+  --track production \
   --release-name '1.0.0 (1)' \
+  --rollout 0.1 \
+  --release-note 'en-US=Bug fixes and performance improvements' \
+  --release-note 'zh-CN=修复已知问题并优化性能' \
+  --in-app-update-priority 3 \
   --commit
 ```
 
 - 只接受 `.aab` 文件。
 - 未指定 `--edit-id` 时会新建 edit；未指定 `--commit` 时该 edit 保持未提交状态，输出中会包含 edit ID。
-- 未指定 `--track` 时只上传 bundle，不会分配到任何 track。
-- `--status` 默认 `completed`；`--release-name` 默认使用去掉 `.aab` 扩展名的 AAB 文件名。
+- 未指定 `--track` 时只上传 bundle，不会分配到任何 track（`--rollout`、更新日志与 `--in-app-update-priority` 需要配合 `--track` 使用）。
+- `--rollout <FRACTION>`（别名 `--user-fraction`）取值范围为 `(0, 1]`。传入 `0 < rollout < 1` 时默认使用 `--status inProgress`；未传 `--rollout` 时 `--status` 默认 `completed`。`--release-name` 默认使用去掉 `.aab` 扩展名的 AAB 文件名。
+- 多语言更新日志支持可重复的 `--release-note LOCALE=TEXT`（或 `LOCALE=@FILE`，别名 `--changelog`）、`--release-notes-dir <DIR>`（`<locale>.txt` 文件）与 `--release-notes-file <FILE>`（YAML/JSON 映射或 `[{language, text}]` 数组）。
 
 ## Track
 
 ```bash
-fastforge googleplay track list \
-  --package-name com.example.myapp \
-  --edit-id <edit-id>
+fastforge googleplay track list --package-name com.example.myapp
+fastforge googleplay track view production --package-name com.example.myapp
 
-fastforge googleplay track view internal \
+fastforge googleplay track update production \
   --package-name com.example.myapp \
-  --edit-id <edit-id>
+  --version-code 42 \
+  --rollout 0.1 \
+  --release-notes-dir ./changelogs \
+  --commit
 
-fastforge googleplay track update internal \
+# 将 beta 轨道版本晋级到 production 并以 10% 比例灰度发布
+fastforge googleplay track promote \
   --package-name com.example.myapp \
-  --edit-id <edit-id> \
-  --version-code 1 \
-  --status completed
+  --from beta \
+  --to production \
+  --rollout 0.1 \
+  --commit
 
-fastforge googleplay edit commit \
-  --package-name com.example.myapp \
-  --edit-id <edit-id>
+# 暂停、恢复/扩大灰度比例，或全量发布至 100%
+fastforge googleplay track halt production --package-name com.example.myapp --commit
+fastforge googleplay track resume production --package-name com.example.myapp --rollout 0.5 --commit
+fastforge googleplay track complete production --package-name com.example.myapp --commit
 ```
 
-Track 名称包括 `internal`、`alpha`、`beta`、`production` 以及自定义 track。`track update` 不会提交 edit，之后务必执行 `edit commit`。
-
-`track update` 与 `bundle upload --track` 会用单个 release 替换该 track 的全部 release，其中只包含 release 名称、version code 和状态。`track update` 的 `--release-name` 默认为 `release <version-code>`。命令没有设置发布比例（`userFraction`）或更新说明的选项，分阶段发布和更新说明需要使用 `fastforge googleplay api`，或通过 [catalog](catalog.md) 推送 track YAML 文件。
+- Track 名称包括 `internal`、`alpha`、`beta`、`production` 以及自定义 track。
+- 所有 `track` 子命令的 `--edit-id` 均为可选。只读命令（`list`、`view`）未传 `--edit-id` 时会自动创建并清理临时 edit；写命令（`update`、`promote`、`halt`、`resume`、`complete`）未传 `--edit-id` 时会新建 edit，仅在传入 `--commit` 时自动提交。
+- `track update` 的 `--release-name` 默认为 `release <version-code>`，支持可重复的 `--version-code`、`--rollout`、`--status`、`--in-app-update-priority` 与多语言更新日志。
+- `track promote` 会从 `--from` 轨道选取当前活跃 release（或匹配 `--version-code` 的 release）复制到 `--to` 轨道，默认保留原 release 名称、更新优先级与更新日志，并可按需覆盖或合并。
+- `track halt` 将 `inProgress` 灰度发布暂停为 `halted`；`track resume` 恢复 `halted` 灰度发布（也可通过 `--rollout` 调整灰度比例，传 `1.0` 时全量完成）；`track complete` 将 `inProgress` 或 `halted` 发布全量完成为 `completed`（100%）。
 
 ## Catalog 与原始 API
 

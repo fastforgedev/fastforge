@@ -48,46 +48,58 @@ fastforge googleplay bundle upload dist/app-release.aab \
   --edit-id <edit-id>
 ```
 
-You can also select a track and commit immediately after the upload:
+You can also assign a track, configure a staged rollout and localized release notes, and commit immediately after the upload:
 
 ```bash
 fastforge googleplay bundle upload dist/app-release.aab \
   --package-name com.example.myapp \
-  --track internal \
+  --track production \
   --release-name '1.0.0 (1)' \
+  --rollout 0.1 \
+  --release-note 'en-US=Bug fixes and performance improvements' \
+  --release-note 'zh-CN=修复已知问题并优化性能' \
+  --in-app-update-priority 3 \
   --commit
 ```
 
 - Only `.aab` files are accepted.
 - Without `--edit-id`, a new edit is created. Without `--commit`, that edit stays uncommitted; the output includes its edit ID.
-- Without `--track`, the bundle is uploaded but not assigned to a track.
-- `--status` defaults to `completed`. `--release-name` defaults to the AAB file name without the `.aab` extension.
+- Without `--track`, the bundle is uploaded but not assigned to a track (`--rollout`, release notes, and `--in-app-update-priority` require `--track`).
+- `--rollout <FRACTION>` (alias `--user-fraction`) accepts a value in `(0, 1]`. Passing `0 < rollout < 1` automatically uses `--status inProgress`; omitting `--rollout` defaults `--status` to `completed`. `--release-name` defaults to the AAB file name without the `.aab` extension.
+- Localized release notes can be supplied via repeatable `--release-note LOCALE=TEXT` (or `LOCALE=@FILE`, alias `--changelog`), `--release-notes-dir <DIR>` (`<locale>.txt` files), and/or `--release-notes-file <FILE>` (YAML/JSON map or `[{language, text}]` list).
 
 ## Tracks
 
 ```bash
-fastforge googleplay track list \
-  --package-name com.example.myapp \
-  --edit-id <edit-id>
+fastforge googleplay track list --package-name com.example.myapp
+fastforge googleplay track view production --package-name com.example.myapp
 
-fastforge googleplay track view internal \
+fastforge googleplay track update production \
   --package-name com.example.myapp \
-  --edit-id <edit-id>
+  --version-code 42 \
+  --rollout 0.1 \
+  --release-notes-dir ./changelogs \
+  --commit
 
-fastforge googleplay track update internal \
+# Promote from beta to production at 10% rollout
+fastforge googleplay track promote \
   --package-name com.example.myapp \
-  --edit-id <edit-id> \
-  --version-code 1 \
-  --status completed
+  --from beta \
+  --to production \
+  --rollout 0.1 \
+  --commit
 
-fastforge googleplay edit commit \
-  --package-name com.example.myapp \
-  --edit-id <edit-id>
+# Halt, resume/increase rollout, or complete to 100%
+fastforge googleplay track halt production --package-name com.example.myapp --commit
+fastforge googleplay track resume production --package-name com.example.myapp --rollout 0.5 --commit
+fastforge googleplay track complete production --package-name com.example.myapp --commit
 ```
 
-Track names include `internal`, `alpha`, `beta`, `production`, and custom tracks. `track update` never commits the edit, so always follow it with `edit commit`.
-
-`track update` and `bundle upload --track` replace the track's releases with a single release that contains only the release name, version code, and status. `--release-name` defaults to `release <version-code>` for `track update`. There are no options for a rollout fraction (`userFraction`) or release notes, so staged rollouts and release notes require `fastforge googleplay api` or a track YAML file pushed through the [catalog](catalog.md).
+- Track names include `internal`, `alpha`, `beta`, `production`, and custom tracks.
+- `--edit-id` is optional on all `track` subcommands. Read commands (`list`, `view`) create and delete a temporary edit when `--edit-id` is omitted; write commands (`update`, `promote`, `halt`, `resume`, `complete`) create a new edit when `--edit-id` is omitted and commit it only when `--commit` is passed.
+- `track update` defaults `--release-name` to `release <version-code>` and supports repeatable `--version-code`, `--rollout`, `--status`, `--in-app-update-priority`, and localized release notes.
+- `track promote` copies the active release (or the release matching `--version-code`) from `--from` to `--to`, preserving its release name, in-app update priority, and release notes unless overridden.
+- `track halt` switches an `inProgress` rollout to `halted`; `track resume` resumes a `halted` rollout (or adjusts `--rollout` on an active/halted rollout, completing at `1.0`); `track complete` promotes an `inProgress` or `halted` rollout to `completed` (100%).
 
 ## Catalog and Raw API
 

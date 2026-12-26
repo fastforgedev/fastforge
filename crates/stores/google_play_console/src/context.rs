@@ -4,8 +4,8 @@ use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 
 #[derive(Clone)]
 pub struct GooglePlayContext {
-    pub api_base: &'static str,
-    pub upload_base: &'static str,
+    pub api_base: String,
+    pub upload_base: String,
     pub auth: GooglePlayAuth,
     pub http: reqwest::Client,
     pub client: crate::Client,
@@ -33,12 +33,32 @@ impl GooglePlayContext {
         // 所以 baseurl 只到根域名，避免路径重复。
         let client = crate::Client::new_with_client(PUBLISHER_BASE, http.clone());
         Ok(Self {
-            api_base: PUBLISHER_API,
-            upload_base: UPLOAD_BASE,
+            api_base: PUBLISHER_API.to_string(),
+            upload_base: UPLOAD_BASE.to_string(),
             auth,
             http,
             client,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(base_url: impl Into<String>) -> Self {
+        let base_url = base_url.into();
+        let http = reqwest::Client::new();
+        let client = crate::Client::new_with_client(&base_url, http.clone());
+        Self {
+            api_base: format!("{base_url}/androidpublisher/v3"),
+            upload_base: format!("{base_url}/upload/androidpublisher/v3"),
+            auth: GooglePlayAuth {
+                credentials: crate::auth::ServiceAccountCredentials {
+                    client_email: "test@example.iam.gserviceaccount.com".to_string(),
+                    private_key: String::new(),
+                    token_uri: None,
+                },
+            },
+            http,
+            client,
+        }
     }
 
     pub fn api_url(&self, path: &str) -> String {
