@@ -8,6 +8,7 @@ pub mod path_expansion;
 pub mod publisher;
 pub mod rune_config;
 pub mod signing;
+pub mod version_bump;
 
 pub use analyzer::{AnalyzeConfig, AnalyzeError, AnalyzeResult, AppAnalyzer};
 pub use app_version::AppVersion;
@@ -31,3 +32,8 @@ pub use rune_config::{
     is_rune_project,
 };
 pub use signing::{Redacted, SecretError, SecretInput, TempSecretFile};
+pub use version_bump::{
+    BumpOptions, BumpSpec, ComputedVersion, DiscoveredVersionFile, FileBumpResult, FileBumpStatus,
+    VersionBumpError, VersionFileKind, apply_version_bump, compute_next_version,
+    discover_version_files, inspect_version_file, resolve_current_version,
+};

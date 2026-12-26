@@ -37,6 +37,7 @@ fastforge [OPTIONS] <COMMAND>
 | `googleplay`    | 操作 Google Play Console      |
 | `msstore`       | 操作 Microsoft Store（Partner Center） |
 | `upgrade`       | 升级到最新版本                |
+| `version`       | 查看与统一递增多端项目版本号  |
 | `version-check` | 检查是否有新版本              |
 
 ## `analyze`
@@ -388,6 +389,43 @@ Studio 默认将项目注册表、运行记录与产物元数据保存在 `~/.fa
 fastforge studio
 fastforge studio ./my-app --port 7391
 fastforge studio --no-open --web-url http://localhost:5173
+```
+
+## `version`
+
+```text
+fastforge version show [OPTIONS]
+fastforge version bump <TARGET> [OPTIONS]
+fastforge version set <VERSION> [OPTIONS]
+```
+
+检查或统一递增多平台项目的版本号与数字 Build 号（支持 `pubspec.yaml`、`Cargo.toml`、`package.json`、`Info.plist`、`build.gradle` / `build.gradle.kts`、`*.csproj`、`Package.appxmanifest`、`AppScope/app.json5` 与 `tauri.conf.json`）。对 `$(FLUTTER_BUILD_NAME)`、`flutter.versionCode` 等动态变量占位符会自动跳过保留，避免破坏原有引用链。
+
+| 参数                            | 说明                                                                                                     |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `<TARGET>`                      | `major`、`minor`、`patch`、`build`、`premajor`、`preminor`、`prepatch`、`prerelease` 或显式 `X.Y.Z[+build]` |
+| `--dir <DIR>`                   | 待扫描的项目根目录（默认：`.`）                                                                          |
+| `--file <PATH>`                 | 显式指定要查看或更新的版本文件；可重复传入                                                               |
+| `--from <PATH>`                 | 指定读取当前主版本号的来源文件                                                                           |
+| `--build-number <N>`            | 显式指定数字 Build 号                                                                                    |
+| `--no-bump-build`               | 递增主/次/修订号时保持原 Build 号不变                                                                    |
+| `--reset-build`                 | 将 Build 号重置为 `1`                                                                                    |
+| `--pre-id <ID>`                 | 预发布版本号标识符（默认：`rc`）                                                                         |
+| `--sync-store <STORE,...>`      | 联动查询 `appstore`、`googleplay`、`appgallery` 或 `all` 的远端最新 Build 号，并在 `max(本地, 远端) + 1` 上递增 |
+| `--appstore-app <APP>`          | 覆盖 App Store Connect 的 bundle ID 或 app ID（默认读取 `.fastforge/config.yaml`）                       |
+| `--appstore-platform <PLATFORM>`| App Store 平台过滤（`IOS`、`MAC_OS`、`TV_OS`、`VISION_OS`）                                              |
+| `--googleplay-package <PKG>`    | 覆盖 Google Play 包名（默认读取 `.fastforge/config.yaml`）                                               |
+| `--appgallery-app <APP>`        | 覆盖华为 AppGallery 的应用 ID 或包名（默认读取 `.fastforge/config.yaml`）                                |
+| `--initial-build <N>`           | 远端商店尚无构建时的初始回退 Build 号（默认：`0`）                                                       |
+| `--dry-run`                     | 仅预览各文件版本变更计划，不写入磁盘                                                                     |
+| `--json`                        | 向 stdout 输出结构化 JSON                                                                                |
+
+```bash
+fastforge version show
+fastforge version bump patch --dry-run
+fastforge version bump minor --sync-store appstore,googleplay
+fastforge version bump build --sync-store all --json
+fastforge version set 2.0.0+100
 ```
 
 ## `version-check`

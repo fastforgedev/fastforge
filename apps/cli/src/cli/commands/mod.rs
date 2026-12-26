@@ -10,6 +10,7 @@ pub mod release;
 pub mod store;
 pub mod studio;
 pub mod upgrade;
+pub mod version;
 pub mod version_check;
 pub mod workflow;
 
@@ -24,5 +25,6 @@ pub use release::ReleaseArgs;
 pub use store::StoreArgs;
 pub use studio::StudioArgs;
 pub use upgrade::UpgradeArgs;
+pub use version::VersionArgs;
 pub use version_check::VersionCheckArgs;
 pub use workflow::WorkflowArgs;
