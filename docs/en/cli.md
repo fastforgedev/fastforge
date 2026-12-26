@@ -25,6 +25,7 @@ Top-level commands:
 | `artifact`      | Upload and download build artifacts via S3 storage |
 | `build`         | Build a project with Flutter Builder               |
 | `doctor`        | Check environment and toolchain readiness          |
+| `host`          | Manage remote SSH, Docker, and local build hosts   |
 | `init`          | Initialize `.fastforge` config and workflow files  |
 | `package`       | Build and package a project                        |
 | `publish`       | Publish an existing artifact                       |
@@ -156,6 +157,25 @@ fastforge doctor --targets dmg,pkg
 fastforge doctor --all -v
 fastforge doctor --json
 ```
+
+## `host`
+
+```text
+fastforge host [--config <PATH>] <COMMAND>
+```
+
+Manage remote SSH build machines, Docker/Podman containers, and local runners stored in `~/.fastforge/hosts.yaml` (or `$FASTFORGE_HOSTS_FILE`).
+
+| Subcommand        | Description                                                                   |
+| ----------------- | ----------------------------------------------------------------------------- |
+| `add <NAME>`      | Register or update an SSH (`--ssh`), Docker (`--docker`), or `--local` host   |
+| `list` (`ls`)     | List configured hosts (supports `--platform`, `--label`, `--json`)            |
+| `show <NAME>`     | Inspect configuration details for a host (by name or runner label)            |
+| `remove <NAME>`   | Remove a registered host (`rm`, `delete`)                                     |
+| `check [NAME]`    | Probe connectivity, latency, OS/arch, disk space, and toolchains (`doctor`)   |
+| `exec <NAME> --`  | Execute a one-off command on a registered host                                |
+
+See [Remote Build Hosts](hosts.md) for YAML schema and usage examples.
 
 ## `init`
 

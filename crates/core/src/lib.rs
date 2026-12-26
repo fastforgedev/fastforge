@@ -1,6 +1,7 @@
 pub mod analyzer;
 pub mod app_version;
 pub mod builder;
+pub mod host;
 pub mod model;
 pub mod package_variables;
 pub mod packager;
@@ -13,6 +14,9 @@ pub use analyzer::{AnalyzeConfig, AnalyzeError, AnalyzeResult, AppAnalyzer};
 pub use app_version::AppVersion;
 pub use builder::{
     AppBuilder, BuildConfig, BuildError, BuildMode, BuildRequest, BuildResult, android_apk_abi,
+};
+pub use host::{
+    HostEntry, HostError, HostHealthReport, HostProbeOptions, HostTransport, HostsConfig,
 };
 pub use model::{AppMetadata, Platform};
 pub use package_variables::{
