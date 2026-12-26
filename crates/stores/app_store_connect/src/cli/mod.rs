@@ -7,6 +7,8 @@ pub use commands::api::ApiArgs;
 pub use commands::app::AppArgs;
 pub use commands::build::BuildArgs;
 pub use commands::catalog::CatalogArgs;
+pub use commands::cert::CertArgs;
+pub use commands::profile::ProfileArgs;
 pub use commands::submission::SubmissionArgs;
 pub use commands::testflight::TestFlightArgs;
 pub use commands::version::VersionArgs;
@@ -26,6 +28,16 @@ pub enum AppStoreConnectCommand {
     App(AppArgs),
     #[command(about = "Query, upload, and wait for builds")]
     Build(BuildArgs),
+    #[command(
+        about = "Manage App Store Connect signing certificates",
+        aliases = ["certificate", "certificates", "certs"]
+    )]
+    Cert(CertArgs),
+    #[command(
+        about = "Manage App Store Connect provisioning profiles",
+        alias = "profiles"
+    )]
+    Profile(ProfileArgs),
     #[command(about = "Query and submit App Store versions")]
     Version(VersionArgs),
     #[command(about = "Manage App Store review submissions")]
@@ -42,6 +54,10 @@ pub async fn execute(root: &AppStoreConnectArgs) -> Result<()> {
     match &root.command {
         AppStoreConnectCommand::App(args) => commands::app::execute(args, &root.global).await,
         AppStoreConnectCommand::Build(args) => commands::build::execute(args, &root.global).await,
+        AppStoreConnectCommand::Cert(args) => commands::cert::execute(args, &root.global).await,
+        AppStoreConnectCommand::Profile(args) => {
+            commands::profile::execute(args, &root.global).await
+        }
         AppStoreConnectCommand::Version(args) => {
             commands::version::execute(args, &root.global).await
         }

@@ -1020,6 +1020,7 @@ name = "fastforge_app_store_connect"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "bytes",
  "chrono",
  "clap",
@@ -1032,6 +1033,7 @@ dependencies = [
  "serde_json",
  "serde_urlencoded",
  "serde_yaml",
+ "tempfile",
  "tokio",
  "unicode-width",
  "uuid",

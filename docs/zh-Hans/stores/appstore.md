@@ -2,7 +2,7 @@
 
 [English](../../en/stores/appstore.md) | 简体中文
 
-`fastforge appstore` 直接调用 App Store Connect API，覆盖应用查询、构建上传、TestFlight 分发与测试组管理、版本提交、审核 submission 和 catalog。
+`fastforge appstore` 直接调用 App Store Connect API，覆盖应用查询、构建上传、签名证书与描述文件管理、TestFlight 分发与测试组管理、版本提交、审核 submission 和 catalog。
 
 支持的平台为 `IOS`、`MAC_OS`、`TV_OS` 和 `VISION_OS`。带 `--platform` 选项的命令均接受这些值；`catalog pull` 默认使用 `IOS`。
 
@@ -59,6 +59,46 @@ fastforge appstore build wait <build-id> --timeout 30m
 - `build wait` 每 30 秒轮询一次，直到处理状态为 `VALID`；遇到 `FAILED`、`INVALID` 或超时则失败。`--timeout` 默认 `30m`，支持 `m` 或 `s` 后缀；不带后缀的数字按秒计算。
 - `build upload --wait` 使用固定的 30 分钟超时，并等待该应用最近上传的构建。如果新构建尚未出现在列表中，可能会选中旧构建；需要确定时，请先 `build list`，再执行 `build wait <build-id>`。
 - TestFlight 相关能力（查询最新 Build 号、分发、测试组与测试员管理、Beta 审核）见 [TestFlight](#testflight)。
+
+## 证书
+
+```bash
+fastforge appstore cert list --type DISTRIBUTION
+fastforge appstore cert view <cert-id>
+fastforge appstore cert download <cert-id> --output dist/cert.cer
+fastforge appstore cert create \
+  --type DISTRIBUTION \
+  --csr dist/signing.csr \
+  --output dist/distribution.cer
+fastforge appstore cert revoke <cert-id>
+```
+
+- `cert` 支持别名 `certificate`、`certificates` 和 `certs`；`revoke` 支持别名 `delete`。
+- `list` 支持按 `--type`、`--display-name` 和 `--serial` 筛选，并支持 `--limit` 与 `--paginate`。
+- `download` 与 `create --output` 会将 App Store Connect 返回的 Base64 `certificateContent` 解码为二进制 DER `.cer` 文件。若 `--output` 指向已有目录（或 `download` 未传 `--output`），默认命名为 `<cert-id>.cer`。
+
+## 描述文件（Profile）
+
+```bash
+fastforge appstore profile list --bundle-id com.example.myapp --type IOS_APP_STORE --state ACTIVE
+fastforge appstore profile view <profile-id-or-name>
+fastforge appstore profile download \
+  --bundle-id com.example.myapp \
+  --type IOS_APP_STORE \
+  --install
+fastforge appstore profile create \
+  --name "MyApp AppStore" \
+  --bundle-id com.example.myapp \
+  --type IOS_APP_STORE \
+  --certificate <cert-id> \
+  --install
+fastforge appstore profile delete <profile-id-or-name>
+```
+
+- `profile` 支持别名 `profiles`。
+- `--bundle-id` 接受 Bundle Identifier（例如 `com.example.myapp`）或 App Store Connect 的 bundle ID 资源 ID。
+- `profile download` 既可指定单个描述文件 ID/名称，也可配合 `--bundle-id` 批量拉取（未传 `--state` 时默认只下载 `ACTIVE` 状态）。可通过 `--output` 保存到指定路径或目录，并通过 `--install` 自动安装为 `<UUID>.mobileprovision`（macOS 为 `<UUID>.provisionprofile`）到 Xcode 描述文件目录（`~/Library/MobileDevice/Provisioning Profiles` 与 `~/Library/Developer/Xcode/UserData/Provisioning Profiles`）。
+- `profile create` 至少需要传入一个 `--certificate <cert-id>`。创建开发版（`*_DEVELOPMENT`）或 Ad Hoc（`*_ADHOC`）描述文件时，需要传入 `--device <device-id>` 或 `--all-devices` 以自动包含该平台下所有已启用设备。
 
 ## TestFlight
 
