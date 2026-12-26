@@ -659,25 +659,32 @@ pub fn truncate_at_line_boundary(text: &str, max_chars: usize) -> (String, bool)
         return (text.to_string(), false);
     }
     const ELLIPSIS: &str = "...";
+    const LINE_SUFFIX: &str = "\n...\n";
     if max_chars <= ELLIPSIS.len() {
         return (text.chars().take(max_chars).collect(), true);
     }
 
-    let budget = max_chars - ELLIPSIS.len() - 1; // room for "\n..."
+    let budget = max_chars.saturating_sub(LINE_SUFFIX.len());
     let mut kept_lines = Vec::new();
     let mut used = 0usize;
-    for line in text.lines() {
-        let line_len = line.chars().count();
-        let extra = if kept_lines.is_empty() {
-            line_len
-        } else {
-            line_len + 1
-        };
-        if used + extra > budget {
-            break;
+    if budget > 0 {
+        for line in text.lines() {
+            let line_len = line.chars().count();
+            let extra = if kept_lines.is_empty() {
+                line_len
+            } else {
+                line_len + 1
+            };
+            if used + extra > budget {
+                break;
+            }
+            kept_lines.push(line);
+            used += extra;
         }
-        kept_lines.push(line);
-        used += extra;
+    }
+
+    while kept_lines.last().is_some_and(|l| l.trim().is_empty()) {
+        kept_lines.pop();
     }
 
     if kept_lines.is_empty() {
@@ -685,10 +692,9 @@ pub fn truncate_at_line_boundary(text: &str, max_chars: usize) -> (String, bool)
         return (format!("{clipped}{ELLIPSIS}"), true);
     }
 
-    while kept_lines.last().is_some_and(|l| l.trim().is_empty()) {
-        kept_lines.pop();
-    }
-    (format!("{}\n{ELLIPSIS}\n", kept_lines.join("\n")), true)
+    let out = format!("{}{LINE_SUFFIX}", kept_lines.join("\n"));
+    debug_assert!(out.chars().count() <= max_chars);
+    (out, true)
 }
 
 #[cfg(test)]
@@ -824,5 +830,29 @@ mod tests {
             parse_repo_slug_from_remote("git@github.com:fastforgedev/fastforge.git").as_deref(),
             Some("fastforgedev/fastforge")
         );
+    }
+
+    #[test]
+    fn truncate_never_exceeds_max_chars_at_exact_line_budget_boundaries() {
+        // First line is 15 chars + "\n...\n" (5 chars) = 20 chars exact
+        let sample = "123456789012345\nsecond line here\nthird line here\n";
+        for max_chars in 0..=40 {
+            let (out, truncated) = truncate_at_line_boundary(sample, max_chars);
+            assert!(truncated, "expected truncation at max_chars={max_chars}");
+            assert!(
+                out.chars().count() <= max_chars,
+                "max_chars={max_chars}, got {} chars: {out:?}",
+                out.chars().count()
+            );
+        }
+        // Exact budget hit: 15-char line + "\n...\n" (5) == 20
+        let (exact, _) = truncate_at_line_boundary(sample, 20);
+        assert_eq!(exact, "123456789012345\n...\n");
+        assert_eq!(exact.chars().count(), 20);
+
+        // 16-char line with max_chars=20 must NOT overflow to 21 chars
+        let sample16 = "1234567890123456\nsecond line here\n";
+        let (clipped, _) = truncate_at_line_boundary(sample16, 20);
+        assert!(clipped.chars().count() <= 20);
     }
 }
