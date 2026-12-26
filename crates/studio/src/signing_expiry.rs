@@ -254,8 +254,10 @@ pub fn parse_provisioning_profile_asset(
 fn scan_macos_keychain_certificates(now: DateTime<Utc>) -> Vec<SigningAssetExpiry> {
     #[cfg(target_os = "macos")]
     {
+        // Omit `-v` ("valid identities only") so expired (`CSSMERR_TP_CERT_EXPIRED`)
+        // code-signing identities are still discovered and classified as `Expired`.
         let Ok(id_out) = Command::new("security")
-            .args(["find-identity", "-v", "-p", "codesigning"])
+            .args(["find-identity", "-p", "codesigning"])
             .output()
         else {
             return Vec::new();
@@ -263,8 +265,9 @@ fn scan_macos_keychain_certificates(now: DateTime<Utc>) -> Vec<SigningAssetExpir
         if !id_out.status.success() {
             return Vec::new();
         }
-        let valid_sha1s: HashSet<String> = String::from_utf8_lossy(&id_out.stdout)
+        let candidate_sha1s: HashSet<String> = String::from_utf8_lossy(&id_out.stdout)
             .lines()
+            .filter(|line| !line.contains("CSSMERR_TP_CERT_REVOKED"))
             .filter_map(|line| {
                 let mut parts = line.split_whitespace();
                 let first = parts.next()?;
@@ -279,7 +282,7 @@ fn scan_macos_keychain_certificates(now: DateTime<Utc>) -> Vec<SigningAssetExpir
                 }
             })
             .collect();
-        if valid_sha1s.is_empty() {
+        if candidate_sha1s.is_empty() {
             return Vec::new();
         }
 
@@ -327,7 +330,7 @@ fn scan_macos_keychain_certificates(now: DateTime<Utc>) -> Vec<SigningAssetExpir
             let text = String::from_utf8_lossy(&out.stdout);
             if let Some(asset) = parse_openssl_x509_metadata(&text, now)
                 && let Some(fp) = &asset.identifier
-                && valid_sha1s.contains(fp)
+                && candidate_sha1s.contains(fp)
                 && seen.insert(fp.clone())
             {
                 results.push(asset);
@@ -414,20 +417,84 @@ pub fn parse_openssl_x509_metadata(stdout: &str, now: DateTime<Utc>) -> Option<S
 }
 
 fn extract_x509_cn(dn: &str) -> Option<String> {
-    for marker in ["CN = ", "CN="] {
-        if let Some(idx) = dn.find(marker) {
-            let rest = &dn[idx + marker.len()..];
-            let end = rest
-                .find(", ")
-                .or_else(|| rest.find('/'))
-                .unwrap_or(rest.len());
-            let cn = rest[..end].trim().trim_matches('"');
+    let trimmed = dn.trim();
+    if trimmed.starts_with('/') {
+        // LibreSSL / OpenSSL legacy slash-delimited DN:
+        //   /UID=TEAM123/CN=Apple Distribution: Acme, Inc. (TEAM123)/OU=TEAM123
+        for segment in split_escaped(trimmed.trim_start_matches('/'), '/') {
+            let seg = segment.trim();
+            if let Some(val) = seg
+                .strip_prefix("CN=")
+                .or_else(|| seg.strip_prefix("CN = "))
+            {
+                let cn = val.trim().trim_matches('"');
+                if !cn.is_empty() {
+                    return Some(cn.to_string());
+                }
+            }
+        }
+        return None;
+    }
+
+    // RFC 2253 / OpenSSL 3 comma-delimited DN:
+    //   UID = TEAM123, CN = "Apple Distribution: Acme, Inc. (TEAM123)", OU = TEAM123
+    //   UID = TEAM123, CN = Apple Distribution: Acme\, Inc. (TEAM123), OU = TEAM123
+    for segment in split_comma_rdns(trimmed) {
+        let seg = segment.trim();
+        if let Some(val) = seg
+            .strip_prefix("CN = ")
+            .or_else(|| seg.strip_prefix("CN="))
+        {
+            let cn = val.trim().trim_matches('"');
             if !cn.is_empty() {
                 return Some(cn.to_string());
             }
         }
     }
     None
+}
+
+fn split_escaped(input: &str, delim: char) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut escaped = false;
+    for ch in input.chars() {
+        if escaped {
+            current.push(ch);
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == delim {
+            parts.push(std::mem::take(&mut current));
+        } else {
+            current.push(ch);
+        }
+    }
+    parts.push(current);
+    parts
+}
+
+fn split_comma_rdns(input: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut escaped = false;
+    for ch in input.chars() {
+        if escaped {
+            current.push(ch);
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == '"' {
+            in_quotes = !in_quotes;
+        } else if ch == ',' && !in_quotes {
+            parts.push(std::mem::take(&mut current));
+        } else {
+            current.push(ch);
+        }
+    }
+    parts.push(current);
+    parts
 }
 
 fn parse_openssl_date(raw: &str) -> Option<DateTime<Utc>> {
@@ -844,20 +911,39 @@ mod tests {
     fn parses_openssl_x509_certificate_metadata() {
         let now = Utc.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap();
         let output = "\
-subject=UID = TEAM123, CN = Apple Distribution: Acme Corp (TEAM123), OU = TEAM123, O = Acme Corp, C = US
+subject=UID = TEAM123, CN = \"Apple Distribution: Acme, Inc. (TEAM123)\", OU = TEAM123, O = Acme Corp, C = US
 issuer=CN = Apple Worldwide Developer Relations Certification Authority, OU = G3, O = Apple Inc., C = US
 notAfter=May 20 23:59:59 2026 GMT
 SHA1 Fingerprint=AA:BB:CC:DD:EE:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE
 ";
         let asset = parse_openssl_x509_metadata(output, now).unwrap();
         assert_eq!(asset.kind, SigningAssetKind::AppleCertificate);
-        assert_eq!(asset.name, "Apple Distribution: Acme Corp (TEAM123)");
+        assert_eq!(asset.name, "Apple Distribution: Acme, Inc. (TEAM123)");
         assert_eq!(asset.status, ExpiryStatus::ExpiringSoon);
         assert_eq!(asset.days_remaining, Some(19));
         assert_eq!(
             asset.identifier.as_deref(),
             Some("AABBCCDDEE00112233445566778899AABBCCDDEE")
         );
+
+        // LibreSSL slash-delimited DN with comma in CN and expired date
+        let libressl_output = "\
+subject= /UID=TEAM123/CN=Developer ID Application: Acme, Inc. (TEAM123)/OU=TEAM123/O=Acme, Inc./C=US
+issuer= /C=US/O=Apple Inc./OU=Apple Certification Authority/CN=Developer ID Certification Authority
+notAfter=Apr 15 12:00:00 2026 GMT
+SHA1 Fingerprint=11:22:33:44:55:66:77:88:99:00:11:22:33:44:55:66:77:88:99:00
+";
+        let expired_asset = parse_openssl_x509_metadata(libressl_output, now).unwrap();
+        assert_eq!(
+            expired_asset.name,
+            "Developer ID Application: Acme, Inc. (TEAM123)"
+        );
+        assert_eq!(
+            expired_asset.issuer.as_deref(),
+            Some("Developer ID Certification Authority")
+        );
+        assert_eq!(expired_asset.status, ExpiryStatus::Expired);
+        assert_eq!(expired_asset.days_remaining, Some(-15));
     }
 
     #[test]

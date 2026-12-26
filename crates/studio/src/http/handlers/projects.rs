@@ -347,23 +347,25 @@ pub(crate) fn suggest_install_command(
         }
     } else if lower.contains("xcode") || lower.contains("xcrun") || lower.contains("codesign") {
         (os == "macos").then_some("xcode-select --install")
-    } else if lower.contains("inno") || lower.contains("iscc") {
+    } else if lower == "exe" || lower.contains("inno") || lower.contains("iscc") {
         (os == "windows").then_some("winget install JRSoftware.InnoSetup")
-    } else if lower.contains("wix") {
+    } else if lower == "msi" || lower.contains("wix") {
         (os == "windows").then_some("dotnet tool install --global wix")
-    } else if lower.contains("nsis") || lower.contains("makensis") {
+    } else if lower == "nsis" || lower.contains("makensis") {
         match os.as_str() {
             "windows" => Some("winget install NSIS.NSIS"),
             "macos" => Some("brew install nsis"),
             _ => Some("sudo apt-get install -y nsis"),
         }
-    } else if lower.contains("dpkg") || lower.contains("fakeroot") {
+    } else if lower == "deb" || lower.contains("dpkg") || lower.contains("fakeroot") {
         (os == "linux").then_some("sudo apt-get install -y dpkg fakeroot")
-    } else if lower.contains("rpmbuild") || lower.contains("rpm") {
+    } else if lower == "rpm" || lower.contains("rpmbuild") {
         (os == "linux").then_some("sudo apt-get install -y rpm")
-    } else if lower.contains("appimage") {
+    } else if lower == "appimage" || lower.contains("appimagetool") {
         (os == "linux").then_some("curl -fsSL -o ~/.local/bin/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage && chmod +x ~/.local/bin/appimagetool")
-    } else if lower.contains("makepkg") || lower.contains("pacman") {
+    } else if lower == "flatpak" {
+        (os == "linux").then_some("sudo apt-get install -y flatpak flatpak-builder")
+    } else if lower == "pacman" || lower.contains("makepkg") {
         (os == "linux").then_some("sudo pacman -S --needed base-devel")
     } else if lower.contains("firebase") {
         Some("npm install -g firebase-tools")
@@ -380,7 +382,7 @@ pub(crate) fn suggest_install_command(
             "windows" => Some("winget install sigstore.cosign"),
             _ => Some("go install github.com/sigstore/cosign/v2/cmd/cosign@latest"),
         }
-    } else if lower.contains("gh") || lower.contains("github cli") {
+    } else if lower == "gh" || lower.contains("github cli") {
         match os.as_str() {
             "macos" => Some("brew install gh"),
             "windows" => Some("winget install GitHub.cli"),
@@ -478,4 +480,35 @@ pub(crate) fn hydrate_project(state: &AppState, rec: ProjectRecord) -> ApiResult
         created_at: rec.created_at,
         updated_at: rec.updated_at,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn install_commands_match_windows_packagers_and_avoid_gh_false_positives() {
+        assert_eq!(
+            suggest_install_command("exe", DiagnosticStatus::Warn, "windows", None).as_deref(),
+            Some("winget install JRSoftware.InnoSetup")
+        );
+        assert_eq!(
+            suggest_install_command("msi", DiagnosticStatus::Error, "windows", None).as_deref(),
+            Some("dotnet tool install --global wix")
+        );
+        assert_eq!(
+            suggest_install_command("gh", DiagnosticStatus::Warn, "macos", None).as_deref(),
+            Some("brew install gh")
+        );
+        // Must not false-match unrelated tools containing "gh"
+        assert_eq!(
+            suggest_install_command("highlight", DiagnosticStatus::Warn, "macos", None),
+            None
+        );
+        // Healthy tools never get an install command
+        assert_eq!(
+            suggest_install_command("exe", DiagnosticStatus::Ok, "windows", None),
+            None
+        );
+    }
 }
