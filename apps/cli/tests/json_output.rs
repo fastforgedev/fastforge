@@ -291,3 +291,105 @@ jobs:
     assert!(artifacts[0]["size"].as_u64().unwrap_or(0) > 0);
     assert_eq!(artifacts[0]["sha256"].as_str().unwrap_or("").len(), 64);
 }
+
+#[cfg(unix)]
+#[test]
+fn package_hooks_stdout_is_routed_to_stderr_in_json_mode() {
+    let temp = tempfile::tempdir().unwrap();
+    let input_dir = temp.path().join("prebuilt");
+    let output_dir = temp.path().join("dist");
+    fs::create_dir_all(&input_dir).unwrap();
+    fs::write(input_dir.join("demo"), b"demo").unwrap();
+
+    let output = fastforge_bin()
+        .current_dir(temp.path())
+        .args([
+            "package",
+            "--input-dir",
+            input_dir.to_str().unwrap(),
+            "--app-name",
+            "demo",
+            "--app-binary",
+            "demo",
+            "--app-version",
+            "1.0.0",
+            "--platform",
+            "linux",
+            "--targets",
+            "zip",
+            "--output",
+            output_dir.to_str().unwrap(),
+            "--hook-pre",
+            "echo pre-hook-banner",
+            "--hook-post",
+            "echo post-hook-banner",
+            "--json",
+        ])
+        .output()
+        .expect("failed to run fastforge package with hooks");
+
+    assert!(
+        output.status.success(),
+        "expected exit 0, stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json = parse_stdout_json(&output);
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["command"], "package");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("pre-hook-banner"));
+    assert!(stderr.contains("post-hook-banner"));
+}
+
+#[test]
+fn workflow_run_shell_step_stdout_is_routed_to_stderr_in_json_mode() {
+    let temp = tempfile::tempdir().unwrap();
+    let wf_file = temp.path().join("echo.yml");
+    let shell = if cfg!(windows) { "cmd" } else { "sh" };
+    fs::write(
+        &wf_file,
+        format!(
+            r#"name: Echo Step
+on:
+  workflow_dispatch:
+jobs:
+  say:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Print banner
+        shell: {shell}
+        run: echo noisy-step-stdout
+"#
+        ),
+    )
+    .unwrap();
+
+    let output = fastforge_bin()
+        .current_dir(temp.path())
+        .args([
+            "workflow",
+            "run",
+            "--file",
+            wf_file.to_str().unwrap(),
+            "--workspace",
+            temp.path().to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("failed to run workflow run");
+
+    assert!(
+        output.status.success(),
+        "expected exit 0, stderr:\n{}\nstdout:\n{}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let json = parse_stdout_json(&output);
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["command"], "workflow run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("noisy-step-stdout"),
+        "expected step stdout to be routed to stderr, got:\n{stderr}"
+    );
+}
