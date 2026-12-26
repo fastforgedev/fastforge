@@ -220,7 +220,6 @@ pub struct HostExecArgs {
 
 /// Converts a registered [`HostEntry`] into a `minact-core` [`RunnerSpec`] for
 /// workflow `runs-on` and remote execution integration.
-#[allow(dead_code)]
 pub fn host_entry_to_runner_spec(entry: &HostEntry) -> RunnerSpec {
     match &entry.transport {
         HostTransport::Local => RunnerSpec::Local,

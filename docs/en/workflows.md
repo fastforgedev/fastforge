@@ -87,14 +87,45 @@ fastforge workflow run \
   --input channel=beta
 ```
 
-Simulate an event or change the working directory:
+Simulate an event, change the working directory, or override runner routing:
 
 ```bash
 fastforge workflow run \
   --file .fastforge/workflows/release.yml \
   --event push \
-  --workspace /path/to/project
+  --workspace /path/to/project \
+  --runner windows-latest=win-box \
+  --job build-windows
 ```
+
+## Remote Runners (`runs-on`)
+
+`fastforge workflow run` bridges `runs-on` labels into `minact`'s local, Docker/Podman, and SSH executors so a single multi-platform release workflow can build macOS, Linux, and Windows targets from one workstation.
+
+Runner mappings are merged in this order (later sources override earlier ones):
+
+1. `~/.fastforge/hosts.yaml` and project-local `.fastforge/hosts.yaml` (registered via [`fastforge host add`](hosts.md); matched by host name, explicit `labels`, or non-local `platform` default such as `windows-latest` / `ubuntu-latest` / `macos-latest`)
+2. `.minact/config.yml` (backward-compatible runner definitions)
+3. `.fastforge/config.yaml` (`runners:` section, supporting both host-name references and inline `type: local | docker | ssh` specs)
+4. CLI `--runner <LABEL=HOST>` flags (e.g. `--runner windows-latest=win-box` or `--runner ubuntu-latest=local`)
+
+Example `.fastforge/config.yaml`:
+
+```yaml
+runners:
+  macos-latest:
+    type: local
+  ubuntu-latest:
+    type: docker
+    image: ubuntu:24.04
+  windows-latest: win-box # references a host in ~/.fastforge/hosts.yaml
+```
+
+During execution:
+
+- Each job prints the resolved target (`[local]`, `[docker:<image>]`, or `[ssh:<host>]`) both when the job starts and in the final summary.
+- SSH jobs automatically sync the workspace (excluding `.git`, `target`, `build`, and `.minact/_work` by default) and pull built files under `dist/` back to the local host.
+- `fastforgedev/actions/package` automatically delegates `fastforge package` onto the remote SSH/Docker runner when a job is non-local, syncs produced artifacts back into the workspace, and exposes them to `actions/upload-artifact` and downstream jobs (`actions/download-artifact`).
 
 ## `fastforgedev/actions/package` Action
 
@@ -190,7 +221,7 @@ The engine follows GitHub Actions syntax. Besides the three Fastforge actions (`
 - job `needs`, `if`, `outputs`, and `strategy.matrix`; `${{ }}` expressions over `inputs`, `env`, `steps`, `needs`, `matrix`, `strategy`, `job`, `runner`, and `github` (`secrets` and `vars` always evaluate to empty strings)
 - `uses:` resolves, in order, to a built-in action (`fastforgedev/actions/setup`, `fastforgedev/actions/package`, `fastforgedev/actions/publish`, `actions/checkout`, `actions/cache`, `actions/upload-artifact`, `actions/download-artifact`), a local `./path` action with an `action.yml`, a `docker://image`, or a remote `owner/repo@ref` action. Remote actions are fetched over the network and cached in `~/.minact/actions`.
 
-Jobs run on this machine. `runs-on` does not select a runner: a label that doesn't match this machine only prints a warning. A job with `container:` runs its steps in that Docker image, and `services:` are not started. The engine keeps its scratch files in `.minact/_work/` under the workspace.
+Jobs route to the runner matched by `runs-on` (from `~/.fastforge/hosts.yaml`, `.fastforge/config.yaml`, `.minact/config.yml`, or `--runner`); labels without a configured runner fall back to this machine with a warning. A job with `container:` runs its steps in that Docker image, and `services:` are not started. The engine keeps its scratch files in `.minact/_work/` under the workspace.
 
 A build system Fastforge does not integrate can run as a `run` step, with its artifact path passed to a `fastforgedev/actions/publish` step.
 
