@@ -66,6 +66,39 @@ fn capitalise(s: &str) -> String {
     }
 }
 
+/// Normalizes a Gradle module specifier into Gradle colon notation without a
+/// leading colon (e.g. `":composeApp"` -> `"composeApp"`,
+/// `":apps:composeApp"` / `"apps/composeApp"` -> `"apps:composeApp"`).
+pub(crate) fn module_gradle_path(raw: &str) -> Option<String> {
+    let trimmed = raw
+        .trim()
+        .trim_matches(|c| matches!(c, ':' | '/' | '\\'))
+        .replace(['/', '\\'], ":");
+    let normalized: Vec<&str> = trimmed.split(':').filter(|s| !s.is_empty()).collect();
+    (!normalized.is_empty()).then(|| normalized.join(":"))
+}
+
+/// Normalizes a Gradle module specifier into a relative filesystem path
+/// (e.g. `":composeApp"` -> `"composeApp"`,
+/// `":apps:composeApp"` -> `"apps/composeApp"`).
+pub(crate) fn module_fs_path(raw: &str) -> Option<String> {
+    let trimmed = raw
+        .trim()
+        .trim_matches(|c| matches!(c, ':' | '/' | '\\'))
+        .replace([':', '\\'], "/");
+    let normalized: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
+    (!normalized.is_empty()).then(|| normalized.join("/"))
+}
+
+fn config_module_fs_path<'a>(config: &'a BuildConfig, default: &'a str) -> String {
+    config
+        .arguments
+        .get("module")
+        .and_then(|v| v.as_str())
+        .and_then(module_fs_path)
+        .unwrap_or_else(|| default.to_string())
+}
+
 /// Resolves the Gradle task to invoke for `(platform, target, config)`.
 ///
 /// An explicit `task` argument always takes precedence (prefixed with `:<module>:`
@@ -80,8 +113,7 @@ pub fn resolve_gradle_task(
         .arguments
         .get("module")
         .and_then(|v| v.as_str())
-        .map(|s| s.trim().trim_start_matches(':'))
-        .filter(|s| !s.is_empty());
+        .and_then(module_gradle_path);
 
     if let Some(custom_task) = config
         .arguments
@@ -93,7 +125,7 @@ pub fn resolve_gradle_task(
         if custom_task.starts_with(':') {
             return custom_task.to_string();
         }
-        return match module {
+        return match module.as_deref() {
             Some(m) => format!(":{m}:{custom_task}"),
             None => custom_task.to_string(),
         };
@@ -101,9 +133,9 @@ pub fn resolve_gradle_task(
 
     if platform.contains("android") || target.is_some_and(|t| t.contains("android")) {
         let assemble = target.is_none_or(|t| t.contains("apk"));
-        android_gradle_task(config, assemble, module)
+        android_gradle_task(config, assemble, module.as_deref())
     } else {
-        match module {
+        match module.as_deref() {
             Some(m) => format!(":{m}:{default_subcommand}"),
             None => default_subcommand.to_string(),
         }
@@ -318,13 +350,7 @@ impl AppBuilder for GradleKmpAndroidApkBuilder {
         config: &BuildConfig,
         _environment: Option<&HashMap<String, String>>,
     ) -> Result<(PathBuf, Vec<PathBuf>), BuildError> {
-        // KMP Android module typically outputs to composeApp/build/outputs/apk/
-        // or androidApp/build/outputs/apk/ – we search both.
-        let module = config
-            .arguments
-            .get("module")
-            .and_then(|v| v.as_str())
-            .unwrap_or("composeApp");
+        let module = config_module_fs_path(config, "composeApp");
 
         let output_directory = PathBuf::from(format!("{}/build/outputs/apk", module));
         let pattern = if let Some(flavor) = config.flavor() {
@@ -400,11 +426,7 @@ impl AppBuilder for GradleKmpAndroidAabBuilder {
         config: &BuildConfig,
         _environment: Option<&HashMap<String, String>>,
     ) -> Result<(PathBuf, Vec<PathBuf>), BuildError> {
-        let module = config
-            .arguments
-            .get("module")
-            .and_then(|v| v.as_str())
-            .unwrap_or("composeApp");
+        let module = config_module_fs_path(config, "composeApp");
 
         let output_directory = if let Some(flavor) = config.flavor() {
             PathBuf::from(format!(
@@ -487,11 +509,7 @@ impl AppBuilder for GradleKmpDesktopBuilder {
         config: &BuildConfig,
         _environment: Option<&HashMap<String, String>>,
     ) -> Result<(PathBuf, Vec<PathBuf>), BuildError> {
-        let module = config
-            .arguments
-            .get("module")
-            .and_then(|v| v.as_str())
-            .unwrap_or("composeApp");
+        let module = config_module_fs_path(config, "composeApp");
 
         // Compose Desktop distributes to <module>/build/compose/binaries/main/
         // with sub-directories per package type (dmg, msi, deb, rpm, …).
@@ -576,11 +594,7 @@ impl AppBuilder for GradleKmpIosFrameworkBuilder {
         config: &BuildConfig,
         _environment: Option<&HashMap<String, String>>,
     ) -> Result<(PathBuf, Vec<PathBuf>), BuildError> {
-        let module = config
-            .arguments
-            .get("module")
-            .and_then(|v| v.as_str())
-            .unwrap_or("shared");
+        let module = config_module_fs_path(config, "shared");
 
         let build_type = gradle_build_type(config);
 
@@ -1020,5 +1034,55 @@ mod tests {
             ),
             ":desktopApp:packageDistributionForCurrentOS"
         );
+
+        // Nested module paths work in both Gradle task notation (`:`) and
+        // filesystem artifact discovery (`/`).
+        let nested_colon = make_config(&[("module", Value::String(":apps:composeApp".into()))]);
+        assert_eq!(
+            resolve_gradle_task(
+                "gradle-kmp",
+                Some("android-apk"),
+                &nested_colon,
+                "assembleRelease"
+            ),
+            ":apps:composeApp:assembleRelease"
+        );
+        let (apk_dir, _) = GradleKmpAndroidApkBuilder
+            .resolve_output_files(&nested_colon, None)
+            .unwrap();
+        assert_eq!(
+            apk_dir.to_string_lossy(),
+            "apps/composeApp/build/outputs/apk"
+        );
+        let (aab_dir, _) = GradleKmpAndroidAabBuilder
+            .resolve_output_files(&nested_colon, None)
+            .unwrap();
+        assert_eq!(
+            aab_dir.to_string_lossy(),
+            "apps/composeApp/build/outputs/bundle/release"
+        );
+        let (ios_dir, _) = GradleKmpIosFrameworkBuilder
+            .resolve_output_files(&nested_colon, None)
+            .unwrap();
+        assert_eq!(
+            ios_dir.to_string_lossy(),
+            "apps/composeApp/build/XCFrameworks/Release"
+        );
+
+        let nested_slash = make_config(&[("module", Value::String("apps/composeApp".into()))]);
+        assert_eq!(
+            resolve_gradle_task(
+                "gradle-kmp",
+                Some("desktop"),
+                &nested_slash,
+                "createDistributable"
+            ),
+            ":apps:composeApp:createDistributable"
+        );
+        let leading_colon = make_config(&[("module", Value::String(":composeApp".into()))]);
+        let (apk_dir, _) = GradleKmpAndroidApkBuilder
+            .resolve_output_files(&leading_colon, None)
+            .unwrap();
+        assert_eq!(apk_dir.to_string_lossy(), "composeApp/build/outputs/apk");
     }
 }

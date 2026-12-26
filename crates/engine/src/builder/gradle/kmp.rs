@@ -16,7 +16,9 @@ use serde_json::{Map, Value};
 use crate::builder::desktop_staging::{
     DesktopAppMeta, bool_flag, is_desktop_supported_on_current_platform,
 };
-use crate::builder::gradle::{GradleAppBuilder, collect_gradle_extra_args, resolve_gradle_task};
+use crate::builder::gradle::{
+    GradleAppBuilder, collect_gradle_extra_args, module_fs_path, resolve_gradle_task,
+};
 use crate::builder::xcode::helpers::extract_optional_str;
 
 const KMP_PLUGIN_MARKERS: &[&str] = &[
@@ -231,7 +233,8 @@ impl KmpProject {
     /// `<module>/build.gradle[.kts]`, applying optional `build-name` /
     /// `build-number` overrides from `config`.
     pub fn read_android_metadata(&self, module: &str, config: &BuildConfig) -> KmpAndroidMetadata {
-        let content = read_gradle_script(&self.project_dir.join(module)).unwrap_or_default();
+        let module_dir = module_fs_path(module).unwrap_or_else(|| module.to_string());
+        let content = read_gradle_script(&self.project_dir.join(&module_dir)).unwrap_or_default();
         let mut meta = parse_kmp_android_metadata(&content, &self.root_name);
         if let Some(name) = extract_optional_str(config, "build-name")
             .map(str::trim)
@@ -252,7 +255,9 @@ impl KmpProject {
     /// `<module>/build.gradle[.kts]` (or root `build.gradle[.kts]`), applying
     /// `build-name` / `build-number` / `version` / `bin` overrides from `config`.
     pub fn read_desktop_metadata(&self, module: &str, config: &BuildConfig) -> DesktopAppMeta {
-        let module_content = read_gradle_script(&self.project_dir.join(module)).unwrap_or_default();
+        let module_dir = module_fs_path(module).unwrap_or_else(|| module.to_string());
+        let module_content =
+            read_gradle_script(&self.project_dir.join(&module_dir)).unwrap_or_default();
         let root_content = read_gradle_script(&self.project_dir).unwrap_or_default();
 
         let app_name = parse_gradle_string_prop(&module_content, "packageName")
@@ -315,9 +320,7 @@ impl KmpAppBuilder {
         let project = KmpProject::detect(Path::new("."))?;
         let pre_config = BuildConfig::new(arguments.clone());
         let module = project.resolve_android_module(&pre_config);
-        if !arguments.contains_key("module") {
-            arguments.insert("module".to_string(), Value::String(module.clone()));
-        }
+        arguments.insert("module".to_string(), Value::String(module.clone()));
 
         let build = GradleAppBuilder::default().build(
             "gradle-kmp",
@@ -357,9 +360,7 @@ impl KmpAppBuilder {
         let project = KmpProject::detect(Path::new("."))?;
         let pre_config = BuildConfig::new(arguments.clone());
         let module = project.resolve_desktop_module(&pre_config);
-        if !arguments.contains_key("module") {
-            arguments.insert("module".to_string(), Value::String(module.clone()));
-        }
+        arguments.insert("module".to_string(), Value::String(module.clone()));
 
         let config = BuildConfig::new(arguments);
         let skip_build = bool_flag(&config, "skip-build", false)?;
@@ -411,9 +412,7 @@ impl KmpAppBuilder {
         let project = KmpProject::detect(Path::new("."))?;
         let pre_config = BuildConfig::new(arguments.clone());
         let module = project.resolve_ios_module(&pre_config);
-        if !arguments.contains_key("module") {
-            arguments.insert("module".to_string(), Value::String(module));
-        }
+        arguments.insert("module".to_string(), Value::String(module));
 
         let build = GradleAppBuilder::default().build(
             "gradle-kmp",
@@ -459,7 +458,8 @@ pub fn locate_and_stage_desktop_output(
             project_dir.join(p)
         }]
     } else {
-        let base = project_dir.join(module).join("build/compose/binaries");
+        let module_dir = module_fs_path(module).unwrap_or_else(|| module.to_string());
+        let base = project_dir.join(&module_dir).join("build/compose/binaries");
         vec![base.join("main-release/app"), base.join("main/app")]
     };
 
@@ -551,8 +551,9 @@ fn prepare_linux_desktop_bundle(
         if detect_bin {
             meta.binary_name = exe_name.clone();
         }
+        let module_dir = module_fs_path(module).unwrap_or_else(|| module.to_string());
         let staging = project_dir
-            .join(module)
+            .join(&module_dir)
             .join("build/fastforge/linux-bundle");
         if staging.exists() {
             std::fs::remove_dir_all(&staging).map_err(|e| {
@@ -622,10 +623,7 @@ fn contains_any(haystack: &str, needles: &[&str]) -> bool {
 }
 
 fn explicit_module(config: &BuildConfig) -> Option<String> {
-    extract_optional_str(config, "module")
-        .map(|s| s.trim().trim_start_matches(':'))
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
+    extract_optional_str(config, "module").and_then(module_fs_path)
 }
 
 /// Discovers Gradle sub-modules declared via `include(...)` in
@@ -1169,5 +1167,43 @@ compose.desktop {
         assert_eq!(desktop.app_name, "KmpApp");
         assert_eq!(desktop.binary_name, "KmpApp");
         assert_eq!(desktop.version, "1.0.0");
+
+        // Leading colon in explicit `module` resolves cleanly to filesystem path.
+        let mut colon_args = Map::new();
+        colon_args.insert("module".into(), Value::String(":composeApp".into()));
+        let colon_cfg = BuildConfig::new(colon_args);
+        assert_eq!(project.resolve_android_module(&colon_cfg), "composeApp");
+        assert_eq!(
+            project
+                .read_android_metadata(":composeApp", &colon_cfg)
+                .application_id,
+            "dev.fastforge.kmp_app"
+        );
+    }
+
+    #[test]
+    fn nested_colon_module_locates_desktop_app_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let app_dir = dir
+            .path()
+            .join("apps/composeApp/build/compose/binaries/main/app/NestedApp");
+        write(&app_dir.join("NestedApp.exe"), "MZ");
+
+        let cfg = BuildConfig::new(Map::new());
+        let mut meta = DesktopAppMeta {
+            app_name: "NestedApp".into(),
+            binary_name: "NestedApp".into(),
+            version: "1.0.0".into(),
+        };
+        let (out_dir, out_files) = locate_and_stage_desktop_output(
+            dir.path(),
+            ":apps:composeApp",
+            Platform::Windows,
+            &cfg,
+            &mut meta,
+        )
+        .unwrap();
+        assert_eq!(out_dir, app_dir);
+        assert!(out_files.is_empty());
     }
 }
