@@ -29,6 +29,7 @@ Top-level commands:
 | `package`       | Build and package a project                        |
 | `publish`       | Publish an existing artifact                       |
 | `release`       | Preserve compatibility with legacy releases        |
+| `signing`       | Manage code signing keychains, certificates, and credentials |
 | `store`         | Manage aggregated store configuration and catalogs |
 | `studio`        | Start the local Fastforge Studio API server and open the web UI |
 | `workflow`      | Run local workflows                                |
@@ -245,6 +246,87 @@ fastforge release [--name <NAME>] [--jobs <JOB,...>] [--skip-jobs <JOB,...>] [--
 > Deprecated together with `distribute_options.yaml`: kept for compatibility, no new features. Use [local workflows](workflows.md).
 
 Runs the releases defined in `distribute_options.yaml`: every release when `--name` is omitted, otherwise the named one. `--jobs` selects jobs and takes precedence over `--skip-jobs`. Each job packages its target and, when `publish`/`publish_to` is set, publishes the first artifact. Variables are merged as environment < global `variables` < release `variables` < job `variables`. `flutter clean` runs at most once per release. The run ends with `RELEASE SUCCESSFUL in Ns` or `RELEASE FAILED in Ns`. For new automation, prefer `fastforge workflow`.
+
+## `signing`
+
+```text
+fastforge signing <COMMAND>
+```
+
+Manage code signing keychains, certificates, and credentials for headless CI and local builds.
+
+### `signing keychain`
+
+Manage temporary macOS keychains via `/usr/bin/security` without triggering interactive `codesign` authorization prompts or polluting `login.keychain-db`. Passwords are never persisted to disk or printed in logs/error messages; Base64 certificates are decoded into `0600` temporary files that are zero-wiped and deleted immediately after import.
+
+| Subcommand                         | Description                                                                                     |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `init`                             | Create, configure, unlock, register in the search list, and optionally import certificates      |
+| `import` (alias `add-certificate`) | Import `.p12`/`.cer` certificate(s) into an existing keychain and apply the key partition list  |
+| `list` (alias `identities`)        | Show the default keychain, search list, Fastforge-managed keychains, and valid signing identities |
+| `delete` (alias `cleanup`)         | Remove temporary keychain(s) from the search list, restore the previous default keychain, and delete |
+
+#### `signing keychain init`
+
+```text
+fastforge signing keychain init [OPTIONS]
+```
+
+| Option                         | Default                       | Description                                                                                         |
+| ------------------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------- |
+| `--name <NAME>`                | `fastforge-build.keychain-db` | Keychain name placed under `~/Library/Keychains/` (auto-appends `.keychain-db` when omitted)        |
+| `--path <PATH>`                | —                             | Explicit filesystem path for the temporary keychain (conflicts with `--name`)                       |
+| `--password <PASSWORD>`        | auto-generated                | Keychain password (falls back to `FASTFORGE_KEYCHAIN_PASSWORD`; random 256-bit password if omitted) |
+| `--certificate <FILE>`         | —                             | Local `.p12` or `.cer` file to import immediately; repeatable                                       |
+| `--certificate-base64 <B64>`   | —                             | Base64-encoded `.p12` payload to import immediately; repeatable                                     |
+| `--certificate-password <PW>`  | —                             | Password for imported `.p12` file(s); repeatable (falls back to `FASTFORGE_CERTIFICATE_PASSWORD`, `APPLE_CERTIFICATE_PASSWORD`, `P12_PASSWORD`) |
+| `--format <auto\|pkcs12\|x509>` | `auto`                       | Certificate format                                                                                  |
+| `--timeout <SECONDS>`          | disabled                      | Auto-lock timeout in seconds (omit to disable auto-lock during long CI builds)                      |
+| `--lock-on-sleep`              | `false`                       | Lock the keychain when the system sleeps                                                            |
+| `--no-default`                 | `false`                       | Keep the existing user default keychain instead of switching to the temporary keychain              |
+| `--force` (alias `--recreate`) | `false`                       | Delete and recreate the temporary keychain if it already exists                                     |
+| `--partition-list <LIST>`      | `apple-tool:,apple:,codesign:` | Comma-separated partition list for `security set-key-partition-list`                               |
+| `--trusted-app <APP_PATH>`     | codesign/security/pkg tools   | Trusted binary path passed via `-T` to `security import`; repeatable                                |
+| `--no-allow-any-application`   | `false`                       | Omit `-A` from `security import` (restrict key access to `--trusted-app` entries only)              |
+| `--json`                       | `false`                       | Emit only the result JSON to stdout                                                                 |
+
+#### `signing keychain import`
+
+```text
+fastforge signing keychain import [OPTIONS]
+```
+
+Accepts `--name` / `--path`, `--password` (required when applying `set-key-partition-list` to `.p12` keys; falls back to `FASTFORGE_KEYCHAIN_PASSWORD`), `--certificate`, `--certificate-base64`, `--certificate-password`, `--format`, `--partition-list`, `--trusted-app`, `--no-allow-any-application`, `--skip-partition-list`, and `--json`.
+
+#### `signing keychain list`
+
+```text
+fastforge signing keychain list [--name <NAME> | --path <PATH>] [--json]
+```
+
+Lists the current default keychain, user search list, Fastforge-managed temporary keychains recorded in `~/.fastforge/signing/keychains` (overridable via `FASTFORGE_KEYCHAIN_STATE_DIR`), and valid code signing identities (`security find-identity -v -p codesigning`).
+
+#### `signing keychain delete`
+
+```text
+fastforge signing keychain delete [--name <NAME> | --path <PATH> | --all] [--ignore-missing] [--json]
+```
+
+Removes the temporary keychain from the user search list, restores the previous default keychain if needed, deletes the keychain file, and removes its metadata record. Refuses to delete protected system or login keychains (`login.keychain-db`, `System.keychain`). Use `--ignore-missing` in `if: always()` CI cleanup steps.
+
+```bash
+# Headless CI setup (single step)
+fastforge signing keychain init \
+  --force \
+  --certificate-base64 "$BUILD_CERTIFICATE_BASE64" \
+  --certificate-password "$P12_PASSWORD"
+
+# Inspect ready identities
+fastforge signing keychain list
+
+# Cleanup in an `if: always()` CI step
+fastforge signing keychain delete --ignore-missing
+```
 
 ## `store`
 
