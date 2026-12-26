@@ -4,14 +4,16 @@ use std::time::Duration;
 
 use fastforge_studio::db::StudioDb;
 use fastforge_studio::dto::{
-    Artifact, ArtifactListResponse, CreateProjectRequest, CreateRunRequest, HealthResponse,
-    MetaResponse, PackagingConfigItem, PackagingConfigListResponse, Project,
-    ProjectAnalysisResponse, ProjectConfigResponse, ProjectDiagnosticsResponse,
-    ProjectListResponse, ProjectSigningResponse, RunDetail, RunKind, RunListResponse,
-    RunLogsResponse, RunStatus, RunSummary, SigningStatus, StepStatus, StoreAppListResponse,
-    StoreCredentialStatus, StoreDetail, StoreListResponse, StoreVerificationResponse,
-    StoreVerificationStatus, UpdatePackagingConfigRequest, UpdateProjectConfigRequest,
-    UpdateProjectRequest, UpdateRunRequest, WorkflowDetail, WorkflowListResponse,
+    AnalyzeProjectArtifactRequest, AnalyzeProjectArtifactResponse, Artifact,
+    ArtifactAnalysisDetail, ArtifactDiffResponse, ArtifactListResponse, CreateProjectRequest,
+    CreateRunRequest, HealthResponse, MetaResponse, PackagingConfigItem,
+    PackagingConfigListResponse, Project, ProjectAnalysisResponse, ProjectArtifactsResponse,
+    ProjectConfigResponse, ProjectDiagnosticsResponse, ProjectListResponse, ProjectSigningResponse,
+    RunDetail, RunKind, RunListResponse, RunLogsResponse, RunStatus, RunSummary, SigningStatus,
+    StepStatus, StoreAppListResponse, StoreCredentialStatus, StoreDetail, StoreListResponse,
+    StoreVerificationResponse, StoreVerificationStatus, UpdatePackagingConfigRequest,
+    UpdateProjectConfigRequest, UpdateProjectRequest, UpdateRunRequest, WorkflowDetail,
+    WorkflowListResponse,
 };
 use fastforge_studio::openapi::{openapi_spec, openapi_yaml};
 use fastforge_studio::{
@@ -1304,4 +1306,189 @@ async fn stores_list_detail_apps_verifications_and_redaction() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(verify.status, StoreVerificationStatus::Unconfigured);
+}
+
+#[tokio::test]
+async fn project_artifacts_analyze_history_and_diff_endpoints() {
+    let (_home, _state, router) = setup_test_app();
+    let project_dir = create_sample_project_dir();
+    let dist = project_dir.path().join("dist");
+    std::fs::create_dir_all(&dist).unwrap();
+
+    // Write two pre-generated analysis reports simulating v1.0.0 and v1.1.0 builds
+    std::fs::write(
+        dist.join("app-1.0.0.apk.json"),
+        serde_json::to_string(&serde_json::json!({
+            "format": "apk",
+            "platform": "android",
+            "fileName": "app-1.0.0.apk",
+            "versionName": "1.0.0",
+            "fileSize": 10_000_000u64,
+            "uncompressedSize": 16_000_000u64,
+            "sizeBreakdown": { "lib": 6_000_000u64, "assets": 4_000_000u64 },
+            "largestFiles": [{ "path": "lib/arm64-v8a/libapp.so", "size": 5_000_000u64 }],
+            "permissions": ["android.permission.INTERNET"],
+            "signing": { "signed": true }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        dist.join("app-1.1.0.apk.json"),
+        serde_json::to_string(&serde_json::json!({
+            "format": "apk",
+            "platform": "android",
+            "fileName": "app-1.1.0.apk",
+            "versionName": "1.1.0",
+            "fileSize": 12_000_000u64,
+            "uncompressedSize": 19_000_000u64,
+            "sizeBreakdown": { "lib": 8_000_000u64, "assets": 4_000_000u64 },
+            "largestFiles": [{ "path": "lib/arm64-v8a/libapp.so", "size": 7_000_000u64 }],
+            "permissions": ["android.permission.INTERNET", "android.permission.CAMERA"],
+            "signing": { "signed": false }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let (status, project): (StatusCode, Project) = send_json(
+        &router,
+        authed_request(Method::POST, "/projects")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::to_vec(&CreateProjectRequest {
+                    path: project_dir.path().display().to_string(),
+                    name: Some("Analyzer Project".to_string()),
+                })
+                .unwrap(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // 1. Discover dist/ artifacts
+    let (status, listing): (StatusCode, ProjectArtifactsResponse) = send_json(
+        &router,
+        authed_request(Method::GET, &format!("/projects/{}/artifacts", project.id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(listing.discovered.len(), 2);
+    assert!(listing.analyses.is_empty());
+
+    // 2. Reject path traversal outside project root
+    let resp = router
+        .clone()
+        .oneshot(
+            authed_request(
+                Method::POST,
+                &format!("/projects/{}/artifacts/analyze", project.id),
+            )
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::to_vec(&AnalyzeProjectArtifactRequest {
+                    path: Some("../../etc/passwd".to_string()),
+                    analyze_all: false,
+                })
+                .unwrap(),
+            ))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(resp.status().is_client_error());
+
+    // 3. Analyze v1.0.0 and v1.1.0
+    let (status, res1): (StatusCode, AnalyzeProjectArtifactResponse) = send_json(
+        &router,
+        authed_request(
+            Method::POST,
+            &format!("/projects/{}/artifacts/analyze", project.id),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&AnalyzeProjectArtifactRequest {
+                path: Some("dist/app-1.0.0.apk.json".to_string()),
+                analyze_all: false,
+            })
+            .unwrap(),
+        ))
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let base_id = res1.items[0].id.clone();
+
+    let (status, res2): (StatusCode, AnalyzeProjectArtifactResponse) = send_json(
+        &router,
+        authed_request(
+            Method::POST,
+            &format!("/projects/{}/artifacts/analyze", project.id),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&AnalyzeProjectArtifactRequest {
+                path: Some("dist/app-1.1.0.apk.json".to_string()),
+                analyze_all: false,
+            })
+            .unwrap(),
+        ))
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let head_id = res2.items[0].id.clone();
+
+    // 4. Fetch individual analysis detail
+    let (status, detail): (StatusCode, ArtifactAnalysisDetail) = send_json(
+        &router,
+        authed_request(
+            Method::GET,
+            &format!("/projects/{}/artifacts/analyses/{}", project.id, head_id),
+        )
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail.version.as_deref(), Some("1.1.0"));
+    assert_eq!(detail.size_bytes, 12_000_000);
+
+    // 5. Diff base vs head
+    let (status, diff): (StatusCode, ArtifactDiffResponse) = send_json(
+        &router,
+        authed_request(
+            Method::GET,
+            &format!(
+                "/projects/{}/artifacts/diff?base={}&head={}",
+                project.id, base_id, head_id
+            ),
+        )
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(diff.size_delta_bytes, 2_000_000);
+    assert_eq!(diff.size_delta_percent, 20.0);
+    assert_eq!(diff.added_permissions, vec!["android.permission.CAMERA"]);
+    assert!(diff.signing_regression);
+
+    // 6. Delete snapshot -> 204
+    let resp = router
+        .clone()
+        .oneshot(
+            authed_request(
+                Method::DELETE,
+                &format!("/projects/{}/artifacts/analyses/{}", project.id, base_id),
+            )
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 }

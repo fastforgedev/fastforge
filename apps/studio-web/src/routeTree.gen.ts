@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as PProjectIdRouteRouteImport } from './routes/p/$projectId/route'
 import { Route as PProjectIdIndexRouteImport } from './routes/p/$projectId/index'
+import { Route as PProjectIdArtifactsIndexRouteImport } from './routes/p/$projectId/artifacts/index'
 import { Route as PProjectIdRunsIndexRouteImport } from './routes/p/$projectId/runs/index'
 import { Route as PProjectIdRunsRunIdRouteImport } from './routes/p/$projectId/runs/$runId'
 import { Route as PProjectIdSettingsConfigurationRouteImport } from './routes/p/$projectId/settings/configuration'
@@ -37,6 +38,12 @@ const PProjectIdIndexRoute = PProjectIdIndexRouteImport.update({
   path: '/',
   getParentRoute: () => PProjectIdRouteRoute,
 } as any)
+const PProjectIdArtifactsIndexRoute =
+  PProjectIdArtifactsIndexRouteImport.update({
+    id: '/artifacts/',
+    path: '/artifacts/',
+    getParentRoute: () => PProjectIdRouteRoute,
+  } as any)
 const PProjectIdRunsIndexRoute = PProjectIdRunsIndexRouteImport.update({
   id: '/runs/',
   path: '/runs/',
@@ -98,6 +105,7 @@ export interface FileRoutesByFullPath {
   '/p/$projectId/settings/signing': typeof PProjectIdSettingsSigningRoute
   '/p/$projectId/stores/$storeId': typeof PProjectIdStoresStoreIdRoute
   '/p/$projectId/workflows/$workflowId': typeof PProjectIdWorkflowsWorkflowIdRoute
+  '/p/$projectId/artifacts/': typeof PProjectIdArtifactsIndexRoute
   '/p/$projectId/runs/': typeof PProjectIdRunsIndexRoute
   '/p/$projectId/stores/': typeof PProjectIdStoresIndexRoute
   '/p/$projectId/workflows/': typeof PProjectIdWorkflowsIndexRoute
@@ -111,6 +119,7 @@ export interface FileRoutesByTo {
   '/p/$projectId/settings/signing': typeof PProjectIdSettingsSigningRoute
   '/p/$projectId/stores/$storeId': typeof PProjectIdStoresStoreIdRoute
   '/p/$projectId/workflows/$workflowId': typeof PProjectIdWorkflowsWorkflowIdRoute
+  '/p/$projectId/artifacts': typeof PProjectIdArtifactsIndexRoute
   '/p/$projectId/runs': typeof PProjectIdRunsIndexRoute
   '/p/$projectId/stores': typeof PProjectIdStoresIndexRoute
   '/p/$projectId/workflows': typeof PProjectIdWorkflowsIndexRoute
@@ -126,6 +135,7 @@ export interface FileRoutesById {
   '/p/$projectId/settings/signing': typeof PProjectIdSettingsSigningRoute
   '/p/$projectId/stores/$storeId': typeof PProjectIdStoresStoreIdRoute
   '/p/$projectId/workflows/$workflowId': typeof PProjectIdWorkflowsWorkflowIdRoute
+  '/p/$projectId/artifacts/': typeof PProjectIdArtifactsIndexRoute
   '/p/$projectId/runs/': typeof PProjectIdRunsIndexRoute
   '/p/$projectId/stores/': typeof PProjectIdStoresIndexRoute
   '/p/$projectId/workflows/': typeof PProjectIdWorkflowsIndexRoute
@@ -142,6 +152,7 @@ export interface FileRouteTypes {
     | '/p/$projectId/settings/signing'
     | '/p/$projectId/stores/$storeId'
     | '/p/$projectId/workflows/$workflowId'
+    | '/p/$projectId/artifacts/'
     | '/p/$projectId/runs/'
     | '/p/$projectId/stores/'
     | '/p/$projectId/workflows/'
@@ -155,6 +166,7 @@ export interface FileRouteTypes {
     | '/p/$projectId/settings/signing'
     | '/p/$projectId/stores/$storeId'
     | '/p/$projectId/workflows/$workflowId'
+    | '/p/$projectId/artifacts'
     | '/p/$projectId/runs'
     | '/p/$projectId/stores'
     | '/p/$projectId/workflows'
@@ -169,6 +181,7 @@ export interface FileRouteTypes {
     | '/p/$projectId/settings/signing'
     | '/p/$projectId/stores/$storeId'
     | '/p/$projectId/workflows/$workflowId'
+    | '/p/$projectId/artifacts/'
     | '/p/$projectId/runs/'
     | '/p/$projectId/stores/'
     | '/p/$projectId/workflows/'
@@ -200,6 +213,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/p/$projectId/'
       preLoaderRoute: typeof PProjectIdIndexRouteImport
+      parentRoute: typeof PProjectIdRouteRoute
+    }
+    '/p/$projectId/artifacts/': {
+      id: '/p/$projectId/artifacts/'
+      path: '/artifacts'
+      fullPath: '/p/$projectId/artifacts/'
+      preLoaderRoute: typeof PProjectIdArtifactsIndexRouteImport
       parentRoute: typeof PProjectIdRouteRoute
     }
     '/p/$projectId/runs/': {
@@ -276,6 +296,7 @@ interface PProjectIdRouteRouteChildren {
   PProjectIdSettingsSigningRoute: typeof PProjectIdSettingsSigningRoute
   PProjectIdStoresStoreIdRoute: typeof PProjectIdStoresStoreIdRoute
   PProjectIdWorkflowsWorkflowIdRoute: typeof PProjectIdWorkflowsWorkflowIdRoute
+  PProjectIdArtifactsIndexRoute: typeof PProjectIdArtifactsIndexRoute
   PProjectIdRunsIndexRoute: typeof PProjectIdRunsIndexRoute
   PProjectIdStoresIndexRoute: typeof PProjectIdStoresIndexRoute
   PProjectIdWorkflowsIndexRoute: typeof PProjectIdWorkflowsIndexRoute
@@ -289,6 +310,7 @@ const PProjectIdRouteRouteChildren: PProjectIdRouteRouteChildren = {
   PProjectIdSettingsSigningRoute: PProjectIdSettingsSigningRoute,
   PProjectIdStoresStoreIdRoute: PProjectIdStoresStoreIdRoute,
   PProjectIdWorkflowsWorkflowIdRoute: PProjectIdWorkflowsWorkflowIdRoute,
+  PProjectIdArtifactsIndexRoute: PProjectIdArtifactsIndexRoute,
   PProjectIdRunsIndexRoute: PProjectIdRunsIndexRoute,
   PProjectIdStoresIndexRoute: PProjectIdStoresIndexRoute,
   PProjectIdWorkflowsIndexRoute: PProjectIdWorkflowsIndexRoute,

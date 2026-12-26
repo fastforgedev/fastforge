@@ -82,7 +82,27 @@ pub fn routes(route: &mut Router) {
     route.get("/runs/{run_id}/events", runs::stream_run_events);
     route.get("/runs/{run_id}/artifacts", runs::list_run_artifacts);
 
-    // Artifacts
+    // Artifacts & Analyzer Workbench
+    route.get(
+        "/projects/{project_id}/artifacts",
+        artifacts::list_project_artifacts,
+    );
+    route.post(
+        "/projects/{project_id}/artifacts/analyze",
+        artifacts::analyze_project_artifact,
+    );
+    route.get(
+        "/projects/{project_id}/artifacts/analyses/{analysis_id}",
+        artifacts::get_artifact_analysis,
+    );
+    route.delete(
+        "/projects/{project_id}/artifacts/analyses/{analysis_id}",
+        artifacts::delete_artifact_analysis,
+    );
+    route.get(
+        "/projects/{project_id}/artifacts/diff",
+        artifacts::diff_project_artifacts,
+    );
     route.get("/artifacts/{artifact_id}", artifacts::get_artifact);
     route.get(
         "/artifacts/{artifact_id}/content",

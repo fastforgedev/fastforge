@@ -1,4 +1,5 @@
 pub mod app;
+pub mod artifact_analyzer;
 pub mod db;
 pub mod discovery;
 pub mod dto;
