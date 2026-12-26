@@ -41,4 +41,4 @@ Prefer process environment variables for credentials. Do not commit secrets to t
 
 Uploading a build is not the same as releasing it in a store: review submission, staged rollouts, and store metadata are handled by `fastforge appstore`, `fastforge googleplay`, `fastforge appgallery`, and `fastforge msstore`; see [Stores](../stores/README.md).
 
-Use [Local Workflows](../workflows.md) to combine multiple steps.
+Use [Local Workflows](../workflows.md) to combine multiple steps. For desktop auto-update feeds (Sparkle `appcast.xml`, MSIX `.appinstaller`, and `latest.json`), see [Desktop Auto-Update Feeds](update-feeds.md).

@@ -38,7 +38,7 @@ The legacy Dart CLI documentation is available at [legacy.fastforge.dev](https:/
 - [Publisher overview](publishers/README.md)
 - [Object storage](publishers/s3.md) · [fir.im](publishers/fir.md) · [PGYER](publishers/pgyer.md) · [Firebase](publishers/firebase.md)
 - [GitHub](publishers/github.md) · [Gitea](publishers/gitea.md) · [App Store](publishers/appstore.md) · [Google Play](publishers/playstore.md) · [AppGallery](publishers/appgallery.md)
-- [Vercel](publishers/vercel.md) · [APT/Pacman repositories](publishers/repositories.md) · [AUR](publishers/aur.md) · [Custom](publishers/custom.md)
+- [Vercel](publishers/vercel.md) · [APT/Pacman repositories](publishers/repositories.md) · [AUR](publishers/aur.md) · [Desktop Auto-Update Feeds](publishers/update-feeds.md) · [Custom](publishers/custom.md)
 
 ### Stores and Tools
 

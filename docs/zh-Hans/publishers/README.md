@@ -41,4 +41,4 @@ fastforge publish \
 
 上传构建不等于在商店中发布：提交审核、分阶段发布和商店元数据由 `fastforge appstore`、`fastforge googleplay`、`fastforge appgallery` 与 `fastforge msstore` 处理，见[商店](../stores/README.md)。
 
-需要组合多个步骤时，使用[本地工作流](../workflows.md)。
+需要组合多个步骤时，使用[本地工作流](../workflows.md)。桌面端自动更新清单（Sparkle `appcast.xml`、MSIX `.appinstaller` 与通用 `latest.json`）见[桌面端自动更新清单](update-feeds.md)。

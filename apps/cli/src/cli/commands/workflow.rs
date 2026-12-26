@@ -151,6 +151,7 @@ async fn cmd_run(
     engine.register_action(Box::new(FastforgeSetupAction));
     engine.register_action(Box::new(FastforgePackageAction));
     engine.register_action(Box::new(FastforgePublishAction));
+    engine.register_action(Box::new(FastforgeFeedAction));
     let result = engine.run_workflow(&workflow, event, inputs).await?;
 
     print_pretty_summary(&result);
@@ -834,6 +835,185 @@ impl Action for FastforgePublishAction {
     }
 }
 
+/// Built-in action for `fastforgedev/actions/feed` (Sparkle `appcast.xml`,
+/// MSIX `.appinstaller`, and cross-platform `latest.json` generation).
+struct FastforgeFeedAction;
+
+#[async_trait]
+impl Action for FastforgeFeedAction {
+    fn id(&self) -> &'static str {
+        "fastforgedev/actions/feed"
+    }
+
+    fn validate(&self, ctx: &ActionContext) -> Result<(), WorkflowError> {
+        let kind = ctx
+            .inputs
+            .get("type")
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                WorkflowError::Other(
+                    "fastforgedev/actions/feed requires 'type' input (sparkle, appinstaller, or json)"
+                        .to_string(),
+                )
+            })?;
+        if !matches!(
+            kind.as_str(),
+            "sparkle" | "appcast" | "appinstaller" | "json" | "latest"
+        ) {
+            return Err(WorkflowError::Other(format!(
+                "Unsupported feed type '{kind}': expected sparkle, appinstaller, or json"
+            )));
+        }
+        Ok(())
+    }
+
+    async fn run(&self, ctx: &ActionContext) -> Result<ActionOutput, WorkflowError> {
+        let _wd_guard = if let Some(ref wd) = ctx.working_directory {
+            let prev = std::env::current_dir().ok();
+            std::env::set_current_dir(wd).map_err(|e| {
+                WorkflowError::Other(format!("Failed to chdir to {}: {}", wd.display(), e))
+            })?;
+            Some(WorkingDirectoryGuard(prev))
+        } else {
+            None
+        };
+
+        let get = |key: &str| -> Option<String> {
+            ctx.inputs
+                .get(key)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        let flag_on = |key: &str| -> bool { get(key).is_some_and(|v| v == "true" || v == "1") };
+
+        let kind = ctx.inputs["type"].trim().to_ascii_lowercase();
+        let output_path = match kind.as_str() {
+            "sparkle" | "appcast" => {
+                let path = PathBuf::from(get("path").ok_or_else(|| {
+                    WorkflowError::Other("sparkle feed requires 'path'".to_string())
+                })?);
+                let download_url = get("download-url").or_else(|| get("url")).ok_or_else(|| {
+                    WorkflowError::Other("sparkle feed requires 'download-url'".to_string())
+                })?;
+                let output = PathBuf::from(get("output").unwrap_or_else(|| "appcast.xml".into()));
+                super::feed::run_sparkle(&super::feed::SparkleArgs {
+                    path,
+                    download_url,
+                    app_version: get("app-version").or_else(|| get("version")),
+                    build_version: get("build-version"),
+                    short_version: get("short-version"),
+                    output,
+                    title: get("title"),
+                    link: get("link"),
+                    description: get("description"),
+                    language: get("language"),
+                    item_title: get("item-title"),
+                    pub_date: get("pub-date"),
+                    release_notes: get("release-notes"),
+                    release_notes_file: get("release-notes-file").map(PathBuf::from),
+                    release_notes_link: get("release-notes-link"),
+                    min_system_version: get("min-system-version"),
+                    os: get("os"),
+                    channel: get("channel"),
+                    critical: flag_on("critical"),
+                    ed_private_key: get("ed-private-key"),
+                    ed_private_key_file: get("ed-private-key-file").map(PathBuf::from),
+                    merge: get("merge").map(PathBuf::from),
+                    in_place: flag_on("in-place"),
+                    max_items: get("max-items").and_then(|v| v.parse().ok()),
+                })
+                .map_err(|e| WorkflowError::Other(format!("Feed generation failed: {e}")))?
+            }
+            "appinstaller" => {
+                let uri = get("uri").ok_or_else(|| {
+                    WorkflowError::Other("appinstaller feed requires 'uri'".to_string())
+                })?;
+                let package_uri = get("package-uri").ok_or_else(|| {
+                    WorkflowError::Other("appinstaller feed requires 'package-uri'".to_string())
+                })?;
+                let output = PathBuf::from(get("output").ok_or_else(|| {
+                    WorkflowError::Other("appinstaller feed requires 'output'".to_string())
+                })?);
+                let hours = get("hours-between-update-checks")
+                    .map(|v| {
+                        v.parse::<u8>().map_err(|_| {
+                            WorkflowError::Other(
+                                "hours-between-update-checks must be 0..=255".to_string(),
+                            )
+                        })
+                    })
+                    .transpose()?
+                    .unwrap_or(0);
+                super::feed::run_appinstaller(&super::feed::AppInstallerArgs {
+                    path: get("path").map(PathBuf::from),
+                    uri,
+                    package_uri,
+                    output,
+                    name: get("name"),
+                    publisher: get("publisher"),
+                    version: get("version").or_else(|| get("app-version")),
+                    arch: get("arch"),
+                    bundle: flag_on("bundle"),
+                    hours_between_update_checks: hours,
+                    show_prompt: flag_on("show-prompt"),
+                    update_blocks_activation: flag_on("update-blocks-activation"),
+                    no_background_task: flag_on("no-background-task"),
+                    force_update: flag_on("force-update"),
+                })
+                .map_err(|e| WorkflowError::Other(format!("Feed generation failed: {e}")))?
+            }
+            "json" | "latest" => {
+                let version = get("version")
+                    .or_else(|| get("app-version"))
+                    .ok_or_else(|| {
+                        WorkflowError::Other("json feed requires 'version'".to_string())
+                    })?;
+                let output = PathBuf::from(get("output").unwrap_or_else(|| "latest.json".into()));
+                let artifacts: Vec<String> = get("artifacts")
+                    .map(|raw| {
+                        raw.lines()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(ToOwned::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                super::feed::run_latest_json(&super::feed::LatestJsonArgs {
+                    version,
+                    output,
+                    artifacts,
+                    platform: get("platform"),
+                    path: get("path").map(PathBuf::from),
+                    download_url: get("download-url").or_else(|| get("url")),
+                    notes: get("notes").or_else(|| get("release-notes")),
+                    notes_file: get("notes-file").map(PathBuf::from),
+                    release_notes_url: get("release-notes-url"),
+                    channel: get("channel"),
+                    pub_date: get("pub-date"),
+                    ed_private_key: get("ed-private-key"),
+                    ed_private_key_file: get("ed-private-key-file").map(PathBuf::from),
+                    merge: get("merge").map(PathBuf::from),
+                    in_place: flag_on("in-place"),
+                })
+                .map_err(|e| WorkflowError::Other(format!("Feed generation failed: {e}")))?
+            }
+            other => {
+                return Err(WorkflowError::Other(format!(
+                    "Unsupported feed type '{other}'"
+                )));
+            }
+        };
+
+        Ok(ActionOutput {
+            success: true,
+            conclusion: StepConclusion::Success,
+            outputs: HashMap::from([("path".to_string(), output_path.display().to_string())]),
+            artifacts: vec![],
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -845,6 +1025,7 @@ mod tests {
         registry.register(Box::new(FastforgeSetupAction));
         registry.register(Box::new(FastforgePackageAction));
         registry.register(Box::new(FastforgePublishAction));
+        registry.register(Box::new(FastforgeFeedAction));
 
         for uses in [
             "fastforgedev/actions/setup",
@@ -853,6 +1034,8 @@ mod tests {
             "fastforgedev/actions/package@main",
             "fastforgedev/actions/publish",
             "fastforgedev/actions/publish@v1",
+            "fastforgedev/actions/feed",
+            "fastforgedev/actions/feed@v1",
         ] {
             assert!(
                 registry.has_action(registry_name(uses)),

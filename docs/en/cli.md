@@ -25,6 +25,7 @@ Top-level commands:
 | `artifact`      | Upload and download build artifacts via S3 storage |
 | `build`         | Build a project with Flutter Builder               |
 | `doctor`        | Check environment and toolchain readiness          |
+| `feed`          | Generate desktop auto-update feeds (`appcast.xml`, `.appinstaller`, `latest.json`) |
 | `init`          | Initialize `.fastforge` config and workflow files  |
 | `package`       | Build and package a project                        |
 | `publish`       | Publish an existing artifact                       |

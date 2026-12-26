@@ -3,6 +3,7 @@ mod appstore;
 mod aur;
 mod common;
 mod custom;
+pub mod feed;
 mod fir;
 mod firebase;
 mod firebase_hosting;

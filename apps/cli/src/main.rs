@@ -5,7 +5,7 @@ mod config;
 mod utils;
 
 use cli::{
-    AnalyzeArgs, ArtifactArgs, BuildArgs, DoctorArgs, InitArgs, PackageArgs, PublishArgs,
+    AnalyzeArgs, ArtifactArgs, BuildArgs, DoctorArgs, FeedArgs, InitArgs, PackageArgs, PublishArgs,
     ReleaseArgs, StoreArgs, StudioArgs, UpgradeArgs, VersionCheckArgs, WorkflowArgs,
 };
 use fastforge_app_gallery_connect::cli::AppGalleryConnectArgs;
@@ -46,6 +46,11 @@ enum Commands {
     Build(BuildArgs),
     #[command(about = "Check environment and toolchain readiness")]
     Doctor(DoctorArgs),
+    #[command(
+        visible_alias = "appcast",
+        about = "Generate desktop auto-update feeds (Sparkle appcast.xml, MSIX .appinstaller, latest.json)"
+    )]
+    Feed(Box<FeedArgs>),
     #[command(about = "Initialize .fastforge configuration and workflow files")]
     Init(InitArgs),
     #[command(
@@ -162,6 +167,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Commands::Doctor(args) => {
             cli::doctor::execute(args).await?;
+        }
+        Commands::Feed(args) => {
+            cli::feed::execute(args).await?;
         }
         Commands::Init(args) => {
             cli::init::execute(args).await?;

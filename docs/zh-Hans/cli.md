@@ -25,6 +25,7 @@ fastforge [OPTIONS] <COMMAND>
 | `artifact`      | 通过 S3 存储上传和下载构建产物 |
 | `build`         | 使用 Flutter Builder 构建项目 |
 | `doctor`        | 一键检查环境与工具链就绪状态  |
+| `feed`          | 生成桌面端自动更新清单（`appcast.xml`、`.appinstaller`、`latest.json`） |
 | `init`          | 初始化 `.fastforge` 配置与工作流 |
 | `package`       | 构建并打包项目                |
 | `publish`       | 发布现有产物                  |
