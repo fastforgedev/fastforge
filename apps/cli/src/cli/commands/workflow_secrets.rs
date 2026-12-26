@@ -390,45 +390,47 @@ fn rewrite_expr_secrets(
     let mut in_single = false;
     let mut in_double = false;
 
-    while i < bytes.len() {
-        let b = bytes[i];
+    while let Some(ch) = expr[i..].chars().next() {
+        let ch_len = ch.len_utf8();
         if in_single {
-            out.push(b as char);
-            if b == b'\'' {
-                if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
+            out.push(ch);
+            if ch == '\'' {
+                if expr[i + ch_len..].starts_with('\'') {
                     out.push('\'');
-                    i += 2;
+                    i += ch_len + 1;
                     continue;
                 }
                 in_single = false;
             }
-            i += 1;
+            i += ch_len;
             continue;
         }
         if in_double {
-            out.push(b as char);
-            if b == b'\\' && i + 1 < bytes.len() {
-                out.push(bytes[i + 1] as char);
-                i += 2;
+            out.push(ch);
+            if ch == '\\'
+                && let Some(escaped) = expr[i + ch_len..].chars().next()
+            {
+                out.push(escaped);
+                i += ch_len + escaped.len_utf8();
                 continue;
             }
-            if b == b'"' {
+            if ch == '"' {
                 in_double = false;
             }
-            i += 1;
+            i += ch_len;
             continue;
         }
 
-        if b == b'\'' {
+        if ch == '\'' {
             in_single = true;
             out.push('\'');
-            i += 1;
+            i += ch_len;
             continue;
         }
-        if b == b'"' {
+        if ch == '"' {
             in_double = true;
             out.push('"');
-            i += 1;
+            i += ch_len;
             continue;
         }
 
@@ -465,8 +467,8 @@ fn rewrite_expr_secrets(
             }
         }
 
-        out.push(b as char);
-        i += 1;
+        out.push(ch);
+        i += ch_len;
     }
 
     out
@@ -1376,9 +1378,10 @@ pub fn build_store_release_plan(
                             "googleplay".to_string(),
                             "edit".to_string(),
                             "commit".to_string(),
-                            edit_id.to_string(),
                             "--package-name".to_string(),
                             pkg.to_string(),
+                            "--edit-id".to_string(),
+                            edit_id.to_string(),
                         ],
                     });
                 }
@@ -1704,7 +1707,58 @@ jobs:
     }
 
     #[test]
+    fn rewrites_secrets_in_non_ascii_utf8_expressions_without_corruption() {
+        let yaml = r#"
+name: UTF-8 secret test
+on: workflow_dispatch
+jobs:
+  deploy:
+    if: inputs.note != '中文说明' && secrets.TOKEN != ''
+    steps:
+      - name: Non-ASCII literals and text
+        if: >-
+          "发布：${{ secrets.TOKEN }}" != '中文'
+        run: echo "${{ format('版本 {0} / 密钥 {1}', '测试版', secrets.TOKEN) }}" "${{ 中文 && secrets.TOKEN }}"
+"#;
+        let mut wf = WorkflowParser::parse_yaml(yaml, None).unwrap();
+        let mut secrets = WorkflowSecrets::new();
+        secrets.insert("TOKEN", "tok-utf8-secret");
+
+        inject_secrets_into_workflow(&mut wf, &secrets);
+
+        let job = &wf.jobs["deploy"];
+        assert_eq!(
+            job.if_condition.as_deref(),
+            Some("inputs.note != '中文说明' && env.__FASTFORGE_SECRET_TOKEN != ''")
+        );
+        assert_eq!(
+            job.steps[0].if_condition.as_deref(),
+            Some("\"发布：${{ env.__FASTFORGE_SECRET_TOKEN }}\" != '中文'")
+        );
+        let run = job.steps[0].run.as_deref().unwrap();
+        assert!(run.contains("'版本 {0} / 密钥 {1}'"));
+        assert!(run.contains("'测试版'"));
+        assert!(run.contains("env.__FASTFORGE_SECRET_TOKEN"));
+        assert!(run.contains("中文 && env.__FASTFORGE_SECRET_TOKEN"));
+    }
+
+    #[test]
     fn builds_store_release_plans_for_testflight_appstore_and_googleplay() {
+        use clap::Parser;
+
+        let parse_plan = |steps: &[StoreReleaseStep]| {
+            for step in steps {
+                let mut full = vec!["fastforge".to_string()];
+                full.extend(step.argv.iter().cloned());
+                crate::Cli::try_parse_from(&full).unwrap_or_else(|err| {
+                    panic!(
+                        "planned CLI argv `{}` failed clap parsing: {err}",
+                        step.argv.join(" ")
+                    )
+                });
+            }
+        };
+
         let tf_inputs: HashMap<String, String> = [
             ("store", "testflight"),
             ("app", "com.example.app"),
@@ -1718,6 +1772,7 @@ jobs:
         .collect();
         let tf_plan = build_store_release_plan(&tf_inputs).unwrap();
         assert_eq!(tf_plan.len(), 2);
+        parse_plan(&tf_plan);
         assert!(tf_plan[0].argv.windows(2).any(|w| w == ["build", "upload"]));
         assert!(
             tf_plan[1]
@@ -1751,6 +1806,7 @@ jobs:
         .collect();
         let asc_plan = build_store_release_plan(&asc_inputs).unwrap();
         assert_eq!(asc_plan.len(), 1);
+        parse_plan(&asc_plan);
         assert!(
             asc_plan[0]
                 .argv
@@ -1770,6 +1826,7 @@ jobs:
         .collect();
         let gp_plan = build_store_release_plan(&gp_inputs).unwrap();
         assert_eq!(gp_plan.len(), 1);
+        parse_plan(&gp_plan);
         assert!(
             gp_plan[0]
                 .argv
@@ -1777,6 +1834,46 @@ jobs:
                 .any(|w| w == ["bundle", "upload"])
         );
         assert!(gp_plan[0].argv.contains(&"--commit".to_string()));
+
+        let gp_track_inputs: HashMap<String, String> = [
+            ("store", "googleplay"),
+            ("package-name", "com.example.app"),
+            ("track", "production"),
+            ("version-code", "105"),
+            ("edit-id", "edit-99"),
+            ("status", "completed"),
+            ("release-name", "2.1.0"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let gp_track_plan = build_store_release_plan(&gp_track_inputs).unwrap();
+        assert_eq!(gp_track_plan.len(), 2);
+        parse_plan(&gp_track_plan);
+        assert!(
+            gp_track_plan[0]
+                .argv
+                .windows(3)
+                .any(|w| w == ["track", "update", "production"])
+        );
+        assert!(
+            gp_track_plan[1]
+                .argv
+                .windows(2)
+                .any(|w| w == ["edit", "commit"])
+        );
+        assert!(
+            gp_track_plan[1]
+                .argv
+                .windows(2)
+                .any(|w| w == ["--edit-id", "edit-99"])
+        );
+        assert!(
+            gp_track_plan[1]
+                .argv
+                .windows(2)
+                .any(|w| w == ["--package-name", "com.example.app"])
+        );
     }
 
     #[test]
