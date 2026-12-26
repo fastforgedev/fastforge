@@ -45,7 +45,8 @@ fastforge appstore app view com.example.myapp
 ```bash
 fastforge appstore build upload dist/MyApp.ipa \
   --app com.example.myapp \
-  --wait
+  --wait \
+  --timeout 30m
 
 fastforge appstore build upload dist/MyApp.pkg \
   --app com.example.myapp
@@ -57,7 +58,7 @@ fastforge appstore build wait <build-id> --timeout 30m
 
 - 上传通过 `xcrun altool` 执行，因此需要 macOS。`.pkg` 文件按 macOS 应用上传，其他文件按 iOS 应用上传。
 - `build wait` 每 30 秒轮询一次，直到处理状态为 `VALID`；遇到 `FAILED`、`INVALID` 或超时则失败。`--timeout` 默认 `30m`，支持 `m` 或 `s` 后缀；不带后缀的数字按秒计算。
-- `build upload --wait` 使用固定的 30 分钟超时，并等待该应用最近上传的构建。如果新构建尚未出现在列表中，可能会选中旧构建；需要确定时，请先 `build list`，再执行 `build wait <build-id>`。
+- `build upload --wait` 会在上传前先解析 `.ipa` / `.pkg` 中的版本号（`CFBundleShortVersionString`）与 Build 号（`CFBundleVersion`），随后按精确版本与 Build 号轮询 `/v1/builds`，直到本次上传的构建出现且处理状态变为 `VALID`；遇到 `FAILED`、`INVALID` 或超时（`--timeout`，默认 `30m`）则失败。
 - TestFlight 相关能力（查询最新 Build 号、分发、测试组与测试员管理、Beta 审核）见 [TestFlight](#testflight)。
 
 ## TestFlight

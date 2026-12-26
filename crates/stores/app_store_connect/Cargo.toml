@@ -11,10 +11,13 @@ anyhow.workspace = true
 bytes = "1.9"
 chrono = { workspace = true, features = ["alloc", "serde"] }
 clap.workspace = true
+flate2.workspace = true
 futures-core = "0.3"
 jsonwebtoken.workspace = true
 md-5.workspace = true
+plist = "1.7"
 progenitor-client = "0.14.0"
+quick-xml = "0.38"
 reqwest = { workspace = true, features = ["json", "query", "stream", "rustls"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -23,6 +26,10 @@ tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time
 serde_yaml.workspace = true
 unicode-width = "0.2"
 uuid = { version = "1", features = ["v4"] }
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [[bin]]
 name = "fastforge_app_store_connect"
