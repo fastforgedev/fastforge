@@ -1,8 +1,11 @@
+use crate::publisher::checksums::ChecksumSigningOptions;
 use fastforge_core::{
     AppPublisher, PublishConfig, PublishError, PublishProgressCallback, PublishResult,
 };
 
-use super::{S3PublishOptions, optional_value, parse_bool, required_value, upload_artifact};
+use super::{
+    S3PublishOptions, optional_value, parse_bool, required_value, upload_artifact_with_checksums,
+};
 
 pub struct OssPublisher;
 
@@ -38,7 +41,8 @@ impl AppPublisher for OssPublisher {
             .as_deref()
             .ok_or_else(|| PublishError::MissingArgument("artifact_path".to_string()))?;
         let options = build_options(config)?;
-        upload_artifact(&options, artifact_path, on_progress)
+        let checksum_opts = ChecksumSigningOptions::parse(config)?;
+        upload_artifact_with_checksums(&options, artifact_path, &checksum_opts, on_progress)
     }
 }
 

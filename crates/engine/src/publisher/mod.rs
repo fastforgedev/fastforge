@@ -1,6 +1,7 @@
 mod appgallery;
 mod appstore;
 mod aur;
+pub mod checksums;
 mod common;
 mod custom;
 mod fir;

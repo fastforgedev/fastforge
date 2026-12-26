@@ -230,6 +230,14 @@ fastforge publish [OPTIONS]
 | `-t, --targets <TARGET,...>`   | Comma-separated publishing targets (alias `--target`); required |
 | `--app-version <VERSION>`      | App version passed to publishers                           |
 | `--publish-arg <KEY=VALUE>`    | Publisher argument; repeatable                             |
+| `--checksums`                  | Generate/merge and upload `SHA256SUMS.txt` (`github`, `gitea`, `s3`/`minio`/`oss`/`cos`) |
+| `--checksums-name <FILENAME>`  | Custom checksum manifest filename (default: `SHA256SUMS.txt`) |
+| `--sign <cosign\|gpg\|none>`   | Sign checksum manifest (and optionally artifact) with Cosign or GPG |
+| `--sign-artifact`              | Also sign the artifact itself in addition to `SHA256SUMS.txt` |
+| `--cosign-key <KEY>`           | Optional Cosign key path or KMS URI (omit for Sigstore keyless OIDC) |
+| `--cosign-bundle-only`         | Emit only `<file>.bundle` when signing with Cosign         |
+| `--gpg-key <KEY_ID>`           | Optional GPG key ID / fingerprint (`--local-user`)         |
+| `--gpg-no-armor`               | Write binary `.sig` instead of ASCII-armored `.asc` for GPG |
 
 Provider-specific options are also accepted and forwarded to the matching publisher with their prefix stripped (`--github-repo` becomes `repo` for `github`): `--appgallery-app-id`, `--firebase-app`, `--firebase-release-notes[-file]`, `--firebase-testers[-file]`, `--firebase-groups[-file]`, `--firebase-hosting-project-id`, `--github-repo`, `--github-repo-owner`, `--github-repo-name`, `--github-release-title`, `--github-release-draft`, `--github-release-prerelease`, `--minio-endpoint`, `--minio-access-key`, `--minio-secret-key`, `--minio-region`, `--minio-bucket`, `--minio-savekey-prefix`, `--pgyer-*`, `--playstore-package-name`, `--playstore-track`, `--qiniu-bucket`, `--qiniu-bucket-domain`, `--qiniu-savekey-prefix`, `--vercel-org-id` and `--vercel-project-id`. `--firebase-app` is required for the `firebase` target. Publishers read credentials from the environment plus the `variables` in `distribute_options.yaml`.
 

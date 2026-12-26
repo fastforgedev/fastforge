@@ -230,6 +230,14 @@ fastforge publish [OPTIONS]
 | `-t, --targets <TARGET,...>` | 逗号分隔的发布 target（别名 `--target`）；必填 |
 | `--app-version <VERSION>`    | 传给发布器的应用版本                        |
 | `--publish-arg <KEY=VALUE>`  | 发布器参数；可重复                          |
+| `--checksums`                | 生成/增量合并并上传 `SHA256SUMS.txt`（支持 `github`、`gitea`、`s3`/`minio`/`oss`/`cos`） |
+| `--checksums-name <FILENAME>` | 自定义校验文件名（默认：`SHA256SUMS.txt`） |
+| `--sign <cosign\|gpg\|none>` | 使用 Cosign 或 GPG 对校验文件（及可选产物）签名 |
+| `--sign-artifact`            | 在签名 `SHA256SUMS.txt` 的同时对产物本身签名 |
+| `--cosign-key <KEY>`         | 可选 Cosign 密钥路径或 KMS URI（省略则使用 Sigstore 无密钥 OIDC） |
+| `--cosign-bundle-only`       | 使用 Cosign 时仅生成 `<file>.bundle`        |
+| `--gpg-key <KEY_ID>`         | 可选 GPG 密钥 ID / 指纹（`--local-user`）   |
+| `--gpg-no-armor`             | 使用 GPG 时输出二进制 `.sig` 而非 `.asc`    |
 
 同时支持各发布器的专属参数，会去掉前缀后传给对应发布器（例如 `github` 的 `--github-repo` 即 `repo`）：`--appgallery-app-id`、`--firebase-app`、`--firebase-release-notes[-file]`、`--firebase-testers[-file]`、`--firebase-groups[-file]`、`--firebase-hosting-project-id`、`--github-repo`、`--github-repo-owner`、`--github-repo-name`、`--github-release-title`、`--github-release-draft`、`--github-release-prerelease`、`--minio-endpoint`、`--minio-access-key`、`--minio-secret-key`、`--minio-region`、`--minio-bucket`、`--minio-savekey-prefix`、`--pgyer-*`、`--playstore-package-name`、`--playstore-track`、`--qiniu-bucket`、`--qiniu-bucket-domain`、`--qiniu-savekey-prefix`、`--vercel-org-id`、`--vercel-project-id`。发布到 `firebase` 时必须提供 `--firebase-app`。发布器从环境变量以及 `distribute_options.yaml` 的 `variables` 中读取凭证。
 

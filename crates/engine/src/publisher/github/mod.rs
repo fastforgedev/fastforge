@@ -1,6 +1,7 @@
+use crate::publisher::checksums::{ChecksumSigningOptions, prepare_sidecars};
 use crate::publisher::common::{
-    AppVersion, argument, artifact_path, file_body, file_name, http_client, required_env,
-    resolve_app_version, to_publish_error,
+    AppVersion, argument, argument_or_env, artifact_path, file_body, file_name, http_client,
+    required_env, resolve_app_version, to_publish_error,
 };
 use fastforge_core::{
     AppPublisher, PublishConfig, PublishError, PublishProgressCallback, PublishResult,
@@ -17,6 +18,7 @@ pub struct GitHubPublisher;
 const PUBLISHER_NAME: &str = "github";
 const ENV_GITHUB_TOKEN: &str = "GITHUB_TOKEN";
 const ENV_GITHUB_REPOSITORY: &str = "GITHUB_REPOSITORY";
+const ENV_GITHUB_API_BASE: &str = "GITHUB_API_BASE";
 const GITHUB_API_BASE: &str = "https://api.github.com";
 const GITHUB_ACCEPT: &str = "application/vnd.github+json";
 const GITHUB_API_VERSION: &str = "2022-11-28";
@@ -38,6 +40,18 @@ const URI_COMPONENT_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
 struct Release {
     name: Option<String>,
     upload_url: String,
+    #[serde(default)]
+    assets: Vec<ReleaseAsset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReleaseAsset {
+    id: u64,
+    name: String,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    browser_download_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -49,6 +63,7 @@ struct AssetResponse {
 #[derive(Debug, PartialEq, Eq)]
 struct GitHubConfig {
     token: String,
+    api_base: String,
     repository: String,
     /// `None` publishes to the latest release.
     release_title: Option<String>,
@@ -98,8 +113,14 @@ impl GitHubConfig {
             None => release_title.filter(|title| !title.trim().is_empty()),
         };
 
+        let api_base = argument_or_env(config, &["api-base"], &[ENV_GITHUB_API_BASE])
+            .map(|v| v.trim().trim_end_matches('/').to_string())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| GITHUB_API_BASE.to_string());
+
         Ok(Self {
             token,
+            api_base,
             repository,
             release_title,
             release_tag: argument(config, &["release-tag", "github-release-tag"]),
@@ -159,26 +180,60 @@ impl AppPublisher for GitHubPublisher {
         }
         let file_name = file_name(artifact_path)?;
         let github_config = GitHubConfig::parse(config)?;
+        let checksum_opts = ChecksumSigningOptions::parse(config)?;
 
         let client = http_client()?;
-        let upload_url = match &github_config.release_title {
-            None => get_latest_release(&client, &github_config)?.upload_url,
+        let release = match &github_config.release_title {
+            None => get_latest_release(&client, &github_config)?,
             Some(title) => match find_release_by_name(&client, &github_config, title)? {
-                Some(release) => release.upload_url,
-                None => create_release(&client, &github_config, title)?.upload_url,
+                Some(release) => release,
+                None => create_release(&client, &github_config, title)?,
             },
         };
-        if upload_url.is_empty() {
+        if release.upload_url.is_empty() {
             return Err(PublishError::General("Upload url isEmpty".to_string()));
         }
         let download_url = upload_asset(
             &client,
             &github_config.token,
-            &upload_url,
+            &release.upload_url,
             artifact_path,
             &file_name,
             on_progress,
         )?;
+
+        if checksum_opts.is_active() {
+            let existing_checksums = if checksum_opts.checksums {
+                fetch_existing_asset_text(
+                    &client,
+                    &github_config.token,
+                    &release.assets,
+                    &checksum_opts.checksums_name,
+                )?
+            } else {
+                None
+            };
+            let sidecars = prepare_sidecars(
+                Path::new(artifact_path),
+                &checksum_opts,
+                existing_checksums.as_deref(),
+            )?;
+            for sidecar in &sidecars.files {
+                let sidecar_path = sidecar.display().to_string();
+                let sidecar_name = crate::publisher::common::file_name(&sidecar_path)?;
+                if let Some(existing) = release.assets.iter().find(|a| a.name == sidecar_name) {
+                    delete_release_asset(&client, &github_config, existing.id)?;
+                }
+                upload_asset(
+                    &client,
+                    &github_config.token,
+                    &release.upload_url,
+                    &sidecar_path,
+                    &sidecar_name,
+                    None,
+                )?;
+            }
+        }
 
         Ok(PublishResult {
             success: true,
@@ -202,7 +257,7 @@ fn find_release_by_name(
     config: &GitHubConfig,
     title: &str,
 ) -> Result<Option<Release>, PublishError> {
-    let url = format!("{GITHUB_API_BASE}/repos/{}/releases", config.repository);
+    let url = format!("{}/repos/{}/releases", config.api_base, config.repository);
     let response = github_request(client.get(&url), &config.token)
         .send()
         .map_err(to_publish_error)?;
@@ -223,7 +278,7 @@ fn create_release(
     config: &GitHubConfig,
     title: &str,
 ) -> Result<Release, PublishError> {
-    let url = format!("{GITHUB_API_BASE}/repos/{}/releases", config.repository);
+    let url = format!("{}/repos/{}/releases", config.api_base, config.repository);
     let body = json!({
         "tag_name": config.release_tag.as_deref().unwrap_or(title),
         "name": title,
@@ -245,8 +300,8 @@ fn create_release(
 
 fn get_latest_release(client: &Client, config: &GitHubConfig) -> Result<Release, PublishError> {
     let url = format!(
-        "{GITHUB_API_BASE}/repos/{}/releases/latest",
-        config.repository
+        "{}/repos/{}/releases/latest",
+        config.api_base, config.repository
     );
     let response = github_request(client.get(&url), &config.token)
         .send()
@@ -290,6 +345,63 @@ fn upload_asset(
         .browser_download_url
         .filter(|url| !url.is_empty())
         .ok_or_else(|| PublishError::General(format!("Release asset exist [{file_name}]")))
+}
+
+fn fetch_existing_asset_text(
+    client: &Client,
+    token: &str,
+    assets: &[ReleaseAsset],
+    name: &str,
+) -> Result<Option<String>, PublishError> {
+    let Some(asset) = assets.iter().find(|a| a.name == name) else {
+        return Ok(None);
+    };
+    let (url, octet_stream) = match asset.url.as_deref().filter(|u| !u.is_empty()) {
+        Some(api_url) => (api_url, true),
+        None => match asset
+            .browser_download_url
+            .as_deref()
+            .filter(|u| !u.is_empty())
+        {
+            Some(dl) => (dl, false),
+            None => return Ok(None),
+        },
+    };
+    let mut req = client
+        .get(url)
+        .header(AUTHORIZATION, format!("token {token}"))
+        .header(USER_AGENT, "fastforge");
+    if octet_stream {
+        req = req
+            .header(ACCEPT, "application/octet-stream")
+            .header("X-GitHub-Api-Version", GITHUB_API_VERSION);
+    }
+    let response = req.send().map_err(to_publish_error)?;
+    if !response.status().is_success() {
+        return Ok(None);
+    }
+    response.text().map(Some).map_err(to_publish_error)
+}
+
+fn delete_release_asset(
+    client: &Client,
+    config: &GitHubConfig,
+    asset_id: u64,
+) -> Result<(), PublishError> {
+    let url = format!(
+        "{}/repos/{}/releases/assets/{asset_id}",
+        config.api_base, config.repository
+    );
+    let response = github_request(client.delete(&url), &config.token)
+        .send()
+        .map_err(to_publish_error)?;
+    if !response.status().is_success() {
+        let text = response.text().unwrap_or_default();
+        return Err(PublishError::HttpError(format!(
+            "Failed to delete existing GitHub release asset {asset_id}: {text}"
+        )));
+    }
+    Ok(())
 }
 
 pub(crate) fn encode_uri_component(value: &str) -> String {
@@ -369,5 +481,124 @@ mod tests {
             encode_uri_component("my app (1)+beta!~*'.apk"),
             "my%20app%20(1)%2Bbeta!~*'.apk"
         );
+    }
+
+    #[test]
+    fn uploads_and_merges_sha256sums_to_mock_github_release() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+        use std::thread;
+
+        let dir = tempfile::tempdir().unwrap();
+        let artifact = dir.path().join("demo-1.0.0-linux.tar.gz");
+        std::fs::write(&artifact, b"linux release archive").unwrap();
+        let existing_sums = format!("{}  demo-1.0.0-macos.dmg\n", "a".repeat(64));
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}");
+        let base_for_thread = base_url.clone();
+        let uploaded_sums = Arc::new(Mutex::new(String::new()));
+        let uploaded_sums_clone = Arc::clone(&uploaded_sums);
+
+        let handle = thread::spawn(move || {
+            let responses = vec![
+                // 1. GET /repos/owner/repo/releases (existing release with SHA256SUMS.txt)
+                (
+                    200,
+                    json!([{
+                        "name": "v1.0.0",
+                        "upload_url": format!("{base_for_thread}/uploads/releases/1/assets{{?name,label}}"),
+                        "assets": [{
+                            "id": 99,
+                            "name": "SHA256SUMS.txt",
+                            "url": format!("{base_for_thread}/repos/owner/repo/releases/assets/99")
+                        }]
+                    }])
+                    .to_string(),
+                ),
+                // 2. POST upload primary artifact
+                (
+                    201,
+                    r#"{"browser_download_url":"https://github.com/owner/repo/releases/download/v1.0.0/demo-1.0.0-linux.tar.gz"}"#
+                        .to_string(),
+                ),
+                // 3. GET existing SHA256SUMS.txt asset
+                (200, existing_sums),
+                // 4. DELETE old SHA256SUMS.txt asset 99
+                (204, String::new()),
+                // 5. POST upload merged SHA256SUMS.txt
+                (
+                    201,
+                    r#"{"browser_download_url":"https://github.com/owner/repo/releases/download/v1.0.0/SHA256SUMS.txt"}"#
+                        .to_string(),
+                ),
+            ];
+
+            for (idx, (status, body)) in responses.into_iter().enumerate() {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let mut len = 0usize;
+                loop {
+                    let mut h = String::new();
+                    reader.read_line(&mut h).unwrap();
+                    if h == "\r\n" || h.is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = h.split_once(':')
+                        && k.eq_ignore_ascii_case("content-length")
+                    {
+                        len = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut req_body = vec![0u8; len];
+                if len > 0 {
+                    reader.read_exact(&mut req_body).unwrap();
+                }
+                if idx == 3 {
+                    assert!(line.starts_with("DELETE /repos/owner/repo/releases/assets/99 "));
+                }
+                if idx == 4 {
+                    assert!(line.contains("name=SHA256SUMS.txt"));
+                    *uploaded_sums_clone.lock().unwrap() = String::from_utf8(req_body).unwrap();
+                }
+                let resp = format!(
+                    "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+            }
+        });
+
+        let cfg = PublishConfig {
+            app_version: Some("1.0.0".to_string()),
+            artifact_path: Some(artifact.display().to_string()),
+            publish_arguments: Some(
+                [
+                    ("repo".to_string(), "owner/repo".to_string()),
+                    ("api-base".to_string(), base_url),
+                    ("checksums".to_string(), "true".to_string()),
+                ]
+                .into(),
+            ),
+            environment: [(ENV_GITHUB_TOKEN.to_string(), "tok".to_string())].into(),
+        };
+
+        let result = GitHubPublisher::new().publish(cfg, None).unwrap();
+        handle.join().unwrap();
+        assert!(result.success);
+
+        let sums = uploaded_sums.lock().unwrap().clone();
+        assert!(sums.contains("demo-1.0.0-macos.dmg"));
+        assert!(sums.contains("demo-1.0.0-linux.tar.gz"));
+        let linux_line = sums
+            .lines()
+            .find(|l| l.ends_with("  demo-1.0.0-linux.tar.gz"))
+            .unwrap();
+        crate::publisher::checksums::verify_sha256sums(&format!("{linux_line}\n"), dir.path())
+            .unwrap();
     }
 }

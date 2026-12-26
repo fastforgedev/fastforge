@@ -40,7 +40,86 @@ pub struct PublishArgs {
     pub publish_args: Vec<String>,
 
     #[command(flatten)]
+    pub checksums: ChecksumSigningArgs,
+
+    #[command(flatten)]
     pub provider: ProviderArgs,
+}
+
+/// Checksum (`SHA256SUMS.txt`) and cryptographic signing options (`cosign` / `gpg`).
+#[derive(Args, Default)]
+pub struct ChecksumSigningArgs {
+    /// Generate (or merge into) a SHA256SUMS.txt checksum manifest and upload it alongside the artifact.
+    #[arg(long = "checksums", help_heading = "Checksums & Signing")]
+    pub checksums: bool,
+    /// Custom checksum manifest filename (default: SHA256SUMS.txt).
+    #[arg(
+        long = "checksums-name",
+        value_name = "FILENAME",
+        help_heading = "Checksums & Signing"
+    )]
+    pub checksums_name: Option<String>,
+    /// Cryptographic signing tool to use (`cosign`, `gpg`, or `none`).
+    #[arg(
+        long = "sign",
+        value_name = "cosign|gpg|none",
+        help_heading = "Checksums & Signing"
+    )]
+    pub sign: Option<String>,
+    /// Also sign the artifact itself in addition to SHA256SUMS.txt.
+    #[arg(long = "sign-artifact", help_heading = "Checksums & Signing")]
+    pub sign_artifact: bool,
+    /// Optional Cosign key path or KMS URI (omit for Sigstore keyless OIDC signing).
+    #[arg(
+        long = "cosign-key",
+        value_name = "KEY",
+        help_heading = "Checksums & Signing"
+    )]
+    pub cosign_key: Option<String>,
+    /// Emit only `<file>.bundle` when signing with Cosign (skip `.sig`/`.pem`).
+    #[arg(long = "cosign-bundle-only", help_heading = "Checksums & Signing")]
+    pub cosign_bundle_only: bool,
+    /// Optional GPG key ID / fingerprint (`--local-user`).
+    #[arg(
+        long = "gpg-key",
+        value_name = "KEY_ID",
+        help_heading = "Checksums & Signing"
+    )]
+    pub gpg_key: Option<String>,
+    /// Write binary `.sig` instead of ASCII-armored `.asc` when signing with GPG.
+    #[arg(long = "gpg-no-armor", help_heading = "Checksums & Signing")]
+    pub gpg_no_armor: bool,
+}
+
+impl ChecksumSigningArgs {
+    fn to_arguments(&self) -> HashMap<String, String> {
+        let mut args = HashMap::new();
+        if self.checksums {
+            args.insert("checksums".to_string(), "true".to_string());
+        }
+        if let Some(name) = &self.checksums_name {
+            args.insert("checksums-name".to_string(), name.clone());
+        }
+        if let Some(sign) = &self.sign {
+            args.insert("sign".to_string(), sign.clone());
+        }
+        if self.sign_artifact {
+            args.insert("sign-artifact".to_string(), "true".to_string());
+        }
+        if let Some(key) = &self.cosign_key {
+            args.insert("cosign-key".to_string(), key.clone());
+        }
+        if self.cosign_bundle_only {
+            args.insert("cosign-bundle-only".to_string(), "true".to_string());
+        }
+        if let Some(key) = &self.gpg_key {
+            args.insert("gpg-key".to_string(), key.clone());
+        }
+        if self.gpg_no_armor {
+            args.insert("gpg-no-armor".to_string(), "true".to_string());
+        }
+        args
+    }
 }
 
 /// Provider-specific options of the Dart CLI (`command_publish.dart`). They
@@ -349,6 +428,9 @@ pub async fn execute(args: &PublishArgs) -> Result<()> {
     }
 
     let mut publish_arguments = parse_publish_args(&args.publish_args)?;
+    for (key, value) in args.checksums.to_arguments() {
+        publish_arguments.entry(key).or_insert(value);
+    }
     for (key, value) in args.provider.to_arguments() {
         publish_arguments.entry(key).or_insert(value);
     }
@@ -565,5 +647,28 @@ mod tests {
         assert_eq!(resolved["flight-id"], "flt-1");
         assert_eq!(resolved["commit"], "false");
         assert_eq!(resolved["replace-pending"], "true");
+    }
+
+    #[test]
+    fn checksum_and_signing_flags_convert_to_publish_arguments() {
+        let cs = ChecksumSigningArgs {
+            checksums: true,
+            checksums_name: Some("CHECKSUMS.txt".to_string()),
+            sign: Some("cosign".to_string()),
+            sign_artifact: true,
+            cosign_key: Some("env://COSIGN_PRIVATE_KEY".to_string()),
+            cosign_bundle_only: true,
+            gpg_key: None,
+            gpg_no_armor: false,
+        };
+        let args = cs.to_arguments();
+        assert_eq!(args["checksums"], "true");
+        assert_eq!(args["checksums-name"], "CHECKSUMS.txt");
+        assert_eq!(args["sign"], "cosign");
+        assert_eq!(args["sign-artifact"], "true");
+        assert_eq!(args["cosign-key"], "env://COSIGN_PRIVATE_KEY");
+        assert_eq!(args["cosign-bundle-only"], "true");
+        assert!(!args.contains_key("gpg-key"));
+        assert!(!args.contains_key("gpg-no-armor"));
     }
 }

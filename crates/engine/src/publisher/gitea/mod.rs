@@ -1,6 +1,7 @@
 //! Releases on Gitea and its forks Forgejo and Codeberg, which share
 //! Gitea's `/api/v1` release API.
 
+use crate::publisher::checksums::{ChecksumSigningOptions, prepare_sidecars};
 use crate::publisher::common::{
     argument, argument_or_env, artifact_path, file_name, file_part, http_client, required_env,
     resolve_app_version, to_publish_error,
@@ -35,6 +36,15 @@ const MAX_PAGES: usize = 20;
 struct Release {
     id: u64,
     name: Option<String>,
+    #[serde(default)]
+    assets: Vec<ReleaseAsset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReleaseAsset {
+    id: u64,
+    name: String,
+    browser_download_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -147,6 +157,7 @@ impl AppPublisher for GiteaPublisher {
         }
         let file_name = file_name(artifact_path)?;
         let gitea = GiteaConfig::parse(config)?;
+        let sidecar_opts = ChecksumSigningOptions::parse(config)?;
 
         let client = http_client()?;
         let release = match &gitea.release_title {
@@ -164,6 +175,52 @@ impl AppPublisher for GiteaPublisher {
             &file_name,
             on_progress,
         )?;
+
+        if sidecar_opts.is_active() {
+            let existing_checksums = if sidecar_opts.checksums {
+                if let Some(existing) = release
+                    .assets
+                    .iter()
+                    .find(|asset| asset.name == sidecar_opts.checksums_name)
+                {
+                    download_asset_text(&client, &gitea, existing)?
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+
+            let sidecars = prepare_sidecars(
+                Path::new(artifact_path),
+                &sidecar_opts,
+                existing_checksums.as_deref(),
+            )?;
+
+            for sidecar_path in &sidecars.files {
+                let sidecar_name = sidecar_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or_else(|| {
+                        PublishError::General(format!(
+                            "Invalid sidecar file name: {}",
+                            sidecar_path.display()
+                        ))
+                    })?;
+                if let Some(existing) = release.assets.iter().find(|a| a.name == sidecar_name) {
+                    delete_asset(&client, &gitea, release.id, existing.id)?;
+                }
+                let sidecar_path_str = sidecar_path.to_string_lossy();
+                upload_asset(
+                    &client,
+                    &gitea,
+                    release.id,
+                    &sidecar_path_str,
+                    sidecar_name,
+                    None,
+                )?;
+            }
+        }
 
         Ok(PublishResult {
             success: true,
@@ -277,6 +334,52 @@ fn upload_asset(
         .ok_or_else(|| PublishError::General(format!("Gitea returned no URL for [{file_name}]")))
 }
 
+fn download_asset_text(
+    client: &Client,
+    config: &GiteaConfig,
+    asset: &ReleaseAsset,
+) -> Result<Option<String>, PublishError> {
+    let Some(url) = asset
+        .browser_download_url
+        .as_deref()
+        .filter(|u| !u.is_empty())
+    else {
+        return Ok(None);
+    };
+    let response = gitea_request(client.get(url), &config.token)
+        .send()
+        .map_err(to_publish_error)?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !response.status().is_success() {
+        return Err(error_text(
+            &format!("Failed to download existing Gitea asset [{}]", asset.name),
+            response,
+        ));
+    }
+    response.text().map(Some).map_err(to_publish_error)
+}
+
+fn delete_asset(
+    client: &Client,
+    config: &GiteaConfig,
+    release_id: u64,
+    asset_id: u64,
+) -> Result<(), PublishError> {
+    let url = format!("{}/{release_id}/assets/{asset_id}", config.releases_url());
+    let response = gitea_request(client.delete(&url), &config.token)
+        .send()
+        .map_err(to_publish_error)?;
+    if !response.status().is_success() && response.status() != reqwest::StatusCode::NOT_FOUND {
+        return Err(error_text(
+            &format!("Failed to delete existing Gitea asset {asset_id}"),
+            response,
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,5 +441,148 @@ mod tests {
             ("repo", "owner"),
         ]));
         assert!(invalid.unwrap_err().to_string().contains("owner/repo"));
+    }
+
+    #[test]
+    fn uploads_and_merges_sha256sums_to_mock_gitea_release() {
+        use crate::publisher::checksums::compute_sha256_file;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+        use std::thread;
+
+        let dir = tempfile::tempdir().unwrap();
+        let artifact = dir.path().join("demo-linux.AppImage");
+        std::fs::write(&artifact, b"gitea-binary-payload").unwrap();
+        let expected_hash = compute_sha256_file(&artifact).unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}");
+
+        let existing_sums =
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  demo-macos.dmg\n";
+        let state = Arc::new(Mutex::new((false, Vec::<(String, String)>::new())));
+        let server_state = Arc::clone(&state);
+
+        let handle = thread::spawn(move || {
+            for _ in 0..5 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                let mut header_end = None;
+                let mut content_length = 0usize;
+                loop {
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    raw.extend_from_slice(&buf[..n]);
+                    if header_end.is_none()
+                        && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                    {
+                        header_end = Some(pos + 4);
+                        let headers_str = String::from_utf8_lossy(&raw[..pos]);
+                        for line in headers_str.lines() {
+                            if let Some((k, v)) = line.split_once(':')
+                                && k.eq_ignore_ascii_case("content-length")
+                            {
+                                content_length = v.trim().parse().unwrap_or(0);
+                            }
+                        }
+                    }
+                    if let Some(end) = header_end
+                        && raw.len() >= end + content_length
+                    {
+                        break;
+                    }
+                }
+
+                let header_end = header_end.unwrap_or(raw.len());
+                let headers = String::from_utf8_lossy(&raw[..header_end]).to_string();
+                let body = String::from_utf8_lossy(&raw[header_end..]).to_string();
+                let first_line = headers.lines().next().unwrap_or("");
+                let mut parts = first_line.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path = parts.next().unwrap_or("");
+
+                assert!(
+                    headers
+                        .lines()
+                        .any(|l| l.eq_ignore_ascii_case("authorization: token test-gitea-token")),
+                    "missing gitea auth header on {method} {path}: {headers}"
+                );
+
+                let (status, resp_body) = match (method, path) {
+                    ("GET", p) if p.starts_with("/api/v1/repos/owner/app/releases?") => (
+                        "200 OK",
+                        format!(
+                            r#"[{{"id":9,"name":"v1.0.0","assets":[{{"id":77,"name":"SHA256SUMS.txt","browser_download_url":"{base_url}/downloads/SHA256SUMS.txt"}}]}}]"#
+                        ),
+                    ),
+                    ("GET", "/downloads/SHA256SUMS.txt") => ("200 OK", existing_sums.to_string()),
+                    ("DELETE", "/api/v1/repos/owner/app/releases/9/assets/77") => {
+                        server_state.lock().unwrap().0 = true;
+                        ("204 No Content", String::new())
+                    }
+                    ("POST", p) if p.starts_with("/api/v1/repos/owner/app/releases/9/assets?") => {
+                        let name = p.split("name=").nth(1).unwrap_or("").to_string();
+                        server_state
+                            .lock()
+                            .unwrap()
+                            .1
+                            .push((name.clone(), body.clone()));
+                        (
+                            "201 Created",
+                            format!(r#"{{"browser_download_url":"{base_url}/downloads/{name}"}}"#),
+                        )
+                    }
+                    _ => ("404 Not Found", format!("unexpected {method} {path}")),
+                };
+
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                    resp_body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let config = PublishConfig {
+            artifact_path: Some(artifact.to_string_lossy().to_string()),
+            publish_arguments: Some(HashMap::from([
+                ("server".to_string(), format!("http://{addr}")),
+                ("repo".to_string(), "owner/app".to_string()),
+                ("release-title".to_string(), "v1.0.0".to_string()),
+                ("checksums".to_string(), "true".to_string()),
+            ])),
+            environment: HashMap::from([(
+                ENV_GITEA_TOKEN.to_string(),
+                "test-gitea-token".to_string(),
+            )]),
+            ..Default::default()
+        };
+
+        let result = GiteaPublisher::new()
+            .perform_publish(&config, None)
+            .unwrap();
+        handle.join().unwrap();
+
+        assert!(result.success);
+        assert!(result.message.ends_with("/downloads/demo-linux.AppImage"));
+
+        let guard = state.lock().unwrap();
+        assert!(guard.0, "existing SHA256SUMS.txt asset should be deleted");
+        assert_eq!(guard.1.len(), 2);
+        assert_eq!(guard.1[0].0, "demo-linux.AppImage");
+        assert_eq!(guard.1[1].0, "SHA256SUMS.txt");
+        assert!(
+            guard.1[1]
+                .1
+                .contains(&format!("{expected_hash}  demo-linux.AppImage"))
+        );
+        assert!(guard.1[1].1.contains(existing_sums.trim()));
     }
 }

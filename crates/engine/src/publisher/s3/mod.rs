@@ -1,3 +1,4 @@
+use crate::publisher::checksums::{ChecksumSigningOptions, prepare_sidecars};
 use crate::publisher::common::{
     argument_or_env, artifact_path, file_body, file_name, http_client, to_publish_error,
 };
@@ -66,7 +67,8 @@ impl AppPublisher for S3Publisher {
     ) -> Result<PublishResult, PublishError> {
         let artifact_path = artifact_path(config)?;
         let options = S3PublishOptions::from_config(config, Flavor::S3)?;
-        upload_artifact(&options, artifact_path, on_progress)
+        let checksum_opts = ChecksumSigningOptions::parse(config)?;
+        upload_artifact_with_checksums(&options, artifact_path, &checksum_opts, on_progress)
     }
 }
 
@@ -90,7 +92,8 @@ impl AppPublisher for MinioPublisher {
     ) -> Result<PublishResult, PublishError> {
         let artifact_path = artifact_path(config)?;
         let options = S3PublishOptions::from_config(config, Flavor::Minio)?;
-        upload_artifact(&options, artifact_path, on_progress)
+        let checksum_opts = ChecksumSigningOptions::parse(config)?;
+        upload_artifact_with_checksums(&options, artifact_path, &checksum_opts, on_progress)
     }
 }
 
@@ -99,6 +102,8 @@ enum Flavor {
     S3,
     Minio,
 }
+
+const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 fn upload_artifact(
     options: &S3PublishOptions,
@@ -144,6 +149,67 @@ fn upload_artifact(
         success: true,
         message: url,
     })
+}
+
+fn fetch_s3_object_text(
+    options: &S3PublishOptions,
+    key: &str,
+) -> Result<Option<String>, PublishError> {
+    let s3_config = options.to_s3_config();
+    let endpoint = normalize_endpoint(&options.endpoint);
+    let object_path = build_object_path(options.force_path_style, &options.bucket, key);
+    let url = build_object_url(&endpoint, options.force_path_style, &options.bucket, key)
+        .map_err(to_publish_error)?;
+    let signed = sign_request(&s3_config, "GET", &object_path, &[], &[], EMPTY_SHA256)
+        .map_err(to_publish_error)?;
+
+    let client = http_client()?;
+    let mut request = client
+        .get(&url)
+        .header("host", signed.host)
+        .header("x-amz-content-sha256", signed.content_sha256)
+        .header("x-amz-date", signed.amz_date)
+        .header("authorization", signed.authorization);
+    if let Some(session_token) = &signed.security_token {
+        request = request.header("x-amz-security-token", session_token);
+    }
+
+    let response = request.send().map_err(to_publish_error)?;
+    if response.status() == StatusCode::NOT_FOUND || !response.status().is_success() {
+        return Ok(None);
+    }
+    response.text().map(Some).map_err(to_publish_error)
+}
+
+fn upload_artifact_with_checksums(
+    options: &S3PublishOptions,
+    artifact_path: &str,
+    checksum_opts: &ChecksumSigningOptions,
+    on_progress: Option<&PublishProgressCallback>,
+) -> Result<PublishResult, PublishError> {
+    let primary = upload_artifact(options, artifact_path, on_progress)?;
+    if !checksum_opts.is_active() {
+        return Ok(primary);
+    }
+
+    let existing_checksums = if checksum_opts.checksums {
+        let sums_key =
+            compose_object_key(options.key_prefix.as_deref(), &checksum_opts.checksums_name);
+        fetch_s3_object_text(options, &sums_key)?
+    } else {
+        None
+    };
+    let sidecars = prepare_sidecars(
+        Path::new(artifact_path),
+        checksum_opts,
+        existing_checksums.as_deref(),
+    )?;
+    for sidecar in &sidecars.files {
+        let sidecar_str = sidecar.display().to_string();
+        upload_artifact(options, &sidecar_str, None)?;
+    }
+
+    Ok(primary)
 }
 
 struct S3PublishOptions {
@@ -447,5 +513,125 @@ mod tests {
     fn parse_bool_rejects_invalid_value() {
         let error = parse_bool("maybe").expect_err("invalid bool should fail");
         assert_eq!(error.to_string(), "Invalid boolean value: `maybe`");
+    }
+
+    #[test]
+    fn uploads_artifact_and_merges_sha256sums_on_mock_s3() {
+        use crate::publisher::checksums::compute_sha256_file;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+        use std::thread;
+
+        let dir = tempfile::tempdir().unwrap();
+        let artifact = dir.path().join("app-win.exe");
+        std::fs::write(&artifact, b"s3-artifact-bytes").unwrap();
+        let expected_hash = compute_sha256_file(&artifact).unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let existing_sums =
+            "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  app-mac.dmg\n";
+
+        let puts = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let puts_server = Arc::clone(&puts);
+
+        let handle = thread::spawn(move || {
+            for _ in 0..3 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                let mut header_end = None;
+                let mut content_length = 0usize;
+                loop {
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    raw.extend_from_slice(&buf[..n]);
+                    if header_end.is_none()
+                        && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                    {
+                        header_end = Some(pos + 4);
+                        let headers_str = String::from_utf8_lossy(&raw[..pos]);
+                        for line in headers_str.lines() {
+                            if let Some((k, v)) = line.split_once(':')
+                                && k.eq_ignore_ascii_case("content-length")
+                            {
+                                content_length = v.trim().parse().unwrap_or(0);
+                            }
+                        }
+                    }
+                    if let Some(end) = header_end
+                        && raw.len() >= end + content_length
+                    {
+                        break;
+                    }
+                }
+
+                let header_end = header_end.unwrap_or(raw.len());
+                let headers = String::from_utf8_lossy(&raw[..header_end]).to_string();
+                let body = String::from_utf8_lossy(&raw[header_end..]).to_string();
+                let first_line = headers.lines().next().unwrap_or("");
+                let mut parts = first_line.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path = parts.next().unwrap_or("");
+
+                assert!(
+                    headers.lines().any(|l| {
+                        l.to_ascii_lowercase()
+                            .starts_with("authorization: aws4-hmac-sha256 ")
+                    }),
+                    "missing SigV4 auth header on {method} {path}: {headers}"
+                );
+
+                let (status, resp_body) = match (method, path) {
+                    ("PUT", p) => {
+                        puts_server.lock().unwrap().push((p.to_string(), body));
+                        ("200 OK", String::new())
+                    }
+                    ("GET", "/releases/v1/SHA256SUMS.txt") => ("200 OK", existing_sums.to_string()),
+                    _ => ("404 Not Found", format!("unexpected {method} {path}")),
+                };
+
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                    resp_body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let config = PublishConfig {
+            artifact_path: Some(artifact.to_string_lossy().to_string()),
+            publish_arguments: Some(std::collections::HashMap::from([
+                ("endpoint".to_string(), format!("http://{addr}")),
+                ("bucket".to_string(), "releases".to_string()),
+                ("key-prefix".to_string(), "v1".to_string()),
+                ("force-path-style".to_string(), "true".to_string()),
+                ("access-key".to_string(), "AKIAEXAMPLE".to_string()),
+                ("secret-key".to_string(), "SECRETEXAMPLE".to_string()),
+                ("checksums".to_string(), "true".to_string()),
+            ])),
+            ..Default::default()
+        };
+
+        let result = S3Publisher::new().perform_publish(&config, None).unwrap();
+        handle.join().unwrap();
+
+        assert!(result.success);
+        assert!(result.message.ends_with("/releases/v1/app-win.exe"));
+
+        let recorded = puts.lock().unwrap();
+        assert_eq!(recorded.len(), 2);
+        assert_eq!(recorded[0].0, "/releases/v1/app-win.exe");
+        assert_eq!(recorded[0].1, "s3-artifact-bytes");
+        assert_eq!(recorded[1].0, "/releases/v1/SHA256SUMS.txt");
+        assert_eq!(
+            recorded[1].1,
+            format!("{existing_sums}{expected_hash}  app-win.exe\n")
+        );
     }
 }
