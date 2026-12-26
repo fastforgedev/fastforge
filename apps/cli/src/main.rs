@@ -5,8 +5,8 @@ mod config;
 mod utils;
 
 use cli::{
-    AnalyzeArgs, ArtifactArgs, BuildArgs, DoctorArgs, InitArgs, PackageArgs, PublishArgs,
-    ReleaseArgs, StoreArgs, StudioArgs, UpgradeArgs, VersionCheckArgs, WorkflowArgs,
+    AnalyzeArgs, ArtifactArgs, BuildArgs, ChangelogArgs, DoctorArgs, InitArgs, PackageArgs,
+    PublishArgs, ReleaseArgs, StoreArgs, StudioArgs, UpgradeArgs, VersionCheckArgs, WorkflowArgs,
 };
 use fastforge_app_gallery_connect::cli::AppGalleryConnectArgs;
 use fastforge_app_store_connect::cli::AppStoreConnectArgs;
@@ -44,6 +44,8 @@ enum Commands {
     Artifact(ArtifactArgs),
     #[command(about = "Build your project")]
     Build(BuildArgs),
+    #[command(about = "Generate Conventional Changelog notes for Releases and app stores")]
+    Changelog(ChangelogArgs),
     #[command(about = "Check environment and toolchain readiness")]
     Doctor(DoctorArgs),
     #[command(about = "Initialize .fastforge configuration and workflow files")]
@@ -159,6 +161,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Commands::Build(args) => {
             cli::build::execute(args).await?;
+        }
+        Commands::Changelog(args) => {
+            cli::changelog::execute(args).await?;
         }
         Commands::Doctor(args) => {
             cli::doctor::execute(args).await?;
