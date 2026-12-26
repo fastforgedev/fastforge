@@ -97,6 +97,9 @@ pub struct PackageArgs {
     /// The --export-options-plist argument passed 'flutter build'
     #[arg(long = "build-export-options-plist")]
     pub build_export_options_plist: Option<String>,
+    /// The --export-method argument passed to iOS builds (app-store-connect, release-testing, enterprise, debugging)
+    #[arg(long = "build-export-method")]
+    pub build_export_method: Option<String>,
     /// The --dart-define argument(s) passed to 'flutter build'
     /// You may add multiple '--build-dart-define key=value' pairs
     #[arg(long = "build-dart-define", value_name = "foo=bar")]
@@ -147,6 +150,9 @@ impl PackageArgs {
                 "export-options-plist".to_string(),
                 Value::String(value.clone()),
             );
+        }
+        if let Some(value) = &self.build_export_method {
+            build_args.insert("export-method".to_string(), Value::String(value.clone()));
         }
         if !self.build_dart_define.is_empty() {
             let defines = parse_dart_defines(&self.build_dart_define);

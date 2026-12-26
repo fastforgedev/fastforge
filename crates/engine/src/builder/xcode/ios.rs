@@ -1,8 +1,15 @@
+use fastforge_core::signing::apple::provisioning::{
+    ExportMethod, ExportOptionsRequest, ProvisioningError, default_provisioning_profiles_dirs,
+    discover_bundle_ids_from_xcarchive, discover_bundle_ids_from_xcodeproj,
+    generate_export_options, installed_code_signing_identity_sha1s, scan_provisioning_profiles,
+};
 use fastforge_core::{AppBuilder, BuildConfig, BuildError, BuildResult, Platform};
 use glob::glob;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::SystemTime;
+use tempfile::NamedTempFile;
 
 use super::helpers::{extract_optional_str, extract_str, run};
 
@@ -152,8 +159,6 @@ impl IOSXcodeAppBuilder {
         }
 
         let config = BuildConfig::new(arguments);
-        self.builder.validate_arguments(&config)?;
-
         let project = extract_str(&config, "project")?.to_string();
         let scheme = extract_str(&config, "scheme")?.to_string();
         let configuration = extract_optional_str(&config, "configuration")
@@ -169,6 +174,37 @@ impl IOSXcodeAppBuilder {
         let export_method = extract_optional_str(&config, "export-method");
         let export_options_plist = extract_optional_str(&config, "export-options-plist");
         let xcconfig = extract_optional_str(&config, "xcconfig-override");
+
+        let parsed_export_method = export_method
+            .map(|raw| {
+                raw.parse::<ExportMethod>()
+                    .map_err(|e| BuildError::InvalidArgument(e.to_string()))
+            })
+            .transpose()?;
+
+        // When no explicit ExportOptions.plist was supplied, try auto-generating
+        // one from installed provisioning profiles BEFORE archiving so expired
+        // profiles or missing local private keys fail fast.
+        let pre_archive_export_options = if export_options_plist.is_none() {
+            let dirs = default_provisioning_profiles_dirs();
+            let identities = installed_code_signing_identity_sha1s();
+            resolve_xcode_export_options(
+                &discover_bundle_ids_from_xcodeproj(Path::new(&project), Some(&configuration)),
+                parsed_export_method,
+                &dirs,
+                identities.as_deref(),
+                SystemTime::now(),
+            )?
+        } else {
+            None
+        };
+
+        if export_options_plist.is_none()
+            && export_method.is_none()
+            && pre_archive_export_options.is_none()
+        {
+            self.builder.validate_arguments(&config)?;
+        }
 
         // Ensure directories exist
         if let Some(parent) = archive_path.parent() {
@@ -238,15 +274,55 @@ impl IOSXcodeAppBuilder {
             export_path.to_string_lossy().to_string(),
         ];
 
+        // Keep any generated temporary ExportOptions.plist alive through exportArchive.
+        let _temp_plist_guard: Option<NamedTempFile>;
+
         if let Some(plist) = export_options_plist {
+            _temp_plist_guard = None;
             export_args.push("-exportOptionsPlist".to_string());
             export_args.push(plist.to_string());
-        } else if let Some(method) = export_method {
-            export_args.push("-exportOptionsPlist".to_string());
-            // Generate a temporary export options plist
-            let tmp_plist = std::env::temp_dir().join("fastforge_export_options.plist");
-            let plist_content = format!(
-                r#"<?xml version="1.0" encoding="UTF-8"?>
+        } else {
+            // Re-discover bundle IDs from the actual .xcarchive so any dynamic
+            // $(...) xcconfig macros and embedded PlugIns/*.appex extensions are
+            // guaranteed to be matched.
+            let archive_bundle_ids = discover_bundle_ids_from_xcarchive(&archive_path);
+            let dirs = default_provisioning_profiles_dirs();
+            let identities = installed_code_signing_identity_sha1s();
+            let generated = if !archive_bundle_ids.is_empty() {
+                resolve_xcode_export_options(
+                    &archive_bundle_ids,
+                    parsed_export_method,
+                    &dirs,
+                    identities.as_deref(),
+                    SystemTime::now(),
+                )?
+            } else {
+                pre_archive_export_options
+            };
+
+            if let Some(generated) = generated {
+                let temp = generated.write_temp_file().map_err(|e| {
+                    BuildError::Io(format!("Failed to write export options plist: {e}"))
+                })?;
+                eprintln!(
+                    "[fastforge] Generated temporary ExportOptions.plist (method={}, teamID={}, profiles={})",
+                    generated.method,
+                    generated.team_id,
+                    generated.provisioning_profiles.len()
+                );
+                export_args.push("-exportOptionsPlist".to_string());
+                export_args.push(temp.path().to_string_lossy().to_string());
+                _temp_plist_guard = Some(temp);
+            } else if let Some(method) = export_method {
+                let mut temp = tempfile::Builder::new()
+                    .prefix("fastforge-export-options-")
+                    .suffix(".plist")
+                    .tempfile()
+                    .map_err(|e| {
+                        BuildError::Io(format!("Failed to create export options plist: {e}"))
+                    })?;
+                let plist_content = format!(
+                    r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -257,12 +333,19 @@ impl IOSXcodeAppBuilder {
 </dict>
 </plist>
 "#,
-                method
-            );
-            std::fs::write(&tmp_plist, &plist_content).map_err(|e| {
-                BuildError::Io(format!("Failed to write export options plist: {}", e))
-            })?;
-            export_args.push(tmp_plist.to_string_lossy().to_string());
+                    method
+                );
+                std::io::Write::write_all(&mut temp, plist_content.as_bytes()).map_err(|e| {
+                    BuildError::Io(format!("Failed to write export options plist: {e}"))
+                })?;
+                export_args.push("-exportOptionsPlist".to_string());
+                export_args.push(temp.path().to_string_lossy().to_string());
+                _temp_plist_guard = Some(temp);
+            } else {
+                return Err(BuildError::InvalidArgument(
+                    "Missing `export-method` or `export-options-plist` build argument, and no matching installed provisioning profiles were found.".to_string(),
+                ));
+            }
         }
 
         let export_cmd_str = format!("xcodebuild {}", export_args.join(" "));
@@ -290,6 +373,40 @@ impl IOSXcodeAppBuilder {
         Ok(self
             .builder
             .build_result(config, output_directory, output_files, duration))
+    }
+}
+
+/// Attempts to auto-generate `ExportOptions.plist` from installed profiles for
+/// the discovered iOS Bundle IDs.
+///
+/// - Expired matching profiles, missing local private keys, and conflicting
+///   Team IDs always return an immediate `Err(BuildError::InvalidArgument)`.
+/// - When no matching profiles are installed and `export_method` IS specified,
+///   returns `Ok(None)` so automatic signing fallback can proceed.
+/// - When no matching profiles are installed and `export_method` is NOT
+///   specified, returns `Err` when profiles were expected for discovered bundle
+///   IDs (or `Ok(None)` if no bundle IDs could be parsed yet).
+fn resolve_xcode_export_options(
+    bundle_ids: &[String],
+    export_method: Option<ExportMethod>,
+    profiles_dirs: &[PathBuf],
+    available_identities: Option<&[String]>,
+    now: SystemTime,
+) -> Result<Option<fastforge_core::signing::GeneratedExportOptions>, BuildError> {
+    if bundle_ids.is_empty() {
+        return Ok(None);
+    }
+    let profiles = scan_provisioning_profiles(profiles_dirs);
+    let mut request = ExportOptionsRequest::new(Platform::IOS, bundle_ids.to_vec());
+    request.export_method = export_method;
+    request.searched_dirs = profiles_dirs.to_vec();
+    request.now = now;
+
+    match generate_export_options(&request, &profiles, available_identities) {
+        Ok(generated) => Ok(Some(generated)),
+        Err(ProvisioningError::NoMatchingProfile { .. }) if export_method.is_some() => Ok(None),
+        Err(ProvisioningError::NoMatchingProfile { .. }) if profiles.is_empty() => Ok(None),
+        Err(err) => Err(BuildError::InvalidArgument(err.to_string())),
     }
 }
 
@@ -344,5 +461,130 @@ mod tests {
         assert!(IOSXcodeBuilder.matches(&Platform::IOS, Some("ios-xcode")));
         assert!(!IOSXcodeBuilder.matches(&Platform::IOS, Some("ipa")));
         assert!(!IOSXcodeBuilder.matches(&Platform::MacOS, Some("ios-xcode")));
+    }
+
+    #[test]
+    fn xcode_export_options_matches_multi_target_and_rejects_expired_or_missing_key() {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::STANDARD;
+        use sha1::{Digest, Sha1};
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let profiles_dir = tmp.path().join("profiles");
+        std::fs::create_dir_all(&profiles_dir).unwrap();
+
+        let cert = b"xcode-dist-cert";
+        let cert_sha1 = {
+            let mut hex = String::new();
+            for b in Sha1::digest(cert) {
+                hex.push_str(&format!("{b:02X}"));
+            }
+            hex
+        };
+        let cert_b64 = STANDARD.encode(cert);
+        let write_profile = |file: &str, name: &str, uuid: &str, app_id: &str, exp: &str| {
+            let xml = format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>Name</key><string>{name}</string>
+  <key>UUID</key><string>{uuid}</string>
+  <key>TeamIdentifier</key><array><string>TEAMXYZ123</string></array>
+  <key>ApplicationIdentifierPrefix</key><array><string>TEAMXYZ123</string></array>
+  <key>Platform</key><array><string>iOS</string></array>
+  <key>ExpirationDate</key><date>{exp}</date>
+  <key>DeveloperCertificates</key><array><data>{cert_b64}</data></array>
+  <key>Entitlements</key><dict>
+    <key>application-identifier</key><string>{app_id}</string>
+    <key>get-task-allow</key><false/>
+  </dict>
+</dict></plist>"#
+            );
+            std::fs::write(profiles_dir.join(file), xml).unwrap();
+        };
+
+        let now = UNIX_EPOCH + Duration::from_secs(1_780_272_000);
+
+        // Empty profiles directory with explicit export-method returns Ok(None) for automatic signing fallback.
+        let bundle_ids = vec![
+            "com.example.ios".to_string(),
+            "com.example.ios.Widget".to_string(),
+        ];
+        assert!(
+            resolve_xcode_export_options(
+                &bundle_ids,
+                Some(ExportMethod::AppStoreConnect),
+                std::slice::from_ref(&profiles_dir),
+                Some(std::slice::from_ref(&cert_sha1)),
+                now,
+            )
+            .unwrap()
+            .is_none()
+        );
+
+        // Install valid main + extension profiles.
+        write_profile(
+            "main.mobileprovision",
+            "Example iOS AppStore",
+            "UUID-1",
+            "TEAMXYZ123.com.example.ios",
+            "2027-06-01T00:00:00Z",
+        );
+        write_profile(
+            "widget.mobileprovision",
+            "Example Widget AppStore",
+            "UUID-2",
+            "TEAMXYZ123.com.example.ios.Widget",
+            "2027-06-01T00:00:00Z",
+        );
+
+        let generated = resolve_xcode_export_options(
+            &bundle_ids,
+            None,
+            std::slice::from_ref(&profiles_dir),
+            Some(std::slice::from_ref(&cert_sha1)),
+            now,
+        )
+        .unwrap()
+        .expect("should auto-generate ExportOptions.plist");
+        assert_eq!(generated.method, ExportMethod::AppStoreConnect);
+        assert_eq!(generated.team_id, "TEAMXYZ123");
+        assert_eq!(
+            generated.provisioning_profiles["com.example.ios"],
+            "Example iOS AppStore"
+        );
+        assert_eq!(
+            generated.provisioning_profiles["com.example.ios.Widget"],
+            "Example Widget AppStore"
+        );
+
+        // Missing local private key fails fast.
+        let err = resolve_xcode_export_options(
+            &bundle_ids,
+            Some(ExportMethod::AppStoreConnect),
+            std::slice::from_ref(&profiles_dir),
+            Some(&[]),
+            now,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("private key"), "{err}");
+
+        // Overwrite widget profile with an expired one -> fails fast before archive.
+        write_profile(
+            "widget.mobileprovision",
+            "Example Widget Expired",
+            "UUID-2",
+            "TEAMXYZ123.com.example.ios.Widget",
+            "2025-01-01T00:00:00Z",
+        );
+        let err = resolve_xcode_export_options(
+            &bundle_ids,
+            Some(ExportMethod::AppStoreConnect),
+            std::slice::from_ref(&profiles_dir),
+            Some(std::slice::from_ref(&cert_sha1)),
+            now,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("expired"), "{err}");
     }
 }

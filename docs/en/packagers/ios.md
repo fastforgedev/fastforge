@@ -17,9 +17,20 @@ Both paths require export configuration, except for an unsigned Flutter IPA. Xco
 
 ### Build a signed IPA for TestFlight
 
-On a Mac with Xcode, configure signing for your app target using your Apple Developer team and the app's registered bundle ID. Save the [export options plist](#signing) in your project (for example, `ExportOptions.plist` or `ios/ExportOptions.plist`). For TestFlight, use the App Store Connect export method and your team's signing settings.
+When matching provisioning profiles and signing certificates are already installed on the macOS build machine (under `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` or `~/Library/MobileDevice/Provisioning Profiles/`, or `FASTFORGE_PROVISIONING_PROFILES_DIR`), Fastforge automatically scans them, matches the main app and any embedded App Extensions, validates that profiles are not expired and that a matching private key exists in Keychain, and generates a temporary `ExportOptions.plist` for you:
 
-From the project root, run:
+```bash
+fastforge package --platform ios --targets ipa
+```
+
+To select a specific distribution method when multiple profiles are installed, pass `--build-export-method` (`app-store-connect`, `release-testing`, `enterprise`, or `debugging`; legacy `app-store`, `ad-hoc`, and `development` are also accepted):
+
+```bash
+fastforge package --platform ios --targets ipa \
+  --build-export-method release-testing
+```
+
+You can also pass an explicit `ExportOptions.plist` (for example, `ios/ExportOptions.plist`) to bypass automatic generation:
 
 ```bash
 fastforge package --targets ipa \
@@ -58,7 +69,7 @@ Signing is done by Xcode while exporting the archive, so it is configured in the
 </plist>
 ```
 
-`method` is `app-store-connect`, `release-testing` (ad hoc), `enterprise`, or `debugging` (`app-store`, `ad-hoc`, and `development` on Xcode before 15.3). The signing certificate and profiles must be installed on the build machine; in CI, import the certificate into a temporary keychain and copy the profiles to `~/Library/MobileDevice/Provisioning Profiles/` before running Fastforge.
+`method` is `app-store-connect`, `release-testing` (ad hoc), `enterprise`, or `debugging` (`app-store`, `ad-hoc`, and `development` on Xcode before 15.3). The signing certificate and profiles must be installed on the build machine; in CI, import the certificate into a temporary keychain and copy the profiles to `~/Library/MobileDevice/Provisioning Profiles/` (or `~/Library/Developer/Xcode/UserData/Provisioning Profiles/`, or set `FASTFORGE_PROVISIONING_PROFILES_DIR`) before running Fastforge. When `--build-export-options-plist` is omitted, Fastforge auto-generates this plist from the installed profiles and fails before building if a matched profile is expired or its certificate private key is missing from Keychain.
 
 Package an Xcode project through a workflow:
 
