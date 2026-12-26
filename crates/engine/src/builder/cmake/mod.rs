@@ -16,7 +16,8 @@ use serde_json::{Map, Value};
 
 use crate::builder::desktop_staging::{
     DesktopAppMeta, bool_flag, is_desktop_supported_on_current_platform, normalized_architecture,
-    stage_desktop_binary, stage_desktop_directory,
+    sign_macos_bundle_if_configured, stage_desktop_binary_without_signing,
+    stage_desktop_directory_without_signing,
 };
 use crate::builder::xcode::helpers::{extract_optional_str, run};
 
@@ -446,6 +447,15 @@ impl CMakeAppBuilder {
             )?;
         }
 
+        // 6. Sign the staged macOS `.app` bundle AFTER `macdeployqt` completes
+        //    so framework copying and `install_name_tool` rpath rewrites never
+        //    invalidate the code signature.
+        if platform == Platform::MacOS
+            && let Some(app_bundle) = output_files.first()
+        {
+            sign_macos_bundle_if_configured(app_bundle, &config, environment.as_ref())?;
+        }
+
         let duration_ms = start.elapsed().as_millis();
         Ok((
             BuildResult {
@@ -480,7 +490,7 @@ fn stage_cmake_output(
         && let Some(app_bundle) =
             find_macos_app_bundle(&project.binary_name, build_dir, &build_type, install_prefix)
     {
-        return stage_desktop_directory(
+        return stage_desktop_directory_without_signing(
             platform,
             meta,
             &app_bundle,
@@ -508,7 +518,7 @@ fn stage_cmake_output(
         } else {
             prefix.to_path_buf()
         };
-        return stage_desktop_directory(
+        return stage_desktop_directory_without_signing(
             platform,
             meta,
             &source_dir,
@@ -520,7 +530,7 @@ fn stage_cmake_output(
     }
 
     let binary = locate_cmake_binary(platform, &project.binary_name, build_dir, &build_type)?;
-    stage_desktop_binary(
+    stage_desktop_binary_without_signing(
         platform,
         meta,
         &binary,
@@ -745,5 +755,45 @@ install(TARGETS QtStudio RUNTIME DESTINATION bin)
         let err = CMakeAppBuilder::configure_arguments(&project, Path::new("build"), &config)
             .unwrap_err();
         assert!(err.to_string().contains("defines"));
+    }
+
+    #[test]
+    fn stage_cmake_output_defers_macos_signing_until_after_qt_deploy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("CMakeLists.txt");
+        std::fs::write(&path, "project(Demo VERSION 1.0.0)\n").unwrap();
+
+        let build_dir = dir.path().join("build");
+        let app_src = build_dir.join("Demo.app/Contents/MacOS");
+        std::fs::create_dir_all(&app_src).unwrap();
+        std::fs::write(app_src.join("Demo"), b"binary").unwrap();
+
+        // Configure a bogus `sign-identity`; if `stage_cmake_output` ran
+        // `codesign` eagerly before `macdeployqt`, this call would fail.
+        let mut args = Map::new();
+        args.insert(
+            "sign-identity".into(),
+            json!("Developer ID Application: Nonexistent Test Identity"),
+        );
+        let config = BuildConfig::new(args);
+        let project = CMakeProject::load(&path, &config).unwrap();
+        let meta = project.desktop_meta();
+        let staging_dir = dir.path().join("staging");
+
+        let outputs = stage_cmake_output(
+            Platform::MacOS,
+            &project,
+            &meta,
+            &build_dir,
+            None,
+            &staging_dir,
+            &config,
+            &ProjectSettings::default(),
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(outputs, vec![staging_dir.join("Demo.app")]);
+        assert!(staging_dir.join("Demo.app/Contents/MacOS/Demo").is_file());
     }
 }

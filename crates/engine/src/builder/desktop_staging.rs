@@ -145,6 +145,57 @@ pub fn stage_desktop_binary_with_defaults(
     defaults: &DesktopStagingDefaults,
     environment: Option<&HashMap<String, String>>,
 ) -> Result<Vec<PathBuf>, BuildError> {
+    stage_desktop_binary_inner(
+        platform,
+        meta,
+        binary_path,
+        staging_dir,
+        config,
+        settings,
+        defaults,
+        environment,
+        true,
+    )
+}
+
+/// Like [`stage_desktop_binary`], but defers macOS `codesign` so callers that
+/// mutate the staged `.app` bundle (such as `macdeployqt`) can invoke
+/// [`sign_macos_bundle_if_configured`] afterwards.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn stage_desktop_binary_without_signing(
+    platform: Platform,
+    meta: &DesktopAppMeta,
+    binary_path: &Path,
+    staging_dir: &Path,
+    config: &BuildConfig,
+    settings: &ProjectSettings,
+    environment: Option<&HashMap<String, String>>,
+) -> Result<Vec<PathBuf>, BuildError> {
+    stage_desktop_binary_inner(
+        platform,
+        meta,
+        binary_path,
+        staging_dir,
+        config,
+        settings,
+        &DesktopStagingDefaults::default(),
+        environment,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stage_desktop_binary_inner(
+    platform: Platform,
+    meta: &DesktopAppMeta,
+    binary_path: &Path,
+    staging_dir: &Path,
+    config: &BuildConfig,
+    settings: &ProjectSettings,
+    defaults: &DesktopStagingDefaults,
+    environment: Option<&HashMap<String, String>>,
+    sign_macos: bool,
+) -> Result<Vec<PathBuf>, BuildError> {
     if staging_dir.exists() {
         std::fs::remove_dir_all(staging_dir).map_err(|e| {
             BuildError::Io(format!(
@@ -176,6 +227,7 @@ pub fn stage_desktop_binary_with_defaults(
                 defaults,
                 &resources,
                 environment,
+                sign_macos,
             )?;
             Ok(vec![app_bundle])
         }
@@ -220,6 +272,54 @@ pub fn stage_desktop_directory(
     config: &BuildConfig,
     settings: &ProjectSettings,
     environment: Option<&HashMap<String, String>>,
+) -> Result<Vec<PathBuf>, BuildError> {
+    stage_desktop_directory_inner(
+        platform,
+        meta,
+        source_dir,
+        staging_dir,
+        config,
+        settings,
+        environment,
+        true,
+    )
+}
+
+/// Like [`stage_desktop_directory`], but defers macOS `codesign` so callers
+/// that mutate the staged `.app` bundle (such as `macdeployqt`) can invoke
+/// [`sign_macos_bundle_if_configured`] afterwards.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn stage_desktop_directory_without_signing(
+    platform: Platform,
+    meta: &DesktopAppMeta,
+    source_dir: &Path,
+    staging_dir: &Path,
+    config: &BuildConfig,
+    settings: &ProjectSettings,
+    environment: Option<&HashMap<String, String>>,
+) -> Result<Vec<PathBuf>, BuildError> {
+    stage_desktop_directory_inner(
+        platform,
+        meta,
+        source_dir,
+        staging_dir,
+        config,
+        settings,
+        environment,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stage_desktop_directory_inner(
+    platform: Platform,
+    meta: &DesktopAppMeta,
+    source_dir: &Path,
+    staging_dir: &Path,
+    config: &BuildConfig,
+    settings: &ProjectSettings,
+    environment: Option<&HashMap<String, String>>,
+    sign_macos: bool,
 ) -> Result<Vec<PathBuf>, BuildError> {
     if !source_dir.is_dir() {
         return Err(BuildError::ArtifactNotFound(format!(
@@ -268,7 +368,9 @@ pub fn stage_desktop_directory(
                     })?;
                     copy_resources(&resources, &resources_dir)?;
                 }
-                sign_macos_bundle_if_configured(&dest, config, environment)?;
+                if sign_macos {
+                    sign_macos_bundle_if_configured(&dest, config, environment)?;
+                }
                 dest
             } else {
                 let app_bundle = staging_dir.join(format!("{display_name}.app"));
@@ -298,7 +400,9 @@ pub fn stage_desktop_directory(
                 )?;
                 std::fs::write(contents_dir.join("Info.plist"), plist_content)
                     .map_err(|e| BuildError::Io(format!("Failed to write Info.plist: {e}")))?;
-                sign_macos_bundle_if_configured(&app_bundle, config, environment)?;
+                if sign_macos {
+                    sign_macos_bundle_if_configured(&app_bundle, config, environment)?;
+                }
                 app_bundle
             };
             Ok(vec![app_bundle])
@@ -323,7 +427,7 @@ pub fn stage_desktop_directory(
     }
 }
 
-fn sign_macos_bundle_if_configured(
+pub(crate) fn sign_macos_bundle_if_configured(
     app_bundle: &Path,
     config: &BuildConfig,
     environment: Option<&HashMap<String, String>>,
@@ -371,6 +475,7 @@ fn assemble_macos_app_bundle(
     defaults: &DesktopStagingDefaults,
     resources: &[ResourceEntry],
     environment: Option<&HashMap<String, String>>,
+    sign_macos: bool,
 ) -> Result<PathBuf, BuildError> {
     let display_name = settings
         .display_name
@@ -413,7 +518,9 @@ fn assemble_macos_app_bundle(
     std::fs::write(contents_dir.join("Info.plist"), plist_content)
         .map_err(|e| BuildError::Io(format!("Failed to write Info.plist: {e}")))?;
 
-    sign_macos_bundle_if_configured(&app_bundle, config, environment)?;
+    if sign_macos {
+        sign_macos_bundle_if_configured(&app_bundle, config, environment)?;
+    }
 
     Ok(app_bundle)
 }
