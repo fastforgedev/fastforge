@@ -27,7 +27,7 @@ pub enum GooglePlayConsoleCommand {
     Edit(EditArgs),
     #[command(about = "Upload Android App Bundles")]
     Bundle(BundleArgs),
-    #[command(about = "List and update tracks")]
+    #[command(about = "List, update, promote, halt, resume, and complete tracks")]
     Track(TrackArgs),
     #[command(about = "Manage your app's store listing and track data (metadata)")]
     Catalog(CatalogArgs),
