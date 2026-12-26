@@ -1131,8 +1131,10 @@ dependencies = [
  "serde_json",
  "serde_urlencoded",
  "serde_yaml",
+ "tempfile",
  "tokio",
  "unicode-width",
+ "zip",
 ]
 
 [[package]]

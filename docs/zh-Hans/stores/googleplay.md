@@ -2,7 +2,7 @@
 
 [English](../../en/stores/googleplay.md) | 简体中文
 
-`fastforge googleplay` 直接操作 Google Play Developer API，覆盖应用校验、edit、AAB 上传、track 和 catalog。
+`fastforge googleplay` 直接操作 Google Play Developer API，覆盖应用校验、edit、AAB 上传、混淆映射与 Native 调试符号上传、track 和 catalog。
 
 ## 认证
 
@@ -55,13 +55,38 @@ fastforge googleplay bundle upload dist/app-release.aab \
   --package-name com.example.myapp \
   --track internal \
   --release-name '1.0.0 (1)' \
+  --mapping build/app/outputs/mapping/release/mapping.txt \
+  --native-symbols build/app/outputs/native-debug-symbols/release/native-debug-symbols.zip \
   --commit
 ```
 
 - 只接受 `.aab` 文件。
-- 未指定 `--edit-id` 时会新建 edit；未指定 `--commit` 时该 edit 保持未提交状态，输出中会包含 edit ID。
+- 未指定 `--edit-id` 时会新建 edit（上传失败时会自动清理）；未指定 `--commit` 时该 edit 保持未提交状态，输出中会包含 edit ID。
 - 未指定 `--track` 时只上传 bundle，不会分配到任何 track。
+- 可通过 `--mapping`（别名 `--proguard-mapping`）附带上传 ProGuard/R8 `mapping.txt`（`proguard`），通过 `--native-symbols`（别名 `--debug-symbols`）附带上传 Native 调试符号 `.zip` 或目录（`nativeCode`，传入目录时会自动打包为 ZIP），在同一 edit 中关联到刚上传的 `versionCode`。
 - `--status` 默认 `completed`；`--release-name` 默认使用去掉 `.aab` 扩展名的 AAB 文件名。
+
+## 混淆映射与 Native 调试符号表
+
+为已有 `versionCode` 单独上传 ProGuard/R8 混淆映射或 Native 调试符号表（调用 `edits.deobfuscationfiles.upload`）：
+
+```bash
+fastforge googleplay deobfuscation upload build/app/outputs/mapping/release/mapping.txt \
+  --package-name com.example.myapp \
+  --version-code 42 \
+  --commit
+
+fastforge googleplay deobfuscation upload build/app/outputs/native-debug-symbols/release/native-debug-symbols.zip \
+  --package-name com.example.myapp \
+  --version-code 42 \
+  --type nativeCode \
+  --commit
+```
+
+- `deobfuscation` 支持别名 `symbols` 和 `symbol`。
+- `--type` 支持 `proguard`（别名 `mapping`）和 `nativeCode`（别名 `native`、`native-code`）。省略时会自动根据路径推断：`.txt`/`.map` 为 `proguard`，`.zip` 或目录为 `nativeCode`。
+- 为 `nativeCode` 传入目录时，会自动在内存中将其打包为 ZIP 上传（忽略隐藏的点文件）。
+- `--edit-id` 可选；未指定时会新建 edit（上传失败自动删除），传入 `--commit` 可立即提交 edit。
 
 ## Track
 

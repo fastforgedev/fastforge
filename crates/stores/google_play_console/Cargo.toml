@@ -21,6 +21,10 @@ serde_yaml.workspace = true
 serde_urlencoded = "0.7"
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "fs"] }
 unicode-width = "0.2"
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [[bin]]
 name = "fastforge_google_play_console"

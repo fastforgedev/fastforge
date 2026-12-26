@@ -11,7 +11,10 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::fs::File;
-use std::path::Path;
+use std::io::{Cursor, Write};
+use std::path::{Path, PathBuf};
+use zip::CompressionMethod;
+use zip::write::SimpleFileOptions;
 
 pub struct PlayStorePublisher;
 
@@ -43,6 +46,16 @@ impl AppPublisher for PlayStorePublisher {
         let artifact_path = artifact_path(config)?;
         ensure_bundle_extension(artifact_path)?;
         let publish_config = PlayStoreConfig::from_config(config)?;
+        let mapping_bytes = publish_config
+            .mapping_file
+            .as_deref()
+            .map(|path| prepare_symbol_payload(Path::new(path), "proguard"))
+            .transpose()?;
+        let native_symbols_bytes = publish_config
+            .native_symbols
+            .as_deref()
+            .map(|path| prepare_symbol_payload(Path::new(path), "nativeCode"))
+            .transpose()?;
         let credentials = ServiceAccountCredentials::from_file(&publish_config.credentials_file)?;
         let client = http_client()?;
         let access_token = fetch_access_token(&client, &credentials)?;
@@ -56,6 +69,29 @@ impl AppPublisher for PlayStorePublisher {
             artifact_path,
             on_progress,
         )?;
+
+        if let Some(bytes) = mapping_bytes {
+            upload_deobfuscation_file(
+                &client,
+                &access_token,
+                &publish_config.package_name,
+                &edit_id,
+                version_code,
+                "proguard",
+                bytes,
+            )?;
+        }
+        if let Some(bytes) = native_symbols_bytes {
+            upload_deobfuscation_file(
+                &client,
+                &access_token,
+                &publish_config.package_name,
+                &edit_id,
+                version_code,
+                "nativeCode",
+                bytes,
+            )?;
+        }
 
         if let Some(track) = publish_config.track.as_deref().filter(|t| !t.is_empty()) {
             let release_name = build_release_name(artifact_path, app_version.as_deref());
@@ -91,6 +127,8 @@ struct PlayStoreConfig {
     credentials_file: String,
     package_name: String,
     track: Option<String>,
+    mapping_file: Option<String>,
+    native_symbols: Option<String>,
 }
 
 impl PlayStoreConfig {
@@ -108,11 +146,29 @@ impl PlayStoreConfig {
             "PlayStore package name",
         )?;
         let track = optional_value(config, &["track", "playstore-track"], &[]);
+        let mapping_file = optional_value(
+            config,
+            &["mapping", "proguard-mapping", "playstore-mapping"],
+            &[],
+        )
+        .filter(|value| !value.trim().is_empty());
+        let native_symbols = optional_value(
+            config,
+            &[
+                "native-symbols",
+                "debug-symbols",
+                "playstore-native-symbols",
+            ],
+            &[],
+        )
+        .filter(|value| !value.trim().is_empty());
 
         Ok(Self {
             credentials_file,
             package_name,
             track,
+            mapping_file,
+            native_symbols,
         })
     }
 }
@@ -369,10 +425,175 @@ fn required_value(
         .ok_or_else(|| PublishError::MissingArgument(field_name.to_string()))
 }
 
+fn upload_deobfuscation_file(
+    client: &Client,
+    access_token: &str,
+    package_name: &str,
+    edit_id: &str,
+    version_code: i64,
+    file_type: &str,
+    bytes: Vec<u8>,
+) -> Result<(), PublishError> {
+    let url = format!(
+        "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/{package_name}/edits/{edit_id}/apks/{version_code}/deobfuscationFiles/{file_type}?uploadType=media"
+    );
+    let response = client
+        .post(url)
+        .bearer_auth(access_token)
+        .header("content-type", "application/octet-stream")
+        .body(bytes)
+        .send()
+        .map_err(to_publish_error)?;
+    if !response.status().is_success() {
+        let status = response.status();
+        return Err(PublishError::HttpError(format!(
+            "Failed to upload PlayStore `{file_type}` symbols for versionCode {version_code}: status={}{}",
+            status,
+            error_detail(response)
+        )));
+    }
+    Ok(())
+}
+
+fn prepare_symbol_payload(path: &Path, file_type: &str) -> Result<Vec<u8>, PublishError> {
+    if !path.exists() {
+        return Err(PublishError::General(format!(
+            "PlayStore `{file_type}` symbol path does not exist: {}",
+            path.display()
+        )));
+    }
+    if file_type == "nativeCode" && path.is_dir() {
+        return zip_symbols_directory(path);
+    }
+    if !path.is_file() {
+        return Err(PublishError::General(format!(
+            "PlayStore `{file_type}` symbol path must be a regular file: {}",
+            path.display()
+        )));
+    }
+    if file_type == "nativeCode"
+        && path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_none_or(|ext| !ext.eq_ignore_ascii_case("zip"))
+    {
+        return Err(PublishError::General(format!(
+            "PlayStore `nativeCode` symbol file must be a `.zip` archive (or directory): {}",
+            path.display()
+        )));
+    }
+    let bytes = std::fs::read(path).map_err(to_publish_error)?;
+    if bytes.is_empty() {
+        return Err(PublishError::General(format!(
+            "PlayStore `{file_type}` symbol file is empty: {}",
+            path.display()
+        )));
+    }
+    Ok(bytes)
+}
+
+fn zip_symbols_directory(dir: &Path) -> Result<Vec<u8>, PublishError> {
+    let mut files = Vec::new();
+    collect_symbol_files(dir, dir, &mut files)?;
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    if files.is_empty() {
+        return Err(PublishError::General(format!(
+            "PlayStore native symbols directory contains no files: {}",
+            dir.display()
+        )));
+    }
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for (relative_name, full_path) in files {
+        writer
+            .start_file(&relative_name, options)
+            .map_err(to_publish_error)?;
+        let data = std::fs::read(&full_path).map_err(to_publish_error)?;
+        writer.write_all(&data).map_err(to_publish_error)?;
+    }
+    let cursor = writer.finish().map_err(to_publish_error)?;
+    Ok(cursor.into_inner())
+}
+
+fn collect_symbol_files(
+    root: &Path,
+    current: &Path,
+    out: &mut Vec<(String, PathBuf)>,
+) -> Result<(), PublishError> {
+    let mut entries = std::fs::read_dir(current)
+        .map_err(to_publish_error)?
+        .collect::<std::io::Result<Vec<_>>>()
+        .map_err(to_publish_error)?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        if path.is_dir() {
+            collect_symbol_files(root, &path, out)?;
+        } else if path.is_file() {
+            let rel = path.strip_prefix(root).map_err(to_publish_error)?;
+            let rel_posix = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            out.push((rel_posix, path));
+        }
+    }
+    Ok(())
+}
+
 fn optional_value(
     config: &PublishConfig,
     argument_keys: &[&str],
     env_keys: &[&str],
 ) -> Option<String> {
     argument_or_env(config, argument_keys, env_keys)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn parses_mapping_and_native_symbols_config() {
+        let mut publish_arguments = HashMap::new();
+        publish_arguments.insert("credentials-file".to_string(), "sa.json".to_string());
+        publish_arguments.insert("package-name".to_string(), "com.example.app".to_string());
+        publish_arguments.insert("mapping".to_string(), "build/mapping.txt".to_string());
+        publish_arguments.insert(
+            "native-symbols".to_string(),
+            "build/native-debug-symbols.zip".to_string(),
+        );
+        let cfg = PlayStoreConfig::from_config(&PublishConfig {
+            publish_arguments: Some(publish_arguments),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(cfg.mapping_file.as_deref(), Some("build/mapping.txt"));
+        assert_eq!(
+            cfg.native_symbols.as_deref(),
+            Some("build/native-debug-symbols.zip")
+        );
+    }
+
+    #[test]
+    fn prepares_proguard_and_zips_native_symbol_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let mapping = dir.path().join("mapping.txt");
+        std::fs::write(&mapping, b"com.example.Main -> a:\n").unwrap();
+        assert_eq!(
+            prepare_symbol_payload(&mapping, "proguard").unwrap(),
+            b"com.example.Main -> a:\n"
+        );
+
+        let syms = dir.path().join("symbols");
+        std::fs::create_dir_all(syms.join("arm64-v8a")).unwrap();
+        std::fs::write(syms.join("arm64-v8a").join("libapp.so"), b"ELF").unwrap();
+        let zipped = prepare_symbol_payload(&syms, "nativeCode").unwrap();
+        assert_eq!(&zipped[0..2], b"PK");
+    }
 }
