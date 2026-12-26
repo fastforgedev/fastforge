@@ -1,6 +1,7 @@
 pub mod app;
 pub mod bundle;
 pub mod dmg;
+pub mod pkg;
 
 mod asar;
 mod components;
@@ -10,3 +11,4 @@ mod techstack;
 
 pub use app::MacOSAppAnalyzer;
 pub use dmg::MacOSDmgAnalyzer;
+pub use pkg::MacOSPkgAnalyzer;

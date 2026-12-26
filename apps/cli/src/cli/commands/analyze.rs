@@ -2,7 +2,8 @@ use anyhow::{Result, anyhow};
 use clap::{Args, ValueEnum};
 use fastforge_engine::analyzer::{
     AnalyzeConfig, AndroidAabAnalyzer, AndroidApkAnalyzer, AppAnalyzer, IOSIpaAnalyzer,
-    MacOSAppAnalyzer, MacOSDmgAnalyzer,
+    LinuxAppImageAnalyzer, LinuxDebAnalyzer, LinuxRpmAnalyzer, MacOSAppAnalyzer, MacOSDmgAnalyzer,
+    MacOSPkgAnalyzer, OhosAppAnalyzer, OhosHapAnalyzer, WindowsExeAnalyzer, WindowsMsixAnalyzer,
 };
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -10,9 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Artifact formats the analyzers understand. `.app` is a directory rather
-/// than a file, which is why scanning has to know about it too.
-const SUPPORTED_EXTENSIONS: &[&str] = &["apk", "aab", "ipa", "dmg", "app"];
+/// Artifact formats the analyzers understand. `.app` can be either a macOS
+/// bundle directory or an OpenHarmony App Pack file, so scanning accepts both.
+const SUPPORTED_EXTENSIONS: &[&str] = &[
+    "apk", "aab", "ipa", "dmg", "pkg", "app", "msix", "exe", "deb", "rpm", "appimage", "hap",
+];
 
 /// Guards against walking a pathological directory tree forever.
 const MAX_SCAN_DEPTH: usize = 16;
@@ -188,7 +191,15 @@ fn analyze_artifact(path: &Path) -> Result<Value> {
         Some("aab") => AndroidAabAnalyzer::new().analyze(config)?,
         Some("ipa") => IOSIpaAnalyzer::new().analyze(config)?,
         Some("dmg") => MacOSDmgAnalyzer::new().analyze(config)?,
-        Some("app") => MacOSAppAnalyzer::new().analyze(config)?,
+        Some("pkg") => MacOSPkgAnalyzer::new().analyze(config)?,
+        Some("app") if path.is_dir() => MacOSAppAnalyzer::new().analyze(config)?,
+        Some("app") => OhosAppAnalyzer::new().analyze(config)?,
+        Some("msix") => WindowsMsixAnalyzer::new().analyze(config)?,
+        Some("exe") => WindowsExeAnalyzer::new().analyze(config)?,
+        Some("deb") => LinuxDebAnalyzer::new().analyze(config)?,
+        Some("rpm") => LinuxRpmAnalyzer::new().analyze(config)?,
+        Some("appimage") => LinuxAppImageAnalyzer::new().analyze(config)?,
+        Some("hap") => OhosHapAnalyzer::new().analyze(config)?,
         Some(extension) => return Err(anyhow!("Unsupported file extension: .{}", extension)),
         None => return Err(anyhow!("Unable to determine file extension")),
     };
@@ -338,9 +349,10 @@ fn is_artifact(path: &Path) -> bool {
     if !SUPPORTED_EXTENSIONS.contains(&extension.as_str()) {
         return false;
     }
-    // `.app` is a bundle directory; every other format is a plain file.
+    // `.app` is either a macOS bundle directory or an OpenHarmony App Pack file;
+    // every other format is a plain file.
     if extension == "app" {
-        path.is_dir()
+        path.is_dir() || path.is_file()
     } else {
         path.is_file()
     }
@@ -411,5 +423,214 @@ mod tests {
         assert!(!html.contains("</script><img"));
         // One block for the data, one for the page's own script.
         assert_eq!(html.matches("<script").count(), 2);
+    }
+
+    #[test]
+    fn discovers_and_dispatches_all_desktop_and_ohos_formats() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+
+        // 1. MSIX
+        {
+            let file = std::fs::File::create(root.join("demo.msix")).unwrap();
+            let mut z = zip::ZipWriter::new(file);
+            z.start_file("AppxManifest.xml", SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(
+                br#"<Package><Identity Name="com.example.win" Publisher="CN=Test" Version="1.0.0.0" ProcessorArchitecture="x64"/><Properties><DisplayName>WinApp</DisplayName></Properties></Package>"#,
+            )
+            .unwrap();
+            z.finish().unwrap();
+        }
+
+        // 2. EXE (minimal PE32+)
+        {
+            let mut exe = vec![0u8; 0x200];
+            exe[0..2].copy_from_slice(b"MZ");
+            exe[60..64].copy_from_slice(&0x80u32.to_le_bytes());
+            exe[0x80..0x84].copy_from_slice(b"PE\0\0");
+            exe[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes());
+            exe[0x94..0x96].copy_from_slice(&240u16.to_le_bytes());
+            exe[0x98..0x9A].copy_from_slice(&0x020Bu16.to_le_bytes());
+            std::fs::write(root.join("demo.exe"), exe).unwrap();
+        }
+
+        // 3. DEB (uncompressed control.tar inside GNU ar)
+        {
+            let ctrl = b"Package: demo-deb\nVersion: 1.0.0\nArchitecture: amd64\n";
+            let mut tar = vec![0u8; 512];
+            tar[..9].copy_from_slice(b"./control");
+            tar[100..107].copy_from_slice(b"0000644");
+            let size_octal = format!("{:011o}", ctrl.len());
+            tar[124..135].copy_from_slice(size_octal.as_bytes());
+            tar[136..147].copy_from_slice(b"00000000000");
+            tar[148..156].copy_from_slice(b"        ");
+            tar[156] = b'0';
+            let chksum: u32 = tar.iter().map(|&b| b as u32).sum();
+            let chksum_str = format!("{:06o}\0 ", chksum);
+            tar[148..156].copy_from_slice(chksum_str.as_bytes());
+            tar.extend_from_slice(ctrl);
+            while !tar.len().is_multiple_of(512) {
+                tar.push(0);
+            }
+            tar.extend_from_slice(&[0u8; 1024]);
+
+            let ar_member = |name: &str, data: &[u8]| {
+                let mut out = format!(
+                    "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+                    name,
+                    0,
+                    0,
+                    0,
+                    "100644",
+                    data.len()
+                )
+                .into_bytes();
+                out.extend_from_slice(data);
+                if !data.len().is_multiple_of(2) {
+                    out.push(b'\n');
+                }
+                out
+            };
+            let mut deb = b"!<arch>\n".to_vec();
+            deb.extend_from_slice(&ar_member("debian-binary", b"2.0\n"));
+            deb.extend_from_slice(&ar_member("control.tar", &tar));
+            std::fs::write(root.join("demo.deb"), deb).unwrap();
+        }
+
+        // 4. RPM
+        {
+            let mut rpm = vec![0u8; 96];
+            rpm[0..4].copy_from_slice(&[0xED, 0xAB, 0xEE, 0xDB]);
+            rpm.extend_from_slice(&[0x8E, 0xAD, 0xE8, 0x01, 0, 0, 0, 0]);
+            rpm.extend_from_slice(&0u32.to_be_bytes());
+            rpm.extend_from_slice(&0u32.to_be_bytes());
+            let store = b"demo-rpm\x001.0.0\x00x86_64\x00";
+            rpm.extend_from_slice(&[0x8E, 0xAD, 0xE8, 0x01, 0, 0, 0, 0]);
+            rpm.extend_from_slice(&3u32.to_be_bytes());
+            rpm.extend_from_slice(&(store.len() as u32).to_be_bytes());
+            for (tag, off) in [(1000u32, 0u32), (1001, 9), (1022, 15)] {
+                rpm.extend_from_slice(&tag.to_be_bytes());
+                rpm.extend_from_slice(&6u32.to_be_bytes());
+                rpm.extend_from_slice(&off.to_be_bytes());
+                rpm.extend_from_slice(&1u32.to_be_bytes());
+            }
+            rpm.extend_from_slice(store);
+            std::fs::write(root.join("demo.rpm"), rpm).unwrap();
+        }
+
+        // 5. AppImage (case-insensitive extension)
+        {
+            let mut ai = vec![0u8; 64];
+            ai[0..4].copy_from_slice(&[0x7f, b'E', b'L', b'F']);
+            ai[4] = 2;
+            ai[5] = 1;
+            ai[8..11].copy_from_slice(&[0x41, 0x49, 0x02]);
+            ai[16..18].copy_from_slice(&2u16.to_le_bytes());
+            ai[18..20].copy_from_slice(&0x3Eu16.to_le_bytes());
+            ai.extend_from_slice(b"[Desktop Entry]\nName=DemoAI\nX-AppImage-Version=1.0.0\n\0");
+            std::fs::write(root.join("Demo.AppImage"), ai).unwrap();
+        }
+
+        // 6. macOS PKG (XAR with stored RFC 1950 zlib TOC)
+        {
+            let info = r#"<pkg-info identifier="com.example.pkg" version="1.0.0" install-location="/Applications"/>"#;
+            let toc = format!(
+                "<xar><toc><file id=\"1\"><name>PackageInfo</name><type>file</type><data><offset>0</offset><length>{}</length><size>{}</size><encoding style=\"application/octet-stream\"/></data></file></toc></xar>",
+                info.len(),
+                info.len()
+            );
+            let toc_bytes = toc.as_bytes();
+            let mut comp = vec![0x78u8, 0x01, 0x01];
+            let len = toc_bytes.len() as u16;
+            comp.extend_from_slice(&len.to_le_bytes());
+            comp.extend_from_slice(&(!len).to_le_bytes());
+            comp.extend_from_slice(toc_bytes);
+            let (mut s1, mut s2) = (1u32, 0u32);
+            for &b in toc_bytes {
+                s1 = (s1 + b as u32) % 65521;
+                s2 = (s2 + s1) % 65521;
+            }
+            comp.extend_from_slice(&((s2 << 16) | s1).to_be_bytes());
+
+            let mut pkg = b"xar!".to_vec();
+            pkg.extend_from_slice(&28u16.to_be_bytes());
+            pkg.extend_from_slice(&1u16.to_be_bytes());
+            pkg.extend_from_slice(&(comp.len() as u64).to_be_bytes());
+            pkg.extend_from_slice(&(toc_bytes.len() as u64).to_be_bytes());
+            pkg.extend_from_slice(&1u32.to_be_bytes());
+            pkg.extend_from_slice(&comp);
+            pkg.extend_from_slice(info.as_bytes());
+            std::fs::write(root.join("demo.pkg"), pkg).unwrap();
+        }
+
+        // 7. OpenHarmony HAP
+        {
+            let file = std::fs::File::create(root.join("entry.hap")).unwrap();
+            let mut z = zip::ZipWriter::new(file);
+            z.start_file("module.json", SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(br#"{"app":{"bundleName":"com.example.ohos","versionName":"1.0.0","versionCode":1},"module":{"name":"entry","type":"entry"}}"#)
+                .unwrap();
+            z.finish().unwrap();
+        }
+
+        // 8. OpenHarmony APP (regular file, distinct from macOS .app directory)
+        {
+            let file = std::fs::File::create(root.join("release.app")).unwrap();
+            let mut z = zip::ZipWriter::new(file);
+            z.start_file("pack.info", SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(br#"{"summary":{"app":{"bundleName":"com.example.ohos","version":{"code":1,"name":"1.0.0"}}}}"#)
+                .unwrap();
+            z.finish().unwrap();
+        }
+
+        let discovered = discover(&[root.to_string_lossy().into_owned()]).unwrap();
+        assert_eq!(discovered.len(), 8);
+
+        let analyses = analyze_all(&discovered).unwrap();
+        let payload = full_payload(&analyses);
+        assert_eq!(payload["artifactCount"], 8);
+        assert!(payload.get("failures").is_none(), "{payload:?}");
+
+        let formats: Vec<String> = payload["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                format!(
+                    "{}:{}",
+                    a["platform"].as_str().unwrap(),
+                    a["format"].as_str().unwrap()
+                )
+            })
+            .collect();
+        for expected in [
+            "windows:msix",
+            "windows:exe",
+            "linux:deb",
+            "linux:rpm",
+            "linux:appimage",
+            "macos:pkg",
+            "ohos:hap",
+            "ohos:app",
+        ] {
+            assert!(
+                formats.contains(&expected.to_string()),
+                "missing {expected} in {formats:?}"
+            );
+        }
+
+        let html = render_report(&Value::Object(payload));
+        assert!(html.contains("com.example.win"));
+        assert!(html.contains("com.example.pkg"));
+        assert!(html.contains("com.example.ohos"));
+        assert!(html.contains("demo-deb"));
+        assert!(html.contains("demo-rpm"));
+        assert!(html.contains("DemoAI"));
     }
 }
