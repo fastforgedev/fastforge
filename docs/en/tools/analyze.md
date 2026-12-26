@@ -261,6 +261,37 @@ export BUNDLETOOL=/path/to/bundletool.jar
 fastforge analyze dist/app-release.aab
 ```
 
+## Export SBOM (`analyze sbom`)
+
+`fastforge analyze sbom <path>` generates a standards-compliant Software Bill of
+Materials (SBOM) in **CycloneDX 1.5 JSON** or **SPDX 2.3 JSON** from either a
+package artifact or a pre-generated analysis JSON report:
+
+```bash
+# CycloneDX 1.5 JSON (default)
+fastforge analyze sbom dist/app-release.aab --output app.cdx.json
+
+# SPDX 2.3 JSON (inferred from *.spdx.json or explicit --format spdx)
+fastforge analyze sbom analysis.json --format spdx --supplier "Acme Corp" --output app.spdx.json
+```
+
+### Extracted Components
+
+Fastforge maps analyzed dependencies into Package URLs (`purl`) automatically:
+
+- Android Maven coordinates (`techStack.dependencies` / `libraries`) -> `pkg:maven/<group>/<artifact>@<version>`
+- Flutter plugins (`techStack.flutter.plugins`) -> `pkg:pub/<plugin>`
+- Electron runtime and `app.asar` npm dependencies (`techStack.electron`) -> `pkg:npm/<package>@<version>`
+- Apple embedded frameworks, libraries, plug-ins, extensions and third-party SDKs -> `pkg:generic/apple/<name>` (use `--include-system-frameworks` to include OS system frameworks)
+- Native shared libraries (`.so` / `.dll`) and Linux package dependencies (`debian.depends` / `rpm.requires`) -> `pkg:generic/native/<name>`, `pkg:deb/...`, `pkg:rpm/...`
+
+| Option                        | Effect                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------ |
+| `--format <cyclonedx\|spdx>`  | SBOM format (`cdx` alias for `cyclonedx`; inferred for `*.spdx.json`, else `cyclonedx`) |
+| `-o, --output <FILE>`         | Write the SBOM JSON to a file instead of stdout                                      |
+| `--supplier <NAME>`           | Record the organization / supplier name in SBOM metadata                             |
+| `--include-system-frameworks` | Include Apple OS system frameworks in the exported component inventory               |
+
 ## CI Usage
 
 ```bash
