@@ -244,8 +244,11 @@ pub fn resolve_artifact_inside_project(project_root: &Path, raw: &str) -> ApiRes
 /// and normalizes its metadata, size breakdown, top-20 largest files, tech stack,
 /// embedded components, permissions, and signing status.
 pub fn analyze_artifact(project_root: &Path, target: &Path) -> ApiResult<NormalizedAnalysis> {
+    let canonical_root =
+        std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_path_buf());
     let rel_path = target
-        .strip_prefix(project_root)
+        .strip_prefix(&canonical_root)
+        .or_else(|_| target.strip_prefix(project_root))
         .unwrap_or(target)
         .components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
@@ -488,20 +491,22 @@ pub fn normalize_analyzer_json(
         .or_else(|| str_at(inner, &["version"]))
         .or_else(|| str_at(inner, &["shortVersion"]))
         .or_else(|| str_at(&raw, &["version"]));
-    let build_number = str_at(inner, &["versionCode"])
-        .or_else(|| str_at(inner, &["buildNumber"]))
-        .or_else(|| {
-            inner
-                .get("versionCode")
-                .and_then(Value::as_i64)
-                .map(|v| v.to_string())
-        });
+    let build_number = str_or_int_at(inner, &["buildNumber"])
+        .or_else(|| str_or_int_at(inner, &["versionCode"]))
+        .or_else(|| str_or_int_at(&raw, &["buildNumber"]))
+        .or_else(|| str_or_int_at(&raw, &["versionCode"]));
 
-    let size_bytes = u64_at(&raw, &["fileSize"])
+    let size_bytes = u64_at(&raw, &["sizeBytes"])
+        .or_else(|| u64_at(&raw, &["fileSize"]))
         .or_else(|| u64_at(&raw, &["size"]))
         .or_else(|| u64_at(&raw, &["packageSize"]))
+        .or_else(|| u64_at(inner, &["sizeBytes"]))
         .unwrap_or(fallback_size);
-    let uncompressed_bytes = u64_at(inner, &["uncompressedSize"])
+    let uncompressed_bytes = u64_at(inner, &["contents", "uncompressedSizeBytes"])
+        .or_else(|| u64_at(&raw, &["contents", "uncompressedSizeBytes"]))
+        .or_else(|| u64_at(inner, &["uncompressedSizeBytes"]))
+        .or_else(|| u64_at(inner, &["uncompressedSize"]))
+        .or_else(|| u64_at(&raw, &["uncompressedSizeBytes"]))
         .or_else(|| u64_at(&raw, &["uncompressedSize"]))
         .or_else(|| u64_at(inner, &["installedSize"]));
     let sha256 = str_at(&raw, &["sha256"])
@@ -556,9 +561,26 @@ fn u64_at(val: &Value, path: &[&str]) -> Option<u64> {
     cur.as_u64()
 }
 
+fn str_or_int_at(val: &Value, path: &[&str]) -> Option<String> {
+    let mut cur = val;
+    for seg in path {
+        cur = cur.get(*seg)?;
+    }
+    if let Some(s) = cur.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(s.to_string());
+    }
+    if let Some(n) = cur.as_i64() {
+        return Some(n.to_string());
+    }
+    cur.as_u64().map(|n| n.to_string())
+}
+
 fn extract_size_breakdown(inner: &Value, outer: &Value) -> Vec<SizeBreakdownEntry> {
     let src = inner
-        .get("sizeBreakdown")
+        .get("contents")
+        .and_then(|c| c.get("sizeBreakdown"))
+        .or_else(|| outer.get("contents").and_then(|c| c.get("sizeBreakdown")))
+        .or_else(|| inner.get("sizeBreakdown"))
         .or_else(|| outer.get("sizeBreakdown"));
     let Some(val) = src else {
         return Vec::new();
@@ -621,7 +643,14 @@ fn extract_size_breakdown(inner: &Value, outer: &Value) -> Vec<SizeBreakdownEntr
 
 fn extract_largest_files(inner: &Value, outer: &Value) -> Vec<LargestFileEntry> {
     let arr = inner
-        .get("largestFiles")
+        .get("contents")
+        .and_then(|c| c.get("largestEntries").or_else(|| c.get("largestFiles")))
+        .or_else(|| {
+            outer
+                .get("contents")
+                .and_then(|c| c.get("largestEntries").or_else(|| c.get("largestFiles")))
+        })
+        .or_else(|| inner.get("largestFiles"))
         .or_else(|| inner.get("largestEntries"))
         .or_else(|| outer.get("largestFiles"))
         .or_else(|| outer.get("largestEntries"))
@@ -644,7 +673,8 @@ fn extract_largest_files(inner: &Value, outer: &Value) -> Vec<LargestFileEntry> 
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
             let compressed_bytes = item
-                .get("compressedBytes")
+                .get("compressedSizeBytes")
+                .or_else(|| item.get("compressedBytes"))
                 .or_else(|| item.get("compressedSize"))
                 .and_then(Value::as_u64);
             Some(LargestFileEntry {
@@ -743,17 +773,19 @@ fn extract_permissions(val: &Value) -> Vec<String> {
             }
         }
     }
-    if let Some(usage) = val
-        .get("privacyUsageDescriptions")
-        .and_then(Value::as_object)
-    {
-        for k in usage.keys() {
-            set.insert(k.clone());
+    for container in [Some(val), val.get("capabilities")] {
+        let Some(c) = container else {
+            continue;
+        };
+        if let Some(usage) = c.get("privacyUsageDescriptions").and_then(Value::as_object) {
+            for k in usage.keys() {
+                set.insert(k.clone());
+            }
         }
-    }
-    if let Some(bg) = val.get("backgroundModes").and_then(Value::as_array) {
-        for item in bg.iter().filter_map(Value::as_str) {
-            set.insert(format!("backgroundMode:{item}"));
+        if let Some(bg) = c.get("backgroundModes").and_then(Value::as_array) {
+            for item in bg.iter().filter_map(Value::as_str) {
+                set.insert(format!("backgroundMode:{item}"));
+            }
         }
     }
     if let Some(manifest) = val.get("manifest")
@@ -772,7 +804,11 @@ fn extract_permissions(val: &Value) -> Vec<String> {
 
 fn extract_signing_summary(inner: &Value, outer: &Value) -> SigningSummaryInfo {
     let sig = inner
-        .get("signing")
+        .get("codeSignature")
+        .or_else(|| inner.get("signature"))
+        .or_else(|| outer.get("codeSignature"))
+        .or_else(|| outer.get("signature"))
+        .or_else(|| inner.get("signing"))
         .or_else(|| outer.get("signing"))
         .or_else(|| inner.get("codeSign"))
         .or_else(|| outer.get("codeSign"));
@@ -781,7 +817,9 @@ fn extract_signing_summary(inner: &Value, outer: &Value) -> SigningSummaryInfo {
         info.signed = s
             .get("signed")
             .and_then(Value::as_bool)
-            .or_else(|| s.get("isSigned").and_then(Value::as_bool));
+            .or_else(|| s.get("isSigned").and_then(Value::as_bool))
+            .or_else(|| s.get("verified").and_then(Value::as_bool))
+            .or_else(|| s.get("jarSigned").and_then(Value::as_bool));
         info.notarized = s.get("notarized").and_then(Value::as_bool).or_else(|| {
             s.get("notarization")
                 .and_then(|n| n.get("stapled").or_else(|| n.get("notarized")))
@@ -799,10 +837,14 @@ fn extract_signing_summary(inner: &Value, outer: &Value) -> SigningSummaryInfo {
                 info.signers.push(a.to_string());
             }
         }
-        if let Some(certs) = s.get("certificates").and_then(Value::as_array) {
-            for c in certs {
-                if let Some(subj) = c.get("subject").and_then(Value::as_str) {
-                    info.signers.push(subj.to_string());
+        for key in ["signers", "certificates"] {
+            if let Some(list) = s.get(key).and_then(Value::as_array) {
+                for entry in list {
+                    if let Some(subj) = entry.as_str() {
+                        info.signers.push(subj.to_string());
+                    } else if let Some(subj) = entry.get("subject").and_then(Value::as_str) {
+                        info.signers.push(subj.to_string());
+                    }
                 }
             }
         }
@@ -1096,5 +1138,97 @@ mod tests {
         assert!(diff.removed_permissions.is_empty());
         assert!(diff.signing_regression);
         assert_eq!(diff.file_deltas[0].delta_bytes, 2_500_000);
+    }
+
+    #[test]
+    fn normalizes_real_native_apk_ipa_and_macos_schemas_and_canonical_rel_path() {
+        // 1. Real AndroidApkAnalyzer payload: nested `contents`, integer `buildNumber`, `signature`
+        let apk_raw = json!({
+            "platform": "android",
+            "format": "apk",
+            "identifier": "dev.fastforge.demo",
+            "name": "Demo",
+            "version": "2.1.0",
+            "buildNumber": 42,
+            "fileName": "demo-2.1.0.apk",
+            "sizeBytes": 14_000_000u64,
+            "manifest": { "permissions": ["android.permission.INTERNET"] },
+            "contents": {
+                "uncompressedSizeBytes": 26_000_000u64,
+                "sizeBreakdown": { "lib": 9_000_000u64, "assets": 5_000_000u64 },
+                "largestEntries": [
+                    { "path": "lib/arm64-v8a/libflutter.so", "sizeBytes": 8_000_000u64, "compressedSizeBytes": 4_200_000u64 }
+                ]
+            },
+            "signature": {
+                "verified": true,
+                "schemes": ["v2", "v3"],
+                "signers": [{ "subject": "CN=Fastforge Release" }]
+            }
+        });
+        let apk = normalize_analyzer_json("demo.apk", "dist/demo.apk", apk_raw, 0, "abc".into());
+        assert_eq!(apk.size_bytes, 14_000_000);
+        assert_eq!(apk.uncompressed_bytes, Some(26_000_000));
+        assert_eq!(apk.build_number.as_deref(), Some("42"));
+        assert_eq!(apk.size_breakdown.len(), 2);
+        assert_eq!(apk.largest_files[0].compressed_bytes, Some(4_200_000));
+        assert_eq!(apk.signing.signed, Some(true));
+        assert_eq!(apk.signing.signers, vec!["CN=Fastforge Release"]);
+        assert_eq!(apk.permissions, vec!["android.permission.INTERNET"]);
+
+        // 2. Real IOSIpaAnalyzer / MacOS payload: `capabilities` nested perms + `codeSignature`
+        let ipa_raw = json!({
+            "platform": "ios",
+            "format": "ipa",
+            "identifier": "dev.fastforge.demo",
+            "name": "Demo",
+            "version": "2.1.0",
+            "buildNumber": "42",
+            "fileName": "demo-2.1.0.ipa",
+            "sizeBytes": 18_000_000u64,
+            "capabilities": {
+                "privacyUsageDescriptions": { "NSCameraUsageDescription": "Scan QR" },
+                "backgroundModes": ["fetch"]
+            },
+            "contents": {
+                "uncompressedSizeBytes": 31_000_000u64,
+                "sizeBreakdown": { "Frameworks": 12_000_000u64 },
+                "largestEntries": [
+                    { "path": "Frameworks/Flutter.framework/Flutter", "sizeBytes": 11_000_000u64, "compressedSizeBytes": 5_000_000u64 }
+                ]
+            },
+            "codeSignature": {
+                "signed": true,
+                "notarized": true,
+                "gatekeeper": { "accepted": true },
+                "authorities": ["Apple Distribution: Acme Corp"]
+            }
+        });
+        let ipa = normalize_analyzer_json("demo.ipa", "dist/demo.ipa", ipa_raw, 0, "def".into());
+        assert_eq!(ipa.size_bytes, 18_000_000);
+        assert_eq!(ipa.uncompressed_bytes, Some(31_000_000));
+        assert!(
+            ipa.permissions
+                .contains(&"NSCameraUsageDescription".to_string())
+        );
+        assert!(
+            ipa.permissions
+                .contains(&"backgroundMode:fetch".to_string())
+        );
+        assert_eq!(ipa.signing.signed, Some(true));
+        assert_eq!(ipa.signing.notarized, Some(true));
+        assert_eq!(ipa.signing.gatekeeper_accepted, Some(true));
+        assert_eq!(ipa.signing.signers, vec!["Apple Distribution: Acme Corp"]);
+
+        // 3. Canonicalized target path still produces clean project-relative artifact_path
+        let dir = tempdir().unwrap();
+        let dist = dir.path().join("dist");
+        std::fs::create_dir_all(&dist).unwrap();
+        let artifact = dist.join("sample.bin");
+        std::fs::write(&artifact, b"hello").unwrap();
+        let canonical_target =
+            resolve_artifact_inside_project(dir.path(), "dist/sample.bin").unwrap();
+        let analyzed = analyze_artifact(dir.path(), &canonical_target).unwrap();
+        assert_eq!(analyzed.artifact_path, "dist/sample.bin");
     }
 }
