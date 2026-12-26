@@ -11,13 +11,20 @@
 
 ## 支持格式
 
-| 格式          | 平台限制       | 依赖                                                              |
-| ------------- | -------------- | ----------------------------------------------------------------- |
-| APK           | 无固定宿主限制 | `ANDROID_HOME` 或 `ANDROID_SDK_ROOT` 中的 `aapt2`；可选 `apksigner` |
-| AAB           | 无固定宿主限制 | `aapt2`，或 bundletool（`BUNDLETOOL` 或 `PATH` 中的 `bundletool`） |
-| IPA           | 无固定宿主限制 | 无外部工具                                                        |
-| DMG           | 仅 macOS       | `hdiutil`、`diskutil`；可选 `codesign`、`spctl`、`xcrun stapler`  |
-| `.app` bundle | 仅 macOS       | 本地 `Info.plist`；可选 `codesign`、`spctl`、`xcrun stapler`      |
+| 格式                | 平台限制       | 依赖                                                                     |
+| ------------------- | -------------- | ------------------------------------------------------------------------ |
+| APK                 | 无固定宿主限制 | `ANDROID_HOME` 或 `ANDROID_SDK_ROOT` 中的 `aapt2`；可选 `apksigner`      |
+| AAB                 | 无固定宿主限制 | `aapt2`，或 bundletool（`BUNDLETOOL` 或 `PATH` 中的 `bundletool`）       |
+| IPA                 | 无固定宿主限制 | 无外部工具                                                               |
+| DMG                 | 仅 macOS       | `hdiutil`、`diskutil`；可选 `codesign`、`spctl`、`xcrun stapler`         |
+| PKG                 | 无固定宿主限制 | 无外部工具；在 macOS 上可选 `pkgutil`、`spctl`、`xcrun stapler`          |
+| `.app` bundle       | 仅 macOS       | 本地 `Info.plist`；可选 `codesign`、`spctl`、`xcrun stapler`             |
+| MSIX                | 无固定宿主限制 | 无外部工具；在 Windows 上可选 `signtool`                                 |
+| EXE                 | 无固定宿主限制 | 无外部工具；在 Windows 上可选 `signtool`                                 |
+| DEB                 | 无固定宿主限制 | `.tar`/`.tar.gz` 无外部工具；其余压缩格式需 `xz`/`zstd`/`bzip2`          |
+| RPM                 | 无固定宿主限制 | 无外部工具                                                               |
+| AppImage            | 无固定宿主限制 | 无外部工具；压缩的 `.desktop` 条目可选 `unsquashfs`                      |
+| HAP / 鸿蒙 `.app`   | 无固定宿主限制 | 无外部工具                                                               |
 
 ## 输出到终端
 
@@ -52,8 +59,8 @@ fastforge analyze dist/app-release.apk \
 
 ## 一次分析多个产物
 
-每个参数要么是产物，要么是待扫描的目录。目录会被递归遍历（最多 16 层），跳过隐藏项；`.app` bundle
-被当作产物而不是继续深入的目录。指向产物的符号链接会被分析，但不会进入符号链接指向的目录。
+每个参数要么是产物，要么是待扫描的目录。目录会被递归遍历（最多 16 层），跳过隐藏项；macOS 的 `.app` bundle
+目录会被当作产物而不是继续深入的目录，而普通的 `.app` 文件会被当作鸿蒙 App Pack 分析。指向产物的符号链接会被分析，但不会进入符号链接指向的目录。
 分析多个产物时会并行执行（最多同时 8 个），进度行（`[n/total] path`）输出到 stderr。
 
 ```bash
@@ -116,7 +123,7 @@ stdout，或在 `.html` 输出路径下用 `--format json` 保持 JSON。
 Apple 平台的链接信息来自主可执行文件的 Mach-O load command，因此描述的是应用自身
 链接了什么；只经由内嵌 framework 间接引用的代码，会出现在那个 framework 的条目里。
 
-## macOS：`.app` 与 DMG
+## macOS：`.app`、DMG 与 PKG
 
 除 `techStack` 外，bundle 还会给出架构（读自 Mach-O 头部）、体积构成、内嵌组件与
 签名状态。
@@ -165,6 +172,46 @@ fastforge analyze dist/1.0.0+1/example-1.0.0+1-macos.dmg
   }
 }
 ```
+
+`.pkg` 安装包在任意平台上均直接解析其 XAR 归档结构，在 macOS 上还会额外结合
+`pkgutil`、`spctl` 与 `xcrun stapler` 补充验证结果：
+
+| 字段            | 内容                                                                        |
+| --------------- | --------------------------------------------------------------------------- |
+| `pkg`           | 归档类型（`product`/`component`）、安装路径、文件数与体积、脚本、安装域与组件 |
+| `contents`      | XAR 条目数、解压后体积、体积构成、最大的 10 个条目                          |
+| `codeSignature` | XAR 签名状态、签名类型、证书链，以及可选的公证与 Gatekeeper 结果            |
+
+## Windows：MSIX 与 EXE
+
+MSIX 归档与 PE 可执行文件均在纯 Rust 中解析，无需 Windows 环境。
+
+| 格式 | 核心字段                                                                                       |
+| ---- | ---------------------------------------------------------------------------------------------- |
+| MSIX | `manifest`（`AppxManifest.xml` 身份、发布者、目标设备族、应用入口、能力/权限）、`architectures`、`minOSVersion`、`techStack`、`contents`、`codeSignature`（`AppxSignature.p7x`） |
+| EXE  | `architectures`、`pe`（PE32/PE32+、子系统、`VS_VERSION_INFO` 版本资源、固定版本号、安装器类型如 Inno Setup/NSIS/WiX）、`codeSignature`（Authenticode PKCS#7） |
+
+## Linux：DEB、RPM 与 AppImage
+
+| 格式     | 核心字段                                                                                         |
+| -------- | ------------------------------------------------------------------------------------------------ |
+| DEB      | `debian`（`DEBIAN/control` 元数据、`depends`/`recommends`、安装大小、维护脚本、ELF 架构、若存在 UOS `/opt/apps/<appid>/info` 布局则一并解析）、`techStack`、`contents`、`codeSignature`（`debsig`） |
+| RPM      | `rpm`（头部元数据、epoch、release、许可证、载荷压缩方式、`requires`/`provides`、头部摘要）、`techStack`、`contents`、`codeSignature`（RPM PGP/RSA/DSA 标签） |
+| AppImage | `architectures`、`appImage`（Type 1/2、ELF 类别/类型、SquashFS 超级块、`.desktop` 条目、`.upd_info`）、`codeSignature`（`.sha256_sig` / `.sig_key`） |
+
+## OpenHarmony：HAP 与 `.app`
+
+鸿蒙 `.hap` 模块与 `.app` 应用包（普通 ZIP 文件，与 macOS `.app` 目录自动区分）无需鸿蒙 SDK 即可直接解析：
+
+| 字段             | 内容                                                                           |
+| ---------------- | ------------------------------------------------------------------------------ |
+| `abis`           | `libs/<abi>/` 中携带的原生 ABI                                                 |
+| `deviceFamilies` | 声明的 `deviceTypes`（`phone`、`tablet`、`2in1` 等）                           |
+| `manifest`       | `bundleType`、`vendor`、`minAPIVersion`、`targetAPIVersion`、`permissions`、`abilities` |
+| `modules`        | 仅 `.app`——内嵌的 `.hap`/`.hsp` 模块摘要                                       |
+| `techStack`      | 推断的运行时（`flutter`、`arkts`、`native`）、语言与原生库                     |
+| `contents`       | 条目数、体积构成、最大的 10 个条目                                             |
+| `codeSignature`  | 鸿蒙 HAP Signing Block 签名状态、签名类型与内嵌 Profile 元数据                 |
 
 ## iOS：IPA
 

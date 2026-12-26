@@ -13,13 +13,20 @@ report.
 
 ## Supported Formats
 
-| Format        | Platform restrictions | Dependencies                                                              |
-| ------------- | --------------------- | ------------------------------------------------------------------------- |
-| APK           | No fixed host         | `aapt2` under `ANDROID_HOME` or `ANDROID_SDK_ROOT`; optionally `apksigner` |
-| AAB           | No fixed host         | `aapt2`, or bundletool (`BUNDLETOOL` or `bundletool` in `PATH`)           |
-| IPA           | No fixed host         | No external tool                                                          |
-| DMG           | macOS only            | `hdiutil`, `diskutil`; optionally `codesign`, `spctl`, `xcrun stapler`    |
-| `.app` bundle | macOS only            | Local `Info.plist`; optionally `codesign`, `spctl`, `xcrun stapler`       |
+| Format            | Platform restrictions | Dependencies                                                              |
+| ----------------- | --------------------- | ------------------------------------------------------------------------- |
+| APK               | No fixed host         | `aapt2` under `ANDROID_HOME` or `ANDROID_SDK_ROOT`; optionally `apksigner` |
+| AAB               | No fixed host         | `aapt2`, or bundletool (`BUNDLETOOL` or `bundletool` in `PATH`)           |
+| IPA               | No fixed host         | No external tool                                                          |
+| DMG               | macOS only            | `hdiutil`, `diskutil`; optionally `codesign`, `spctl`, `xcrun stapler`    |
+| PKG               | No fixed host         | No external tool; optionally `pkgutil`, `spctl`, `xcrun stapler` on macOS |
+| `.app` bundle     | macOS only            | Local `Info.plist`; optionally `codesign`, `spctl`, `xcrun stapler`       |
+| MSIX              | No fixed host         | No external tool; optionally `signtool` on Windows                        |
+| EXE               | No fixed host         | No external tool; optionally `signtool` on Windows                        |
+| DEB               | No fixed host         | No external tool for `.tar`/`.tar.gz`; `xz`/`zstd`/`bzip2` for other tar compressions |
+| RPM               | No fixed host         | No external tool                                                          |
+| AppImage          | No fixed host         | No external tool; optionally `unsquashfs` for compressed `.desktop` files |
+| HAP / OHOS `.app` | No fixed host         | No external tool                                                          |
 
 ## Write to the Terminal
 
@@ -56,11 +63,12 @@ fastforge analyze dist/app-release.apk \
 ## Several Artifacts at Once
 
 Every argument is either an artifact or a directory to scan. Directories are
-walked recursively (up to 16 levels), skipping hidden entries; a `.app` bundle
-is treated as an artifact rather than a directory to descend into. A symlink
-that points to an artifact is analyzed, but symlinked directories are never
-descended into. With several artifacts, analyses run in parallel (up to 8 at a
-time) and progress lines (`[n/total] path`) go to stderr.
+walked recursively (up to 16 levels), skipping hidden entries; a macOS `.app`
+bundle directory is treated as an artifact rather than a directory to descend
+into, while a regular `.app` file is analyzed as an OpenHarmony App Pack. A
+symlink that points to an artifact is analyzed, but symlinked directories are
+never descended into. With several artifacts, analyses run in parallel (up to 8
+at a time) and progress lines (`[n/total] path`) go to stderr.
 
 ```bash
 fastforge analyze dist
@@ -131,7 +139,7 @@ Apple link tables come from the main executable's Mach-O load commands, so they
 describe what the app itself links; code reached only through an embedded
 framework appears under that framework instead.
 
-## macOS: `.app` and DMG
+## macOS: `.app`, DMG and PKG
 
 Beyond `techStack`, a bundle reports its architectures (read from the Mach-O
 header), size composition, embedded components and signing state.
@@ -181,6 +189,47 @@ fastforge analyze dist/1.0.0+1/example-1.0.0+1-macos.dmg
   }
 }
 ```
+
+A `.pkg` installer is parsed directly from its XAR archive on any host, with
+optional `pkgutil`, `spctl` and `xcrun stapler` enrichment on macOS:
+
+| Field           | Content                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| `pkg`           | Archive type (`product`/`component`), install location, file/size counts, scripts, domains, components |
+| `contents`      | XAR entry count, uncompressed size, size breakdown, the ten biggest entries                 |
+| `codeSignature` | XAR signature status, signing type, certificate authorities, optional notarization/Gatekeeper |
+
+## Windows: MSIX and EXE
+
+MSIX archives and PE executables are parsed natively without requiring Windows.
+
+| Format | Key fields                                                                                   |
+| ------ | -------------------------------------------------------------------------------------------- |
+| MSIX   | `manifest` (`AppxManifest.xml` identity, publisher, target device families, applications, capabilities), `architectures`, `minOSVersion`, `techStack`, `contents`, `codeSignature` (`AppxSignature.p7x`) |
+| EXE    | `architectures`, `pe` (PE32/PE32+, subsystem, `VS_VERSION_INFO` strings, fixed version, detected installer type such as Inno Setup/NSIS/WiX), `codeSignature` (Authenticode PKCS#7) |
+
+## Linux: DEB, RPM and AppImage
+
+| Format   | Key fields                                                                                 |
+| -------- | ------------------------------------------------------------------------------------------ |
+| DEB      | `debian` (`DEBIAN/control` metadata, `depends`/`recommends`, installed size, maintainer scripts, ELF architectures, UOS `/opt/apps/<appid>/info` layout when present), `techStack`, `contents`, `codeSignature` (`debsig`) |
+| RPM      | `rpm` (header metadata, epoch, release, license, payload compressor, `requires`/`provides`, header digests), `techStack`, `contents`, `codeSignature` (RPM PGP/RSA/DSA tags) |
+| AppImage | `architectures`, `appImage` (Type 1/2, ELF class/type, SquashFS superblock, `.desktop` entry, `.upd_info`), `codeSignature` (`.sha256_sig` / `.sig_key`) |
+
+## OpenHarmony: HAP and `.app`
+
+OpenHarmony `.hap` modules and `.app` App Packs (regular ZIP files, distinct
+from macOS `.app` directories) are parsed directly without an OpenHarmony SDK:
+
+| Field            | Content                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| `abis`           | Native ABIs shipped under `libs/<abi>/`                                            |
+| `deviceFamilies` | Declared `deviceTypes` (`phone`, `tablet`, `2in1`, …)                              |
+| `manifest`       | `bundleType`, `vendor`, `minAPIVersion`, `targetAPIVersion`, `permissions`, `abilities` |
+| `modules`        | `.app` only — embedded `.hap`/`.hsp` module summaries                              |
+| `techStack`      | Detected runtime (`flutter`, `arkts`, `native`), languages and native libraries    |
+| `contents`       | Entry count, size breakdown, the ten biggest entries                               |
+| `codeSignature`  | OpenHarmony HAP Signing Block presence, signing type and embedded profile metadata |
 
 ## iOS: IPA
 

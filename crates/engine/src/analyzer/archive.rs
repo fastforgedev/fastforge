@@ -28,21 +28,25 @@ pub struct Archive {
 
 impl Archive {
     pub fn open(path: &Path) -> Result<Self, AnalyzeError> {
+        Self::open_with_label(path, "Android package")
+    }
+
+    pub fn open_with_label(path: &Path, label: &str) -> Result<Self, AnalyzeError> {
         let file = File::open(path).map_err(AnalyzeError::Io)?;
         let mut archive = ZipArchive::new(file)
-            .map_err(|e| AnalyzeError::Parse(format!("Not a readable Android package: {}", e)))?;
-        archive.validate_header_consistency().map_err(|e| {
-            AnalyzeError::Parse(format!("Inconsistent Android package headers: {}", e))
-        })?;
+            .map_err(|e| AnalyzeError::Parse(format!("Not a readable {}: {}", label, e)))?;
+        archive
+            .validate_header_consistency()
+            .map_err(|e| AnalyzeError::Parse(format!("Inconsistent {} headers: {}", label, e)))?;
 
         let mut entries = Vec::new();
         for index in 0..archive.len() {
             let entry = archive.by_index_raw(index).map_err(|e| {
-                AnalyzeError::Parse(format!("Not a readable Android package entry: {}", e))
+                AnalyzeError::Parse(format!("Not a readable {} entry: {}", label, e))
             })?;
             if entry.is_file() {
                 let name = entry.name().map_err(|e| {
-                    AnalyzeError::Parse(format!("Invalid Android package entry name: {}", e))
+                    AnalyzeError::Parse(format!("Invalid {} entry name: {}", label, e))
                 })?;
                 entries.push(Entry {
                     name: name.into_owned(),

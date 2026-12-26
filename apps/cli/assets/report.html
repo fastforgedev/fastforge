@@ -327,7 +327,9 @@ const ROW = {
   size:    (a) => a.sizeBytes ?? 0,
   runtime: (a) => (detailOf(a).techStack || {}).runtime || "unknown",
   signing: signingOf,
-  minOS:   (a) => detailOf(a).minOSVersion || (a.manifest && a.manifest.minSdkVersion != null ? `API ${a.manifest.minSdkVersion}` : "—"),
+  minOS:   (a) => detailOf(a).minOSVersion
+    || (a.manifest && a.manifest.minSdkVersion != null ? `API ${a.manifest.minSdkVersion}`
+      : a.manifest && a.manifest.minAPIVersion != null ? `API ${a.manifest.minAPIVersion}` : "—"),
 };
 
 const COLUMNS = [
@@ -603,6 +605,10 @@ function renderDetail(artifact) {
     [info.minOSVersion ? "Min OS" : "Min SDK", ROW.minOS(artifact)],
     ["Architectures", info.architectures || artifact.abis],
     ["Devices", artifact.deviceFamilies],
+    ["Install path", artifact.pkg && artifact.pkg.installLocation],
+    ["Installer", artifact.pe && artifact.pe.installerType],
+    ["Permissions", (artifact.manifest && (artifact.manifest.permissions || artifact.manifest.capabilities)) || null],
+    ["Dependencies", (artifact.debian && artifact.debian.depends) || (artifact.rpm && artifact.rpm.requires) || null],
     ["SHA-256", artifact.sha256],
     ["Path", artifact.path],
   ])));
