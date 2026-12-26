@@ -100,7 +100,11 @@ Name: "{autoprograms}\${APP_DISPLAY_NAME}"; Filename: "{app}\${EXECUTABLE_NAME}"
 
 `{app}` 等 Inno 常量和预处理语法保持原样。渲染后的脚本位于暂存目录旁，应用文件和编译资源请通过 `${PACKAGING_DIRECTORY}` 引用。`EXECUTABLE_NAME` 优先使用 `<APP_BINARY_NAME>.exe`，避免选到随包附带的辅助程序。没有原生脚本时，默认脚本使用项目元数据，并根据可执行文件的机器类型（找不到时回退到构建路径中的 `arm64` 段）判断 ARM64 或 x64。未设置 `setup_icon_file` 和 `project.icon` 时，若存在 `windows/runner/resources/app_icon.ico`，则用作安装程序图标；原生 .NET 项目应设置 `project.icon`。
 
-旧 `make_config.yaml` 支持 `app_id`、`publisher_name`、`publisher_url`、`display_name`、`executable_name`、`install_dir_name`、`setup_icon_file`、`locales`、`create_desktop_icon`、`launch_at_startup`、`privileges_required`、`architectures_allowed`、`architectures_install_in_64bit_mode` 和 `script_template`（`windows/packaging/exe/` 中的文件名）等字段；旧自定义脚本继续使用 Liquid 语法。
+旧 `make_config.yaml` 支持 `app_id`、`publisher_name`、`publisher_url`、`display_name`、`executable_name`、`install_dir_name`、`setup_icon_file`、`locales`、`create_desktop_icon`、`launch_at_startup`、`privileges_required`、`architectures_allowed`、`architectures_install_in_64bit_mode`、`script_template`（`windows/packaging/exe/` 中的文件名）以及代码签名相关字段（`certificate_path`、`certificate_password`、`timestamp_url`、`signtool_options`、`sign_command` / `sign-command`、`sign_exe`、`sign_app_executable`、`sign_installer`、`azure_trusted_signing`）；旧自定义脚本继续使用 Liquid 语法。
+
+### 代码签名（Authenticode）
+
+配置任一签名后端后（见[代码签名](#代码签名)），`fastforge package --targets exe` 会分别对暂存的应用主程序 `.exe`（在生成 Inno Setup 升级用 SHA-256 清单之前）以及最终生成的 `*-setup.exe` 安装包执行 SHA-256 + RFC3161 时间戳签名（本地 `.pfx` 默认使用 `http://timestamp.digicert.com`，Azure Trusted Signing 默认使用 `http://timestamp.acs.microsoft.com`）。可设置 `sign_exe: false` 关闭签名、`sign_app_executable: false` 仅签安装包，或设置 `timestamp_url: none`（`WINDOWS_TIMESTAMP_URL=none`）跳过时间戳。
 
 ## MSIX
 
@@ -121,11 +125,63 @@ env:
   MSIX_CERTIFICATE_PASSWORD: ${MSIX_CERTIFICATE_PASSWORD}
 ```
 
-这些变量也可直接通过进程环境传入。旧 `certificate_path`、`certificate_password` 和 `signtool_options` 继续支持。优先级为显式 packager 参数、环境变量、旧配置。`signtool_options` 会替换默认的 `sign /fd SHA256 /a /f <证书> /p <密码>` 参数。未提供签名配置时生成未签名包并输出警告；旧 `store: true` 或 `sign_msix: false` 会跳过签名。
+这些变量也可直接通过进程环境传入。MSIX 同样支持统一的[代码签名](#代码签名)后端（`WINDOWS_CERTIFICATE_PATH`、`WINDOWS_CERTIFICATE_BASE64`、通过 `AZURE_TRUSTED_SIGNING_*` 配置的 Azure Trusted Signing，以及自定义 `sign-command` / `WINDOWS_SIGN_COMMAND`）。旧 `certificate_path`、`certificate_password`、`timestamp_url`、`sign_command`（`sign-command`）、`azure_trusted_signing` 和 `signtool_options` 继续支持。优先级为显式 packager 参数、环境变量、旧配置。`signtool_options` 会替换默认的 `sign /fd SHA256 /a /f <证书> /p <密码>` 参数。未提供签名配置时生成未签名包并输出警告；旧 `store: true` 或 `sign_msix: false` 会跳过签名。
 
 `debug` 和 `install_certificate` 不会安装证书，启用时会输出警告；开发证书需单独安装。`trim_logo` 默认开启：生成图标前裁掉透明边缘，再等比缩放；设为 `false` 可保留留白。构建产物或覆盖文件提供的图片会保留。capability、文件关联、协议、执行别名和开机启动可直接写入清单；默认生成清单时仍支持对应旧字段。生成的清单读取 `display_name`、`publisher_display_name`、`identity_name`、`msix_version`、`architecture`、`languages`、`capabilities`、`file_extension`、`protocol_activation`、`execution_alias`（或 `add_execution_alias`）、`enable_at_startup` 和 `publisher`。`output_path`、`output_name` 和 `build_windows` 会被忽略，产物使用 Fastforge 的输出目录和产物名。
 
 生成的 capability 使用 Windows 清单要求的命名空间，并统一把设备能力放在末尾，不受输入顺序影响。重复项会去重，包括自动添加的 `runFullTrust`。未知名称及需要子元素的设备（如 `usb`）须使用原生 `AppxManifest.xml`；此时会明确报错，而不会猜测成普通 capability。
+
+## 代码签名
+
+[EXE](#exe)（应用主程序 + Inno Setup `*-setup.exe` 安装包）与 [MSIX](#msix) 共用同一套 Windows Authenticode 签名后端，按以下优先级解析：
+
+1. **自定义 `sign-command` 钩子**（`EXE_SIGN_COMMAND` / `MSIX_SIGN_COMMAND` / `WINDOWS_SIGN_COMMAND`，或 `make_config.yaml` 中的 `sign-command` / `sign_command`）
+2. **原生 `signtool_options`**（`EXE_SIGNTOOL_OPTIONS` / `MSIX_SIGNTOOL_OPTIONS` / `WINDOWS_SIGNTOOL_OPTIONS`，或 `make_config.yaml` 中的 `signtool_options`）
+3. **本地或 Base64 `.pfx` 证书**（`<格式>_CERTIFICATE_PATH` / `WINDOWS_CERTIFICATE_PATH`、`<格式>_CERTIFICATE_BASE64` / `WINDOWS_CERTIFICATE_BASE64` 及 `<格式>_CERTIFICATE_PASSWORD` / `WINDOWS_CERTIFICATE_PASSWORD`）
+4. **Microsoft Azure Trusted Signing**（`AZURE_TRUSTED_SIGNING_*` 环境变量或 `make_config.yaml` 中的 `azure_trusted_signing`）
+
+Fastforge 会先在 `PATH` 中查找 `signtool.exe`，未找到时自动探测本机安装的 Windows Kits 10 SDK（`bin/<最高版本>/<架构>/signtool.exe`）。
+
+### 本地或 Base64 `.pfx` 证书
+
+```powershell
+$env:WINDOWS_CERTIFICATE_PATH = "C:\certs\release.pfx"
+# 或在 CI 中直接传入 Base64 编码的 PFX（自动落盘到临时文件并在退出时覆零清理）：
+# $env:WINDOWS_CERTIFICATE_BASE64 = $env:CERT_B64
+$env:WINDOWS_CERTIFICATE_PASSWORD = "your-password"
+$env:WINDOWS_TIMESTAMP_URL = "http://timestamp.digicert.com" # EXE 默认启用；MSIX 可选
+fastforge package --targets exe,msix
+```
+
+### Azure Trusted Signing
+
+Fastforge 会根据 `AZURE_TRUSTED_SIGNING_*` 自动生成临时 `metadata.json` 并调用 `signtool sign /fd SHA256 /tr <timestamp> /td SHA256 /dlib Azure.CodeSigning.Dlib.dll /dmdf <metadata.json> <file>`（未设置 `AZURE_TRUSTED_SIGNING_DLIB_PATH` 时，自动在 `PATH`、`%LOCALAPPDATA%\Microsoft\MicrosoftArtifactSigningClientTools` 以及 NuGet `microsoft.trusted.signing.client` 缓存中查找 `Azure.CodeSigning.Dlib.dll`）。标准 Azure Identity 环境变量（`AZURE_TENANT_ID`、`AZURE_CLIENT_ID`、`AZURE_CLIENT_SECRET` 或 OIDC/托管标识）会自动透传。
+
+| 环境变量                                         | 必填 | 说明                                                                           |
+| ------------------------------------------------ | :--: | ------------------------------------------------------------------------------ |
+| `AZURE_TRUSTED_SIGNING_ENDPOINT`                 |  是  | 区域 Endpoint URL（如 `https://eus.codesigning.azure.net/`）                   |
+| `AZURE_TRUSTED_SIGNING_ACCOUNT_NAME`             |  是  | Trusted Signing 账户名称（别名 `AZURE_TRUSTED_SIGNING_ACCOUNT`）               |
+| `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME` |  是  | 证书配置文件名称（别名 `AZURE_TRUSTED_SIGNING_PROFILE_NAME`）                  |
+| `AZURE_TRUSTED_SIGNING_DLIB_PATH`                |  否  | `Azure.CodeSigning.Dlib.dll` 显式路径                                          |
+| `AZURE_TRUSTED_SIGNING_TIMESTAMP_URL`            |  否  | RFC3161 时间戳服务器 URL（默认：`http://timestamp.acs.microsoft.com`）         |
+| `AZURE_TRUSTED_SIGNING_CORRELATION_ID`           |  否  | 写入 `metadata.json` 的可选 Correlation ID                                     |
+| `AZURE_TRUSTED_SIGNING_EXCLUDE_CREDENTIALS`      |  否  | 写入 `metadata.json` 的逗号分隔排除凭证类型列表                                |
+
+### 自定义 `sign-command` 钩子
+
+如需对接 DigiCert KeyLocker（`smctl`）、SignPath、AWS KMS 或 JSign 等第三方云签名服务，可配置 `WINDOWS_SIGN_COMMAND`（或在 `make_config.yaml` 中配置 `sign-command:`）。`{file}` 会被替换为待签名文件路径（未加引号且路径含空格时自动补引号），同时也会在环境变量中注入 `FASTFORGE_SIGN_FILE`：
+
+```powershell
+# DigiCert KeyLocker 示例
+$env:WINDOWS_SIGN_COMMAND = 'smctl sign --keypair-alias=prod --input "{file}"'
+fastforge package --targets exe,msix
+```
+
+在 Windows 上可使用以下命令校验 EXE 或 MSIX 产物签名：
+
+```powershell
+signtool verify /pa dist\1.2.3+4\my_app-1.2.3+4-windows-setup.exe
+```
 
 ## ZIP 和 direct
 

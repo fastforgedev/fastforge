@@ -185,4 +185,94 @@ touch "$OUTPUT_DIRECTORY/signed.txt"
     );
     WindowsMsixPackager::default().package(&signed).unwrap();
     assert!(root.join("dist/signed.txt").is_file());
+
+    // EXE signing signs both the staged app executable and the final installer
+    // with SHA-256 + RFC3161 timestamping.
+    let sign_log = root.join("dist/exe-sign.log");
+    tool(
+        &root.join("tools/signtool"),
+        &format!(
+            "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$*\" >> \"{}\"\n",
+            sign_log.display()
+        ),
+    );
+    let mut signed_exe = config(root, "exe");
+    signed_exe.environment.insert(
+        "WINDOWS_CERTIFICATE_PATH".into(),
+        root.join("certificate with spaces.pfx")
+            .display()
+            .to_string(),
+    );
+    signed_exe.environment.insert(
+        "WINDOWS_CERTIFICATE_PASSWORD".into(),
+        "password with spaces".into(),
+    );
+    WindowsExePackager.package(&signed_exe).unwrap();
+    let log_lines: Vec<String> = std::fs::read_to_string(&sign_log)
+        .unwrap()
+        .lines()
+        .map(ToOwned::to_owned)
+        .collect();
+    assert_eq!(
+        log_lines.len(),
+        2,
+        "expected app .exe + setup .exe signed: {log_lines:?}"
+    );
+    assert!(log_lines[0].contains("/fd SHA256 /tr http://timestamp.digicert.com /td SHA256"));
+    assert!(log_lines[0].ends_with("runner.exe"));
+    assert!(log_lines[1].ends_with("demo.exe"));
+
+    // Azure Trusted Signing generates metadata.json and passes /dlib + /dmdf.
+    let azure_log = root.join("dist/azure-sign.log");
+    let fake_dlib = root.join("tools/Azure.CodeSigning.Dlib.dll");
+    write(&fake_dlib, "dlib");
+    tool(
+        &root.join("tools/signtool"),
+        &format!(
+            "#!/bin/sh\nset -eu\ndmdf=\"\"\nprev=\"\"\nfor arg in \"$@\"; do\n  if [ \"$prev\" = \"/dmdf\" ]; then dmdf=\"$arg\"; fi\n  prev=\"$arg\"\ndone\ntest -f \"$dmdf\"\ngrep -q 'acme-account' \"$dmdf\"\nprintf '%s\\n' \"$*\" >> \"{}\"\n",
+            azure_log.display()
+        ),
+    );
+    let mut azure_msix = config(root, "msix");
+    azure_msix.environment.insert(
+        "AZURE_TRUSTED_SIGNING_ENDPOINT".into(),
+        "https://eus.codesigning.azure.net/".into(),
+    );
+    azure_msix.environment.insert(
+        "AZURE_TRUSTED_SIGNING_ACCOUNT_NAME".into(),
+        "acme-account".into(),
+    );
+    azure_msix.environment.insert(
+        "AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME".into(),
+        "acme-profile".into(),
+    );
+    azure_msix.environment.insert(
+        "AZURE_TRUSTED_SIGNING_DLIB_PATH".into(),
+        fake_dlib.display().to_string(),
+    );
+    WindowsMsixPackager::default().package(&azure_msix).unwrap();
+    let azure_lines = std::fs::read_to_string(&azure_log).unwrap();
+    assert!(azure_lines.contains("/dlib"));
+    assert!(azure_lines.contains("/dmdf"));
+    assert!(azure_lines.contains("http://timestamp.acs.microsoft.com"));
+
+    // Custom sign-command hook substitutes {file} and sets FASTFORGE_SIGN_FILE.
+    let hook_log = root.join("dist/custom-sign.log");
+    let mut custom_exe = config(root, "exe");
+    custom_exe.environment.insert(
+        "WINDOWS_SIGN_COMMAND".into(),
+        format!(
+            "sh -c 'test \"$FASTFORGE_SIGN_FILE\" = \"$1\" && printf \"%s\\n\" \"$1\" >> \"{}\"' -- \"{{file}}\"",
+            hook_log.display()
+        ),
+    );
+    WindowsExePackager.package(&custom_exe).unwrap();
+    let hook_lines: Vec<String> = std::fs::read_to_string(&hook_log)
+        .unwrap()
+        .lines()
+        .map(ToOwned::to_owned)
+        .collect();
+    assert_eq!(hook_lines.len(), 2, "{hook_lines:?}");
+    assert!(hook_lines[0].ends_with("runner.exe"));
+    assert!(hook_lines[1].ends_with("demo.exe"));
 }

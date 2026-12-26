@@ -1,13 +1,17 @@
-use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use fastforge_core::signing::windows::{
+    WindowsSignBackend, WindowsSigner, WindowsSigningLookup, extract_signtool_pfx,
+    read_pfx_subject, resolve_windows_sdk_tool as resolve_sdk_tool_with_env,
+    resolve_windows_signing_backend,
+};
 use fastforge_core::{AppPackager, PackageConfig, PackageError, PackageResult, Platform};
 use serde::{Deserialize, Deserializer};
 
 use super::appxmanifest::{AppxManifest, ManifestIdentity, xml_escape};
-use super::common::{RawPackaging, architecture, find_executable};
+use super::common::{AzureTrustedSigningYaml, RawPackaging, architecture, find_executable};
 
 /// Builds MSIX packages with the Windows SDK, from a staged application.
 /// Raw AppxManifest.xml and file overlays live in `.fastforge/packaging/windows`.
@@ -57,6 +61,9 @@ macro_rules! msix_make_config {
                 #[serde(default, deserialize_with = "opt_scalar")]
                 pub $field: Option<String>,
             )*
+            /// Optional Microsoft Azure Trusted Signing configuration.
+            #[serde(default, alias = "azure-trusted-signing")]
+            pub azure_trusted_signing: Option<AzureTrustedSigningYaml>,
         }
 
         impl MsixMakeConfig {
@@ -65,6 +72,9 @@ macro_rules! msix_make_config {
             pub fn or(self, fallback: MsixMakeConfig) -> MsixMakeConfig {
                 MsixMakeConfig {
                     $($field: self.$field.or(fallback.$field),)*
+                    azure_trusted_signing: self
+                        .azure_trusted_signing
+                        .or(fallback.azure_trusted_signing),
                 }
             }
         }
@@ -103,7 +113,14 @@ msix_make_config! {
     certificate_password,
     publisher,
     /// Extra options passed verbatim to `signtool sign`.
+    #[serde(alias = "signtool-options")]
     signtool_options,
+    /// Custom external signing command template supporting `{file}`.
+    #[serde(alias = "sign-command")]
+    sign_command,
+    /// Optional RFC3161 timestamp server URL for signing.
+    #[serde(alias = "timestamp-url")]
+    timestamp_url,
     /// If `"false"`, don't sign the msix file.
     sign_msix,
     install_certificate,
@@ -693,219 +710,10 @@ fn resolve_logo(logo_path: Option<&str>, runner_icon: &Path) -> Result<Vec<u8>, 
     Ok(solid_png(256, [0x02, 0x56, 0x9B, 0xFF]))
 }
 
-/// Windows-style quoted arguments, without invoking a shell or expanding
-/// environment variables. Backslashes are literal unless before a quote.
-fn split_signing_options(input: &str) -> Result<Vec<String>, PackageError> {
-    let mut chars = input.chars().peekable();
-    let mut args = Vec::new();
-    while chars.peek().is_some() {
-        while chars.peek().is_some_and(|c| c.is_whitespace()) {
-            chars.next();
-        }
-        if chars.peek().is_none() {
-            break;
-        }
-        let mut arg = String::new();
-        let mut quoted = false;
-        while let Some(&c) = chars.peek() {
-            if c.is_whitespace() && !quoted {
-                break;
-            }
-            if c == '\\' {
-                let mut count = 0;
-                while chars.peek() == Some(&'\\') {
-                    count += 1;
-                    chars.next();
-                }
-                if chars.peek() == Some(&'"') {
-                    arg.extend(std::iter::repeat_n('\\', count / 2));
-                    chars.next();
-                    if count % 2 == 0 {
-                        quoted = !quoted;
-                    } else {
-                        arg.push('"');
-                    }
-                } else {
-                    arg.extend(std::iter::repeat_n('\\', count));
-                }
-            } else if c == '"' {
-                chars.next();
-                quoted = !quoted;
-            } else {
-                arg.push(c);
-                chars.next();
-            }
-        }
-        if quoted {
-            return Err(PackageError::General(
-                "Unclosed quote in signtool_options".into(),
-            ));
-        }
-        args.push(arg);
-    }
-    Ok(args)
-}
-
-/// Preferred Windows Kits architecture subdirectories for the host CPU.
-fn preferred_sdk_arches(host_arch: &str) -> [&'static str; 3] {
-    match host_arch {
-        "aarch64" => ["arm64", "x64", "x86"],
-        "x86" => ["x86", "x64", "arm64"],
-        _ => ["x64", "x86", "arm64"],
-    }
-}
-
-/// Parses a dotted numeric Windows SDK directory name such as `10.0.26100.0`
-/// so revisions sort numerically (`10.0.26100.0` > `10.0.19041.0` > `10.0.9999.0`).
-fn parse_sdk_version(name: &str) -> Option<Vec<u32>> {
-    let mut parts = Vec::new();
-    for segment in name.split('.') {
-        parts.push(segment.parse::<u32>().ok()?);
-    }
-    if parts.is_empty() { None } else { Some(parts) }
-}
-
-/// Looks up `<tool>.exe` (and bare `<tool>` on non-Windows) in a `PATH` string.
-fn find_tool_in_path(tool: &str, path_env: Option<&OsStr>) -> Option<PathBuf> {
-    let path_env = path_env?;
-    let exe_name = format!("{tool}.exe");
-    for dir in std::env::split_paths(path_env) {
-        if dir.as_os_str().is_empty() {
-            continue;
-        }
-        let candidate_exe = dir.join(&exe_name);
-        if candidate_exe.is_file() {
-            return Some(candidate_exe);
-        }
-        #[cfg(not(windows))]
-        {
-            let candidate = dir.join(tool);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
-
-/// Probes a Windows Kits root (e.g. `C:\Program Files (x86)\Windows Kits\10`)
-/// for `<tool>.exe`, preferring the highest numeric SDK version under `bin/`
-/// and the host CPU architecture, falling back to other architectures and the
-/// legacy unversioned `bin/<arch>/` layout.
-fn find_tool_in_kits_root(tool: &str, kits_root: &Path, host_arch: &str) -> Option<PathBuf> {
-    let bin_dir = kits_root.join("bin");
-    let entries = std::fs::read_dir(&bin_dir).ok()?;
-    let exe_name = format!("{tool}.exe");
-    let arches = preferred_sdk_arches(host_arch);
-
-    let mut versions: Vec<(Vec<u32>, PathBuf)> = entries
-        .flatten()
-        .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| {
-            let version = parse_sdk_version(&entry.file_name().to_string_lossy())?;
-            Some((version, entry.path()))
-        })
-        .collect();
-    versions.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-
-    for (_, version_dir) in versions {
-        for arch in arches {
-            let candidate = version_dir.join(arch).join(&exe_name);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-
-    for arch in arches {
-        let candidate = bin_dir.join(arch).join(&exe_name);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-
-    None
-}
-
-/// Candidate Windows Kits 10 roots derived from `ProgramFiles(x86)`,
-/// `ProgramFiles`, and the default `C:\Program Files (x86)` location.
-fn windows_kits_roots_from(
-    program_files_x86: Option<&OsStr>,
-    program_files: Option<&OsStr>,
-) -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    for base in [program_files_x86, program_files]
-        .into_iter()
-        .flatten()
-        .filter(|v| !v.is_empty())
-    {
-        let root = PathBuf::from(base).join("Windows Kits").join("10");
-        if !roots.contains(&root) {
-            roots.push(root);
-        }
-    }
-    let default = Path::new(r"C:\Program Files (x86)")
-        .join("Windows Kits")
-        .join("10");
-    if !roots.contains(&default) {
-        roots.push(default);
-    }
-    roots
-}
-
-fn windows_kits_roots() -> Vec<PathBuf> {
-    windows_kits_roots_from(
-        std::env::var_os("ProgramFiles(x86)").as_deref(),
-        std::env::var_os("ProgramFiles").as_deref(),
-    )
-}
-
-pub(crate) fn find_windows_sdk_tool(tool: &str, path_env: Option<&OsStr>) -> Option<PathBuf> {
-    if let Some(found) = find_tool_in_path(tool, path_env) {
-        return Some(found);
-    }
-    for kits_root in windows_kits_roots() {
-        if let Some(found) = find_tool_in_kits_root(tool, &kits_root, std::env::consts::ARCH) {
-            return Some(found);
-        }
-    }
-    None
-}
-
-fn resolve_windows_sdk_tool_with(
-    tool: &str,
-    path_env: Option<&OsStr>,
-    kits_roots: &[PathBuf],
-    host_arch: &str,
-) -> PathBuf {
-    if let Some(found) = find_tool_in_path(tool, path_env) {
-        return found;
-    }
-    for kits_root in kits_roots {
-        if let Some(found) = find_tool_in_kits_root(tool, kits_root, host_arch) {
-            return found;
-        }
-    }
-    PathBuf::from(tool)
-}
-
-/// Resolves a Windows SDK tool (`makeappx`, `signtool`):
-/// 1. `PATH` (so explicit user overrides / developer prompts win)
-/// 2. Installed Windows Kits 10 (`<kits_root>\bin\<highest-version>\<arch>\<tool>.exe`)
-/// 3. Bare `<tool>` name
+/// Resolves a Windows SDK tool (`makeappx`, `signtool`) using `config.environment`
+/// and installed Windows Kits 10 directories.
 fn resolve_windows_sdk_tool(tool: &str, config: &PackageConfig) -> PathBuf {
-    let path = config
-        .environment
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
-        .map(|(_, v)| std::ffi::OsString::from(v))
-        .or_else(|| std::env::var_os("PATH"));
-    resolve_windows_sdk_tool_with(
-        tool,
-        path.as_deref(),
-        &windows_kits_roots(),
-        std::env::consts::ARCH,
-    )
+    resolve_sdk_tool_with_env(tool, &config.environment)
 }
 
 fn run(cmd: &mut Command) -> Result<(), PackageError> {
@@ -925,102 +733,103 @@ fn run(cmd: &mut Command) -> Result<(), PackageError> {
     Ok(())
 }
 
-/// Extracts `/f <certificate>` and optional `/p <password>` from custom
-/// `signtool_options` (matching `/f`, `-f`, `/p`, `-p` case-insensitively).
-fn extract_signtool_pfx(options: &str) -> Result<Option<(String, Option<String>)>, PackageError> {
-    let args = split_signing_options(options)?;
-    let mut cert: Option<String> = None;
-    let mut password: Option<String> = None;
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        if arg.eq_ignore_ascii_case("/f") || arg.eq_ignore_ascii_case("-f") {
-            if let Some(value) = iter.next()
-                && !value.trim().is_empty()
-            {
-                cert = Some(value.clone());
-            }
-        } else if (arg.eq_ignore_ascii_case("/p") || arg.eq_ignore_ascii_case("-p"))
-            && let Some(value) = iter.next()
-        {
-            password = Some(value.clone());
-        }
+/// Resolves the active Windows signing backend for an MSIX package, returning
+/// `None` when signing is disabled (`store: true` or `sign_msix: false`) or no
+/// signing configuration is provided.
+fn resolve_msix_signing_backend(
+    packager: Option<&WindowsMsixPackager>,
+    mc: &MsixMakeConfig,
+    config: &PackageConfig,
+    raw: &RawPackaging,
+) -> Result<Option<WindowsSignBackend>, PackageError> {
+    if is_true(&mc.store) || is_false(&mc.sign_msix) {
+        return Ok(None);
     }
-    Ok(cert.map(|c| (c, password)))
+    let lookup = WindowsSigningLookup {
+        explicit_certificate_path: packager.and_then(|p| p.certificate_path.clone()),
+        explicit_certificate_password: packager.and_then(|p| p.certificate_password.clone()),
+        config_certificate_path: mc.certificate_path.clone(),
+        config_certificate_password: mc.certificate_password.clone(),
+        config_signtool_options: mc.signtool_options.clone(),
+        config_sign_command: mc.sign_command.clone(),
+        config_timestamp_url: mc.timestamp_url.clone(),
+        config_azure: mc
+            .azure_trusted_signing
+            .clone()
+            .map(AzureTrustedSigningYaml::into_config),
+        // Preserve MSIX's default local dev signing without unsolicited network
+        // timestamp requests unless explicitly configured.
+        default_timestamp_url: None,
+        description: None,
+        description_url: None,
+    };
+    resolve_windows_signing_backend("MSIX", &lookup, |key| raw.lookup_env(config, key))
+        .map_err(Into::into)
 }
 
 /// Resolves the PFX certificate path and password that will be used to sign
 /// the MSIX package, returning `None` when signing is disabled (`store: true`
-/// or `sign_msix: false`) or no PFX file is configured.
+/// or `sign_msix: false`) or no local PFX file is configured.
+#[cfg(test)]
 fn resolve_signing_pfx(
     packager: Option<&WindowsMsixPackager>,
     mc: &MsixMakeConfig,
     config: &PackageConfig,
     raw: &RawPackaging,
 ) -> Result<Option<(String, Option<String>)>, PackageError> {
-    if is_true(&mc.store) || is_false(&mc.sign_msix) {
+    let Some(backend) = resolve_msix_signing_backend(packager, mc, config, raw)? else {
         return Ok(None);
-    }
-    if let Some(signtool_options) = mc
-        .signtool_options
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-    {
-        return extract_signtool_pfx(signtool_options);
-    }
-    let cert = packager
-        .and_then(|p| p.certificate_path.clone())
-        .or_else(|| raw.value("MSIX_CERTIFICATE_PATH"))
-        .or_else(|| config.env_var("MSIX_CERTIFICATE_PATH"))
-        .or_else(|| mc.certificate_path.clone())
-        .filter(|s| !s.trim().is_empty());
-    let password = packager
-        .and_then(|p| p.certificate_password.clone())
-        .or_else(|| raw.value("MSIX_CERTIFICATE_PASSWORD"))
-        .or_else(|| config.env_var("MSIX_CERTIFICATE_PASSWORD"))
-        .or_else(|| mc.certificate_password.clone());
-    Ok(cert.map(|c| (c, password)))
-}
-
-/// Reads the signing certificate's `Subject` Distinguished Name from a PFX
-/// file on Windows using .NET's `X509Certificate2Collection`.
-///
-/// Paths and passwords are passed through environment variables to avoid
-/// PowerShell quoting or injection issues.
-#[cfg(windows)]
-fn read_pfx_subject(cert_path: &str, password: Option<&str>) -> Option<String> {
-    if !Path::new(cert_path).is_file() {
-        return None;
-    }
-    const SCRIPT: &str = concat!(
-        "$ErrorActionPreference = 'Stop'; ",
-        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ",
-        "$col = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection; ",
-        "$col.Import($env:FASTFORGE_MSIX_CERT_PATH, $env:FASTFORGE_MSIX_CERT_PASSWORD, ",
-        "[System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::DefaultKeySet); ",
-        "$cert = $col | Where-Object { $_.HasPrivateKey } | Select-Object -First 1; ",
-        "if (-not $cert) { $cert = $col | Select-Object -First 1 }; ",
-        "if ($cert) { Write-Output $cert.Subject }"
-    );
-    let output = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
-        .env("FASTFORGE_MSIX_CERT_PATH", cert_path)
-        .env("FASTFORGE_MSIX_CERT_PASSWORD", password.unwrap_or_default())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let subject = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if subject.is_empty() {
-        None
-    } else {
-        Some(subject)
+    };
+    match backend {
+        WindowsSignBackend::SignToolOptions { options } => {
+            extract_signtool_pfx(&options).map_err(Into::into)
+        }
+        WindowsSignBackend::Pfx(pfx) => match pfx.certificate {
+            fastforge_core::signing::SecretInput::Path(path) => Ok(Some((
+                path.display().to_string(),
+                pfx.password.map(|p| p.into_inner()),
+            ))),
+            _ => Ok(None),
+        },
+        WindowsSignBackend::AzureTrustedSigning(_) | WindowsSignBackend::CustomCommand { .. } => {
+            Ok(None)
+        }
     }
 }
 
-#[cfg(not(windows))]
-fn read_pfx_subject(_cert_path: &str, _password: Option<&str>) -> Option<String> {
-    None
+/// Reads the certificate Subject DN from the resolved MSIX signing backend when
+/// it uses a PFX certificate (local file, `signtool_options /f`, or Base64).
+fn read_msix_signing_subject(
+    packager: Option<&WindowsMsixPackager>,
+    mc: &MsixMakeConfig,
+    config: &PackageConfig,
+    raw: &RawPackaging,
+) -> Option<String> {
+    let backend = resolve_msix_signing_backend(packager, mc, config, raw)
+        .ok()
+        .flatten()?;
+    match backend {
+        WindowsSignBackend::SignToolOptions { options } => {
+            let (cert, pwd) = extract_signtool_pfx(&options).ok().flatten()?;
+            read_pfx_subject(&cert, pwd.as_deref())
+        }
+        WindowsSignBackend::Pfx(pfx) => match pfx.certificate {
+            fastforge_core::signing::SecretInput::Path(path) => read_pfx_subject(
+                &path.display().to_string(),
+                pfx.password.as_ref().map(|p| p.expose_str()),
+            ),
+            other => {
+                let temp = other.materialize(Some(".pfx")).ok()?;
+                read_pfx_subject(
+                    &temp.path().display().to_string(),
+                    pfx.password.as_ref().map(|p| p.expose_str()),
+                )
+            }
+        },
+        WindowsSignBackend::AzureTrustedSigning(_) | WindowsSignBackend::CustomCommand { .. } => {
+            None
+        }
+    }
 }
 
 fn resolve_publisher_with<F>(
@@ -1105,10 +914,7 @@ fn prepare_package(
         .or_else(|| raw.settings.display_name.clone());
     mc.identity_name = mc.identity_name.or_else(|| raw.settings.app_id.clone());
     let publisher = resolve_publisher_with(raw, config, &mc, || {
-        resolve_signing_pfx(None, &mc, config, raw)
-            .ok()
-            .flatten()
-            .and_then(|(cert, pwd)| read_pfx_subject(&cert, pwd.as_deref()))
+        read_msix_signing_subject(None, &mc, config, raw)
     });
     let manifest = MsixManifest::resolve(
         &mc,
@@ -1300,72 +1106,30 @@ impl WindowsMsixPackager {
             );
             return Ok(());
         }
-        let certificate_path = self
-            .certificate_path
-            .clone()
-            .or_else(|| raw.value("MSIX_CERTIFICATE_PATH"))
-            .or_else(|| config.env_var("MSIX_CERTIFICATE_PATH"))
-            .or_else(|| mc.certificate_path.clone());
-        let certificate_password = self
-            .certificate_password
-            .clone()
-            .or_else(|| raw.value("MSIX_CERTIFICATE_PASSWORD"))
-            .or_else(|| config.env_var("MSIX_CERTIFICATE_PASSWORD"))
-            .or_else(|| mc.certificate_password.clone());
-
-        let sign_result = if let Some(signtool_options) = &mc.signtool_options {
-            let mut args: Vec<String> = vec!["sign".to_string()];
-            args.extend(split_signing_options(signtool_options)?);
-            args.push(output_file.display().to_string());
-            let mut command = Command::new(resolve_windows_sdk_tool("signtool", config));
-            command.args(&args);
-            raw.apply_env(&mut command, config);
-            run(&mut command)
-        } else if let Some(cert) = &certificate_path {
-            if !Path::new(cert).is_file() {
-                return Err(PackageError::NotFound(format!(
-                    "The file certificate not found in: {}",
-                    cert
-                )));
-            }
-            let mut args = vec![
-                "sign".to_string(),
-                "/fd".to_string(),
-                "SHA256".to_string(),
-                "/a".to_string(),
-                "/f".to_string(),
-                cert.clone(),
-            ];
-            if let Some(pwd) = &certificate_password {
-                args.push("/p".to_string());
-                args.push(pwd.clone());
-            }
-            args.push(output_file.display().to_string());
-            let mut command = Command::new(resolve_windows_sdk_tool("signtool", config));
-            command.args(&args);
-            raw.apply_env(&mut command, config);
-            run(&mut command)
-        } else {
+        let Some(backend) = resolve_msix_signing_backend(Some(self), mc, config, raw)? else {
             eprintln!(
                 "[fastforge] warning: msix package left UNSIGNED: {}\n  \
                  Windows will refuse to install it until it is signed. Configure \
-                 `certificate_path`/`certificate_password` (or `signtool_options`) in \
-                 windows/packaging/msix/make_config.yaml, or set MSIX_CERTIFICATE_PATH \
-                 and MSIX_CERTIFICATE_PASSWORD in the environment.",
+                 `certificate_path`/`certificate_password` (or `signtool_options`, \
+                 `sign_command`, or `AZURE_TRUSTED_SIGNING_*`) in \
+                 windows/packaging/msix/make_config.yaml, or set MSIX_CERTIFICATE_PATH / \
+                 WINDOWS_CERTIFICATE_PATH and password in the environment.",
                 output_file.display()
             );
             return Ok(());
         };
+
+        let env = raw.signing_env(config);
+        let sign_result: Result<(), PackageError> = WindowsSigner::new()
+            .sign(output_file, &backend, &env)
+            .map_err(Into::into);
 
         sign_result.map_err(|err| {
             let manifest_publisher = AppxManifest::load(&pkg_dir.join("AppxManifest.xml"))
                 .ok()
                 .and_then(|m| m.publisher)
                 .or_else(|| raw.variables.get("MSIX_PUBLISHER").cloned());
-            let cert_subject = resolve_signing_pfx(Some(self), mc, config, raw)
-                .ok()
-                .flatten()
-                .and_then(|(cert, pwd)| read_pfx_subject(&cert, pwd.as_deref()));
+            let cert_subject = read_msix_signing_subject(Some(self), mc, config, raw);
             annotate_signtool_error(err, manifest_publisher.as_deref(), cert_subject.as_deref())
         })
     }
@@ -1425,6 +1189,10 @@ mod tests {
     use super::super::common::tests::{config, write};
     use super::*;
     use fastforge_core::ProjectSettings;
+    use fastforge_core::signing::windows::{
+        resolve_windows_sdk_tool_with, split_signing_options, windows_kits_roots_from,
+    };
+    use std::ffi::OsStr;
     use std::path::PathBuf;
 
     #[test]

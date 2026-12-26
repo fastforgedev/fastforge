@@ -1,8 +1,8 @@
 use crate::doctor::probe::{find_executable, probe_success};
 use crate::doctor::{CheckGroup, CheckItem, DoctorOptions, ProjectInfo};
 use crate::packager::windows::exe::{INNO_SETUP_ENV_VAR, resolve_iscc_path};
-use crate::packager::windows::msix::find_windows_sdk_tool;
 use fastforge_core::Platform;
+use fastforge_core::signing::windows::find_windows_sdk_tool;
 use std::path::PathBuf;
 
 pub fn check(

@@ -100,7 +100,11 @@ Name: "{autoprograms}\${APP_DISPLAY_NAME}"; Filename: "{app}\${EXECUTABLE_NAME}"
 
 Inno constants such as `{app}` and preprocessor syntax remain unchanged. The rendered script sits next to the staged directory; use `${PACKAGING_DIRECTORY}` for application files and compiler resources. `EXECUTABLE_NAME` prefers `<APP_BINARY_NAME>.exe` over bundled helper executables. Without a raw script, the generated script uses the project metadata, with ARM64 or x64 architecture settings derived from the executable's machine type (then from an `arm64` segment of the build output path). Without `setup_icon_file` or `project.icon`, its setup icon is `windows/runner/resources/app_icon.ico` when present; native .NET projects should set `project.icon`.
 
-Legacy `make_config.yaml` keys include `app_id`, `publisher_name`, `publisher_url`, `display_name`, `executable_name`, `install_dir_name`, `setup_icon_file`, `locales`, `create_desktop_icon`, `launch_at_startup`, `privileges_required`, `architectures_allowed`, `architectures_install_in_64bit_mode`, and `script_template`, a file name in `windows/packaging/exe/`. The legacy custom script still uses Liquid syntax.
+Legacy `make_config.yaml` keys include `app_id`, `publisher_name`, `publisher_url`, `display_name`, `executable_name`, `install_dir_name`, `setup_icon_file`, `locales`, `create_desktop_icon`, `launch_at_startup`, `privileges_required`, `architectures_allowed`, `architectures_install_in_64bit_mode`, `script_template` (a file name in `windows/packaging/exe/`), and the code signing fields (`certificate_path`, `certificate_password`, `timestamp_url`, `signtool_options`, `sign_command` / `sign-command`, `sign_exe`, `sign_app_executable`, `sign_installer`, `azure_trusted_signing`). The legacy custom script still uses Liquid syntax.
+
+### Code signing (Authenticode)
+
+When a signing backend is configured (see [Code Signing](#code-signing)), `fastforge package --targets exe` signs both the staged application main executable (before the Inno Setup upgrade SHA-256 inventory is computed) and the final `*-setup.exe` installer using SHA-256 with RFC3161 timestamping (defaulting to `http://timestamp.digicert.com` for local `.pfx` signing, or `http://timestamp.acs.microsoft.com` for Azure Trusted Signing). Set `sign_exe: false` to disable signing, `sign_app_executable: false` to sign only the installer, or `timestamp_url: none` (`WINDOWS_TIMESTAMP_URL=none`) to omit timestamping.
 
 ## MSIX
 
@@ -121,11 +125,63 @@ env:
   MSIX_CERTIFICATE_PASSWORD: ${MSIX_CERTIFICATE_PASSWORD}
 ```
 
-These variables may also be supplied directly through the process environment. Certificate settings can still be provided through legacy `certificate_path`, `certificate_password`, and `signtool_options`. Explicit packager settings take precedence, followed by the environment variables and legacy settings. `signtool_options` replaces the default `sign /fd SHA256 /a /f <certificate> /p <password>` arguments. Without signing configuration, the package is unsigned and a warning is printed. Legacy `store: true` or `sign_msix: false` skips signing.
+These variables may also be supplied directly through the process environment. MSIX also supports the shared [Code Signing](#code-signing) backends (`WINDOWS_CERTIFICATE_PATH`, `WINDOWS_CERTIFICATE_BASE64`, Azure Trusted Signing via `AZURE_TRUSTED_SIGNING_*`, and custom `sign-command` / `WINDOWS_SIGN_COMMAND`). Certificate settings can still be provided through legacy `certificate_path`, `certificate_password`, `timestamp_url`, `sign_command` (`sign-command`), `azure_trusted_signing`, and `signtool_options`. Explicit packager settings take precedence, followed by environment variables and legacy settings. `signtool_options` replaces the default `sign /fd SHA256 /a /f <certificate> /p <password>` arguments. Without signing configuration, the package is unsigned and a warning is printed. Legacy `store: true` or `sign_msix: false` skips signing.
 
 `debug` and `install_certificate` do not install certificates and print a warning when enabled. Install development certificates separately. `trim_logo` defaults to `true`: transparent borders are cropped before generated assets are resized; set it to `false` to preserve padding. Assets supplied by the bundle or overlays are preserved. Capabilities, file associations, protocols, aliases, and startup settings can be expressed directly in the manifest; their existing legacy keys remain supported for generated manifests. The generated manifest reads `display_name`, `publisher_display_name`, `identity_name`, `msix_version`, `architecture`, `languages`, `capabilities`, `file_extension`, `protocol_activation`, `execution_alias` (or `add_execution_alias`), `enable_at_startup`, and `publisher`. `output_path`, `output_name`, and `build_windows` are ignored; the artifact uses Fastforge's output directory and name.
 
 Generated capabilities use the Windows schema namespaces and place device capabilities last, regardless of input order. Repeated names are removed, including the automatically added `runFullTrust`. Unknown names and devices requiring child elements (such as `usb`) require a raw `AppxManifest.xml`; they fail with an actionable error instead of being emitted as ordinary capabilities.
+
+## Code Signing
+
+Both [EXE](#exe) (main executable + Inno Setup `*-setup.exe`) and [MSIX](#msix) share the same Windows Authenticode signing backends, resolved in the following precedence order:
+
+1. **Custom `sign-command` hook** (`EXE_SIGN_COMMAND` / `MSIX_SIGN_COMMAND` / `WINDOWS_SIGN_COMMAND`, or `sign-command` / `sign_command` in `make_config.yaml`)
+2. **Raw `signtool_options`** (`EXE_SIGNTOOL_OPTIONS` / `MSIX_SIGNTOOL_OPTIONS` / `WINDOWS_SIGNTOOL_OPTIONS`, or `signtool_options` in `make_config.yaml`)
+3. **Local or Base64 `.pfx` certificate** (`<FORMAT>_CERTIFICATE_PATH` / `WINDOWS_CERTIFICATE_PATH`, `<FORMAT>_CERTIFICATE_BASE64` / `WINDOWS_CERTIFICATE_BASE64`, and `<FORMAT>_CERTIFICATE_PASSWORD` / `WINDOWS_CERTIFICATE_PASSWORD`)
+4. **Microsoft Azure Trusted Signing** (`AZURE_TRUSTED_SIGNING_*` environment variables or `azure_trusted_signing` in `make_config.yaml`)
+
+Fastforge locates `signtool.exe` on `PATH` first, then automatically probes installed Windows Kits 10 SDK directories (`bin/<highest-version>/<arch>/signtool.exe`).
+
+### Local or Base64 `.pfx` Certificate
+
+```powershell
+$env:WINDOWS_CERTIFICATE_PATH = "C:\certs\release.pfx"
+# Or supply a Base64-encoded PFX in CI (materialized to a temporary file and wiped on exit):
+# $env:WINDOWS_CERTIFICATE_BASE64 = $env:CERT_B64
+$env:WINDOWS_CERTIFICATE_PASSWORD = "your-password"
+$env:WINDOWS_TIMESTAMP_URL = "http://timestamp.digicert.com" # default for EXE; optional for MSIX
+fastforge package --targets exe,msix
+```
+
+### Azure Trusted Signing
+
+Fastforge automatically generates a temporary `metadata.json` from `AZURE_TRUSTED_SIGNING_*` and invokes `signtool sign /fd SHA256 /tr <timestamp> /td SHA256 /dlib Azure.CodeSigning.Dlib.dll /dmdf <metadata.json> <file>` (automatically discovering `Azure.CodeSigning.Dlib.dll` on `PATH`, in `%LOCALAPPDATA%\Microsoft\MicrosoftArtifactSigningClientTools`, or in the NuGet `microsoft.trusted.signing.client` cache unless `AZURE_TRUSTED_SIGNING_DLIB_PATH` is set). Standard Azure Identity credentials (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, or OIDC/Managed Identity) are passed through automatically.
+
+| Environment Variable                             | Required | Description                                                                                 |
+| ------------------------------------------------ | :------: | ------------------------------------------------------------------------------------------- |
+| `AZURE_TRUSTED_SIGNING_ENDPOINT`                 |   Yes    | Regional endpoint URL (e.g. `https://eus.codesigning.azure.net/`)                           |
+| `AZURE_TRUSTED_SIGNING_ACCOUNT_NAME`             |   Yes    | Trusted Signing account name (alias `AZURE_TRUSTED_SIGNING_ACCOUNT`)                        |
+| `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME` |   Yes    | Certificate profile name (alias `AZURE_TRUSTED_SIGNING_PROFILE_NAME`)                       |
+| `AZURE_TRUSTED_SIGNING_DLIB_PATH`                |    No    | Explicit path to `Azure.CodeSigning.Dlib.dll`                                               |
+| `AZURE_TRUSTED_SIGNING_TIMESTAMP_URL`            |    No    | RFC3161 timestamp URL (default: `http://timestamp.acs.microsoft.com`)                       |
+| `AZURE_TRUSTED_SIGNING_CORRELATION_ID`           |    No    | Optional correlation ID written to `metadata.json`                                          |
+| `AZURE_TRUSTED_SIGNING_EXCLUDE_CREDENTIALS`      |    No    | Comma-separated Azure Identity credential types to exclude in `metadata.json`               |
+
+### Custom `sign-command` Hook
+
+For third-party cloud HSM signers such as DigiCert KeyLocker (`smctl`), SignPath, AWS KMS, or JSign, set `WINDOWS_SIGN_COMMAND` (or `sign-command:` in `make_config.yaml`). `{file}` is replaced with the artifact path (automatically quoted when unquoted and containing spaces), and `FASTFORGE_SIGN_FILE` is also exported in the command environment:
+
+```powershell
+# DigiCert KeyLocker example
+$env:WINDOWS_SIGN_COMMAND = 'smctl sign --keypair-alias=prod --input "{file}"'
+fastforge package --targets exe,msix
+```
+
+Verify any signed EXE or MSIX artifact on Windows with:
+
+```powershell
+signtool verify /pa dist\1.2.3+4\my_app-1.2.3+4-windows-setup.exe
+```
 
 ## ZIP and direct
 

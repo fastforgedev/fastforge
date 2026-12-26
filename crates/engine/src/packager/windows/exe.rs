@@ -3,10 +3,16 @@ mod inventory;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use fastforge_core::signing::windows::{
+    DEFAULT_AUTHENTICODE_TIMESTAMP_URL, WindowsSignBackend, WindowsSigner, WindowsSigningLookup,
+    resolve_windows_signing_backend,
+};
 use fastforge_core::{AppPackager, PackageConfig, PackageError, PackageResult, Platform};
 use serde::Deserialize;
 
-use super::common::{RawPackaging, absolute, architecture, find_executable};
+use super::common::{
+    AzureTrustedSigningYaml, RawPackaging, absolute, architecture, find_executable,
+};
 
 /// Builds a Windows installer from a staged application using Inno Setup.
 /// A raw `.fastforge/packaging/windows/exe/*.iss` file replaces the generated
@@ -133,6 +139,36 @@ pub struct ExeMakeConfig {
     pub locales: Option<Vec<String>>,
     pub architectures_allowed: Option<String>,
     pub architectures_install_in_64bit_mode: Option<String>,
+    /// Local `.pfx` certificate path for Authenticode signing.
+    #[serde(alias = "certificate-path")]
+    pub certificate_path: Option<String>,
+    /// `.pfx` certificate password.
+    #[serde(alias = "certificate-password")]
+    pub certificate_password: Option<String>,
+    /// RFC3161 timestamp server URL (defaults to `http://timestamp.digicert.com`;
+    /// set to `""` or `"none"` to disable timestamping).
+    #[serde(alias = "timestamp-url")]
+    pub timestamp_url: Option<String>,
+    /// Raw `signtool sign` options (overrides default PFX arguments).
+    #[serde(alias = "signtool-options")]
+    pub signtool_options: Option<String>,
+    /// Custom external signing command template supporting `{file}`.
+    #[serde(alias = "sign-command")]
+    pub sign_command: Option<String>,
+    /// Set to `false` to explicitly disable EXE Authenticode signing.
+    #[serde(alias = "sign", alias = "sign-exe")]
+    pub sign_exe: Option<bool>,
+    /// Sign the staged main application `.exe` before building the installer
+    /// (defaults to `true` when signing is configured).
+    #[serde(alias = "sign-app-executable")]
+    pub sign_app_executable: Option<bool>,
+    /// Sign the final Inno Setup `*-setup.exe` installer (defaults to `true`
+    /// when signing is configured).
+    #[serde(alias = "sign-installer")]
+    pub sign_installer: Option<bool>,
+    /// Optional Microsoft Azure Trusted Signing configuration.
+    #[serde(default, alias = "azure-trusted-signing")]
+    pub azure_trusted_signing: Option<AzureTrustedSigningYaml>,
 }
 
 impl ExeMakeConfig {
@@ -439,7 +475,25 @@ impl AppPackager for WindowsExePackager {
                 .or_else(|| config.env_var(INNO_SETUP_ENV_VAR))
                 .as_deref(),
         );
-        let content = prepare_script(config, &make_config, &mut raw, &pkg_dir, &iscc_path)?;
+        let signing_backend = resolve_exe_signing_backend(&make_config, config, &raw)?;
+        let signing_env = raw.signing_env(config);
+        let signer = WindowsSigner::new();
+        let sign_app_exe = make_config.sign_app_executable.unwrap_or(true);
+        let sign_installer = make_config.sign_installer.unwrap_or(true);
+
+        let content = prepare_script_with_signer(
+            config,
+            &make_config,
+            &mut raw,
+            &pkg_dir,
+            &iscc_path,
+            |staged_exe| {
+                if sign_app_exe && let Some(ref backend) = signing_backend {
+                    signer.sign(staged_exe, backend, &signing_env)?;
+                }
+                Ok(())
+            },
+        )?;
         let iss_path = iss_path_for(&pkg_dir);
         std::fs::write(&iss_path, format!("\u{FEFF}{}", content))?;
 
@@ -470,11 +524,54 @@ impl AppPackager for WindowsExePackager {
                 ),
             });
         }
+        if sign_installer && let Some(ref backend) = signing_backend {
+            signer.sign(&output_file, backend, &signing_env)?;
+        }
         config.resolve_result(output_file)
     }
 }
 
+/// Resolves the active Authenticode signing backend for EXE packaging.
+///
+/// Defaults to SHA-256 + RFC3161 timestamping (`http://timestamp.digicert.com`)
+/// when signing with a `.pfx` certificate unless `timestamp_url` /
+/// `WINDOWS_TIMESTAMP_URL` overrides or disables it (`""` / `"none"`).
+fn resolve_exe_signing_backend(
+    make_config: &ExeMakeConfig,
+    config: &PackageConfig,
+    raw: &RawPackaging,
+) -> Result<Option<WindowsSignBackend>, PackageError> {
+    if make_config.sign_exe == Some(false) {
+        return Ok(None);
+    }
+    let lookup = WindowsSigningLookup {
+        explicit_certificate_path: None,
+        explicit_certificate_password: None,
+        config_certificate_path: make_config.certificate_path.clone(),
+        config_certificate_password: make_config.certificate_password.clone(),
+        config_signtool_options: make_config.signtool_options.clone(),
+        config_sign_command: make_config.sign_command.clone(),
+        config_timestamp_url: make_config.timestamp_url.clone(),
+        config_azure: make_config
+            .azure_trusted_signing
+            .clone()
+            .map(AzureTrustedSigningYaml::into_config),
+        default_timestamp_url: Some(DEFAULT_AUTHENTICODE_TIMESTAMP_URL.to_string()),
+        description: make_config
+            .display_name
+            .clone()
+            .or_else(|| raw.value("APP_DISPLAY_NAME")),
+        description_url: make_config
+            .publisher_url
+            .clone()
+            .or_else(|| raw.value("APP_HOMEPAGE")),
+    };
+    resolve_windows_signing_backend("EXE", &lookup, |key| raw.lookup_env(config, key))
+        .map_err(Into::into)
+}
+
 /// Resolve defaults once for both generated and raw scripts.
+#[cfg(test)]
 fn prepare_script(
     config: &PackageConfig,
     make_config: &ExeMakeConfig,
@@ -482,6 +579,20 @@ fn prepare_script(
     pkg_dir: &Path,
     iscc_path: &str,
 ) -> Result<String, PackageError> {
+    prepare_script_with_signer(config, make_config, raw, pkg_dir, iscc_path, |_| Ok(()))
+}
+
+fn prepare_script_with_signer<F>(
+    config: &PackageConfig,
+    make_config: &ExeMakeConfig,
+    raw: &mut RawPackaging,
+    pkg_dir: &Path,
+    iscc_path: &str,
+    mut sign_staged_executable: F,
+) -> Result<String, PackageError>
+where
+    F: FnMut(&Path) -> Result<(), PackageError>,
+{
     let output_file = config.output_file()?;
     // Absolute setup icon path (mirrors Dart, which joins with cwd);
     // empty when not configured or blank.
@@ -598,6 +709,13 @@ fn prepare_script(
         variables.output_base_filename.clone(),
     );
     raw.stage(config, pkg_dir)?;
+    // Sign the staged main executable BEFORE rendering custom scripts or
+    // computing the upgrade SHA-256 inventory so the recorded digest matches
+    // the signed binary installed on user machines.
+    let staged_exe = pkg_dir.join(&variables.executable_name);
+    if staged_exe.is_file() {
+        sign_staged_executable(&staged_exe)?;
+    }
     if let Some(template) = raw.template(&[".iss"])? {
         return raw.render(&template);
     }
@@ -1047,5 +1165,137 @@ mod tests {
         };
         let with_empty = render_with(Some(String::new()), settings);
         assert!(with_empty.contains("app.ico"), "{with_empty}");
+    }
+
+    #[test]
+    fn exe_make_config_parses_signing_options_and_resolves_backends() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut cfg = config(tmp.path(), "exe");
+        let root = tmp.path().join("stage");
+        let raw = RawPackaging::new(
+            tmp.path().join("packaging/exe"),
+            ProjectSettings::default(),
+            &cfg,
+            &root,
+        )
+        .unwrap();
+
+        let mc: ExeMakeConfig = serde_yaml::from_str(
+            r#"
+certificate_path: C:\certs\app.pfx
+certificate_password: secret
+sign-command: smctl sign --input "{file}"
+sign_app_executable: true
+sign_installer: true
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            mc.sign_command.as_deref(),
+            Some(r#"smctl sign --input "{file}""#)
+        );
+        assert!(matches!(
+            resolve_exe_signing_backend(&mc, &cfg, &raw).unwrap(),
+            Some(WindowsSignBackend::CustomCommand { .. })
+        ));
+
+        // sign_exe: false disables signing completely.
+        let disabled = ExeMakeConfig {
+            sign_exe: Some(false),
+            sign_command: Some("smctl sign {file}".into()),
+            ..Default::default()
+        };
+        assert!(
+            resolve_exe_signing_backend(&disabled, &cfg, &raw)
+                .unwrap()
+                .is_none()
+        );
+
+        // PFX defaults to RFC3161 timestamping for EXE.
+        let pfx_only = ExeMakeConfig {
+            certificate_path: Some("app.pfx".into()),
+            certificate_password: Some("pw".into()),
+            ..Default::default()
+        };
+        match resolve_exe_signing_backend(&pfx_only, &cfg, &raw).unwrap() {
+            Some(WindowsSignBackend::Pfx(pfx)) => {
+                assert_eq!(
+                    pfx.timestamp_url.as_deref(),
+                    Some(DEFAULT_AUTHENTICODE_TIMESTAMP_URL)
+                );
+            }
+            other => panic!("expected Pfx backend, got {other:?}"),
+        }
+
+        // Azure Trusted Signing via environment variables.
+        cfg.environment.insert(
+            "AZURE_TRUSTED_SIGNING_ENDPOINT".into(),
+            "https://eus.codesigning.azure.net/".into(),
+        );
+        cfg.environment.insert(
+            "AZURE_TRUSTED_SIGNING_ACCOUNT_NAME".into(),
+            "acme-acct".into(),
+        );
+        cfg.environment.insert(
+            "AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME".into(),
+            "acme-prof".into(),
+        );
+        assert!(matches!(
+            resolve_exe_signing_backend(&ExeMakeConfig::default(), &cfg, &raw).unwrap(),
+            Some(WindowsSignBackend::AzureTrustedSigning(_))
+        ));
+    }
+
+    #[test]
+    fn staged_main_executable_is_signed_before_upgrade_inventory_hashing() {
+        use sha2::{Digest, Sha256};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = config(tmp.path(), "exe");
+        write(&cfg.build_output_dir.join("runner.exe"), b"unsigned-binary");
+        let root = tmp.path().join("stage");
+        let mut raw = RawPackaging::new(
+            tmp.path().join("exe"),
+            ProjectSettings::default(),
+            &cfg,
+            &root,
+        )
+        .unwrap();
+
+        let mut signed_targets = Vec::new();
+        prepare_script_with_signer(
+            &cfg,
+            &ExeMakeConfig::default(),
+            &mut raw,
+            &root,
+            "iscc",
+            |exe_path| {
+                signed_targets.push(exe_path.to_path_buf());
+                // Simulate Authenticode appending a signature to the staged binary.
+                std::fs::write(exe_path, b"signed-binary-with-authenticode")?;
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert_eq!(signed_targets, vec![root.join("runner.exe")]);
+
+        // Verify the generated `.fastforge-*.sha256` inventory hashed the SIGNED binary.
+        let expected_hash = format!("{:x}", Sha256::digest(b"signed-binary-with-authenticode"));
+        let inv_file = std::fs::read_dir(&root)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .find(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(".fastforge-") && n.ends_with(".sha256"))
+            })
+            .expect("upgrade inventory file must be generated");
+        let inv_content = std::fs::read_to_string(&inv_file).unwrap();
+        assert!(
+            inv_content.contains(&expected_hash),
+            "inventory must record the post-sign SHA-256 ({expected_hash}), got:\n{inv_content}"
+        );
     }
 }
