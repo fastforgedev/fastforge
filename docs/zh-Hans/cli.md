@@ -24,6 +24,7 @@ fastforge [OPTIONS] <COMMAND>
 | `analyze`       | 分析应用包，或整个目录        |
 | `artifact`      | 通过 S3 存储上传和下载构建产物 |
 | `build`         | 使用 Flutter Builder 构建项目 |
+| `changelog`     | 基于 Conventional Commits 生成变更日志 |
 | `doctor`        | 一键检查环境与工具链就绪状态  |
 | `init`          | 初始化 `.fastforge` 配置与工作流 |
 | `package`       | 构建并打包项目                |
@@ -129,6 +130,41 @@ fastforge build [OPTIONS]
 | `--build-profile`                     | 使用 profile 模式          |
 
 当前 `build` 命令的适用范围和构建器状态见[构建](building.md)。
+
+## `changelog`
+
+```text
+fastforge changelog [OPTIONS]
+```
+
+基于 Git 提交历史自动生成符合 Conventional Commits 规范的变更日志，可直接对接 GitHub/Gitea Releases、`CHANGELOG.md` 以及各大应用商店更新日志（内置 App Store、Google Play、华为 AppGallery 字数上限裁剪）。
+
+| 参数                                  | 说明                                                                                                    |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `--dir <DIR>`                         | Git 仓库目录（默认：`.`）                                                                               |
+| `--from <REF>`                        | 起始 Git 引用或标签（省略时自动检测 `--to` 之前最近的可达标签）                                         |
+| `--to <REF>`                          | 结束 Git 引用（默认：`HEAD`）                                                                           |
+| `--release-version <VERSION>`         | 标题中的版本号（别名 `--tag`、`--title`；`--to` 非 `HEAD` 时默认取 `--to`，否则为 `Unreleased`）        |
+| `--date <YYYY-MM-DD>`                 | 标题中的发布日期（默认当天 UTC）                                                                        |
+| `--format <FORMAT>`                   | `markdown`（默认）、`plain`、`appstore`（≤4000 字符）、`googleplay`（≤500 字符）、`appgallery`（≤1000 字符）或 `json` |
+| `--lang <LANG>`                       | 分组标题语言：`en`（默认）或 `zh-Hans`                                                                  |
+| `--max-chars <N>`                     | 自定义最大字符数上限                                                                                    |
+| `--types <TYPE,...>`                  | 仅包含指定提交类型（逗号分隔，例如 `feat,fix,perf`）                                                    |
+| `--scopes <SCOPE,...>`                | 仅包含指定作用域（逗号分隔，例如 `cli,stores`）                                                         |
+| `--include-all`                       | 包含 `chore`、`docs`、`ci`、`build`、`test` 及非规范提交                                                |
+| `--include-merges`                    | 包含 Git merge 提交                                                                                     |
+| `--repo <OWNER/REPO>`                 | 用于生成提交和对比链接的仓库路径（开启 `--links` 时自动从 `origin` 识别）                               |
+| `--links`                             | 在 Markdown 输出中附带提交链接与 Compare URL                                                            |
+| `-o, --output <FILE>`                 | 将生成结果写入指定文件而非 stdout                                                                       |
+| `--prepend <CHANGELOG_FILE>`          | 将生成的 Markdown 章节前置写入 `CHANGELOG.md`（不存在时自动创建）                                       |
+
+```bash
+fastforge changelog --release-version v1.3.0 --links -o RELEASE_NOTES.md
+fastforge publish --target github --github-release-notes-file RELEASE_NOTES.md
+fastforge changelog --format googleplay --lang zh-Hans -o whats-new-zh.txt
+fastforge changelog --format appstore -o whats-new-en.txt
+fastforge changelog --release-version v1.3.0 --prepend CHANGELOG.md
+```
 
 ## `doctor`
 

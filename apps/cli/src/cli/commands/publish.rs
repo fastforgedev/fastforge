@@ -96,6 +96,12 @@ pub struct ProviderArgs {
     /// The title of the new release on GitHub
     #[arg(long = "github-release-title", help_heading = "github")]
     pub github_release_title: Option<String>,
+    /// Release notes body when creating a new GitHub release
+    #[arg(long = "github-release-notes", help_heading = "github")]
+    pub github_release_notes: Option<String>,
+    /// Path to a file containing release notes when creating a new GitHub release
+    #[arg(long = "github-release-notes-file", help_heading = "github")]
+    pub github_release_notes_file: Option<String>,
     /// Whether to create a draft release
     #[arg(
         long = "github-release-draft",
@@ -112,6 +118,13 @@ pub struct ProviderArgs {
         help_heading = "github"
     )]
     pub github_release_prerelease: String,
+
+    /// Release notes body when creating a new Gitea release
+    #[arg(long = "gitea-release-notes", help_heading = "gitea")]
+    pub gitea_release_notes: Option<String>,
+    /// Path to a file containing release notes when creating a new Gitea release
+    #[arg(long = "gitea-release-notes-file", help_heading = "gitea")]
+    pub gitea_release_notes_file: Option<String>,
 
     #[arg(long = "minio-endpoint", help_heading = "minio")]
     pub minio_endpoint: Option<String>,
@@ -256,10 +269,20 @@ impl ProviderArgs {
             ("github-repo-owner", self.github_repo_owner.as_ref()),
             ("github-repo-name", self.github_repo_name.as_ref()),
             ("github-release-title", self.github_release_title.as_ref()),
+            ("github-release-notes", self.github_release_notes.as_ref()),
+            (
+                "github-release-notes-file",
+                self.github_release_notes_file.as_ref(),
+            ),
             ("github-release-draft", Some(&self.github_release_draft)),
             (
                 "github-release-prerelease",
                 Some(&self.github_release_prerelease),
+            ),
+            ("gitea-release-notes", self.gitea_release_notes.as_ref()),
+            (
+                "gitea-release-notes-file",
+                self.gitea_release_notes_file.as_ref(),
             ),
             ("minio-endpoint", self.minio_endpoint.as_ref()),
             ("minio-access-key", self.minio_access_key.as_ref()),

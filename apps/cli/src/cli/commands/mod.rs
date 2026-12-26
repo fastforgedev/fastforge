@@ -1,6 +1,7 @@
 pub mod analyze;
 pub mod artifact;
 pub mod build;
+pub mod changelog;
 pub mod doctor;
 pub mod init;
 pub mod package;
@@ -16,6 +17,7 @@ pub mod workflow;
 pub use analyze::AnalyzeArgs;
 pub use artifact::ArtifactArgs;
 pub use build::BuildArgs;
+pub use changelog::ChangelogArgs;
 pub use doctor::DoctorArgs;
 pub use init::InitArgs;
 pub use package::PackageArgs;

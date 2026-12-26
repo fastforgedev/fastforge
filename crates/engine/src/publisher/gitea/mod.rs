@@ -6,7 +6,7 @@ use crate::publisher::common::{
     resolve_app_version, to_publish_error,
 };
 use crate::publisher::github::{
-    encode_uri_component, flag, is_valid_repository, release_title_for,
+    encode_uri_component, flag, is_valid_repository, release_title_for, resolve_release_notes,
 };
 use fastforge_core::{
     AppPublisher, PublishConfig, PublishError, PublishProgressCallback, PublishResult,
@@ -51,6 +51,7 @@ struct GiteaConfig {
     /// `None` publishes to the latest release.
     release_title: Option<String>,
     release_tag: Option<String>,
+    release_notes: Option<String>,
     release_draft: bool,
     release_prerelease: bool,
 }
@@ -97,12 +98,19 @@ impl GiteaConfig {
             None => release_title.filter(|title| !title.trim().is_empty()),
         };
 
+        let release_notes = resolve_release_notes(
+            config,
+            &["release-notes", "gitea-release-notes"],
+            &["release-notes-file", "gitea-release-notes-file"],
+        )?;
+
         Ok(Self {
             token,
             api_base: api_base(&server),
             repository,
             release_title,
             release_tag: argument(config, &["release-tag", "gitea-release-tag"]),
+            release_notes,
             release_draft: flag(config, &["release-draft", "gitea-release-draft"]),
             release_prerelease: flag(config, &["release-prerelease", "gitea-release-prerelease"]),
         })
@@ -219,12 +227,15 @@ fn create_release(
     config: &GiteaConfig,
     title: &str,
 ) -> Result<Release, PublishError> {
-    let body = json!({
+    let mut body = json!({
         "tag_name": config.release_tag.as_deref().unwrap_or(title),
         "name": title,
         "draft": config.release_draft,
         "prerelease": config.release_prerelease,
     });
+    if let Some(notes) = config.release_notes.as_deref() {
+        body["body"] = json!(notes);
+    }
     let response = gitea_request(client.post(config.releases_url()), &config.token)
         .json(&body)
         .send()

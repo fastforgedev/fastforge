@@ -54,6 +54,8 @@ struct GitHubConfig {
     release_title: Option<String>,
     /// Rust extra: tag used when creating the release (defaults to the title).
     release_tag: Option<String>,
+    /// Optional release body / changelog markdown when creating the release.
+    release_notes: Option<String>,
     release_draft: bool,
     release_prerelease: bool,
 }
@@ -98,11 +100,18 @@ impl GitHubConfig {
             None => release_title.filter(|title| !title.trim().is_empty()),
         };
 
+        let release_notes = resolve_release_notes(
+            config,
+            &["release-notes", "github-release-notes"],
+            &["release-notes-file", "github-release-notes-file"],
+        )?;
+
         Ok(Self {
             token,
             repository,
             release_title,
             release_tag: argument(config, &["release-tag", "github-release-tag"]),
+            release_notes,
             release_draft: flag(config, &["release-draft", "github-release-draft"]),
             release_prerelease: flag(config, &["release-prerelease", "github-release-prerelease"]),
         })
@@ -131,6 +140,23 @@ pub(crate) fn is_valid_repository(repository: &str) -> bool {
 
 pub(crate) fn flag(config: &PublishConfig, keys: &[&str]) -> bool {
     argument(config, keys).is_some_and(|value| value == "true" || value == "1")
+}
+
+pub(crate) fn resolve_release_notes(
+    config: &PublishConfig,
+    inline_keys: &[&str],
+    file_keys: &[&str],
+) -> Result<Option<String>, PublishError> {
+    if let Some(notes) = argument(config, inline_keys).filter(|s| !s.trim().is_empty()) {
+        return Ok(Some(notes));
+    }
+    if let Some(path) = argument(config, file_keys).filter(|s| !s.trim().is_empty()) {
+        let content = std::fs::read_to_string(&path).map_err(|err| {
+            PublishError::General(format!("Failed to read release notes file `{path}`: {err}"))
+        })?;
+        return Ok((!content.trim().is_empty()).then_some(content));
+    }
+    Ok(None)
 }
 
 impl AppPublisher for GitHubPublisher {
@@ -224,12 +250,15 @@ fn create_release(
     title: &str,
 ) -> Result<Release, PublishError> {
     let url = format!("{GITHUB_API_BASE}/repos/{}/releases", config.repository);
-    let body = json!({
+    let mut body = json!({
         "tag_name": config.release_tag.as_deref().unwrap_or(title),
         "name": title,
         "draft": config.release_draft,
         "prerelease": config.release_prerelease,
     });
+    if let Some(notes) = config.release_notes.as_deref() {
+        body["body"] = json!(notes);
+    }
     let response = github_request(client.post(&url), &config.token)
         .json(&body)
         .send()
@@ -368,6 +397,29 @@ mod tests {
         assert_eq!(
             encode_uri_component("my app (1)+beta!~*'.apk"),
             "my%20app%20(1)%2Bbeta!~*'.apk"
+        );
+    }
+
+    #[test]
+    fn release_notes_loads_inline_or_from_file() {
+        let inline = GitHubConfig::parse(&config_with(&[
+            ("repo", "owner/repo"),
+            ("release-notes", "## v1.2.3\n- feat"),
+        ]))
+        .unwrap();
+        assert_eq!(inline.release_notes.as_deref(), Some("## v1.2.3\n- feat"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let notes_path = dir.path().join("RELEASE_NOTES.md");
+        std::fs::write(&notes_path, "## v1.2.3\n\n### Features\n- hello\n").unwrap();
+        let from_file = GitHubConfig::parse(&config_with(&[
+            ("repo", "owner/repo"),
+            ("release-notes-file", notes_path.to_str().unwrap()),
+        ]))
+        .unwrap();
+        assert_eq!(
+            from_file.release_notes.as_deref(),
+            Some("## v1.2.3\n\n### Features\n- hello\n")
         );
     }
 }

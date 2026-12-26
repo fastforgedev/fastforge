@@ -24,6 +24,7 @@ Top-level commands:
 | `analyze`       | Analyze app packages, or a directory of them       |
 | `artifact`      | Upload and download build artifacts via S3 storage |
 | `build`         | Build a project with Flutter Builder               |
+| `changelog`     | Generate Conventional Changelog notes              |
 | `doctor`        | Check environment and toolchain readiness          |
 | `init`          | Initialize `.fastforge` config and workflow files  |
 | `package`       | Build and package a project                        |
@@ -129,6 +130,41 @@ fastforge build [OPTIONS]
 | `--build-profile`                     | Use profile mode                     |
 
 See [Building](building.md) for the current scope of the `build` command and builder status.
+
+## `changelog`
+
+```text
+fastforge changelog [OPTIONS]
+```
+
+Generate Conventional Commits release notes from git history for GitHub/Gitea Releases, `CHANGELOG.md`, and app stores (with store-specific character limits for App Store, Google Play, and Huawei AppGallery).
+
+| Option                                | Description                                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `--dir <DIR>`                         | Git repository directory (default: `.`)                                                                 |
+| `--from <REF>`                        | Starting git ref or tag (auto-detects the previous reachable tag before `--to` when omitted)            |
+| `--to <REF>`                          | Ending git ref (default: `HEAD`)                                                                        |
+| `--release-version <VERSION>`         | Heading version label (aliases: `--tag`, `--title`; defaults to `--to` if non-HEAD, else `Unreleased`)  |
+| `--date <YYYY-MM-DD>`                 | Release date in heading (defaults to today UTC)                                                         |
+| `--format <FORMAT>`                   | `markdown` (default), `plain`, `appstore` (≤4000 chars), `googleplay` (≤500 chars), `appgallery` (≤1000 chars), or `json` |
+| `--lang <LANG>`                       | Section heading language: `en` (default) or `zh-Hans`                                                   |
+| `--max-chars <N>`                     | Custom character limit override                                                                         |
+| `--types <TYPE,...>`                  | Filter to specific commit types (e.g. `feat,fix,perf`)                                                  |
+| `--scopes <SCOPE,...>`                | Filter to specific commit scopes (e.g. `cli,stores`)                                                    |
+| `--include-all`                       | Include `chore`, `docs`, `ci`, `build`, `test`, and non-conventional commits                            |
+| `--include-merges`                    | Include git merge commits                                                                               |
+| `--repo <OWNER/REPO>`                 | Repository slug for commit and compare links (auto-detected from `origin` when `--links` is set)        |
+| `--links`                             | Include commit links and compare URL in Markdown output                                                 |
+| `-o, --output <FILE>`                 | Write rendered output to a file instead of stdout                                                       |
+| `--prepend <CHANGELOG_FILE>`          | Prepend the Markdown section to `CHANGELOG.md` (creating it if missing)                                 |
+
+```bash
+fastforge changelog --release-version v1.3.0 --links -o RELEASE_NOTES.md
+fastforge publish --target github --github-release-notes-file RELEASE_NOTES.md
+fastforge changelog --format googleplay --lang zh-Hans -o whats-new-zh.txt
+fastforge changelog --format appstore -o whats-new-en.txt
+fastforge changelog --release-version v1.3.0 --prepend CHANGELOG.md
+```
 
 ## `doctor`
 
