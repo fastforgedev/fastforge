@@ -352,13 +352,23 @@ impl CommandOutput {
 
 /// Runs `command`, echoing its stdout/stderr live (like Dart's shell
 /// executor) while capturing both for parsing.
+///
+/// When structured JSON output is active, live child `stdout` is teed to
+/// `stderr` instead of `stdout` so it cannot corrupt the JSON payload while
+/// still capturing `stdout` in [`CommandOutput::stdout`].
 pub(crate) fn run_streaming(command: &mut Command) -> io::Result<CommandOutput> {
+    let redirect_stdout = fastforge_core::is_json_output_enabled();
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn()?;
-    let stdout_thread = child
-        .stdout
-        .take()
-        .map(|pipe| thread::spawn(move || tee(pipe, io::stdout())));
+    let stdout_thread = child.stdout.take().map(|pipe| {
+        thread::spawn(move || {
+            if redirect_stdout {
+                tee(pipe, io::stderr())
+            } else {
+                tee(pipe, io::stdout())
+            }
+        })
+    });
     let stderr_thread = child
         .stderr
         .take()
@@ -572,6 +582,38 @@ mod tests {
         assert_eq!(
             extract_url_after(&output.stderr, "Production: "),
             Some("https://demo.vercel.app".to_string())
+        );
+    }
+
+    #[test]
+    fn run_streaming_preserves_captured_stdout_when_json_mode_redirects_to_stderr() {
+        struct JsonModeGuard(bool);
+        impl Drop for JsonModeGuard {
+            fn drop(&mut self) {
+                fastforge_core::set_json_output_enabled(self.0);
+            }
+        }
+
+        let prev = fastforge_core::is_json_output_enabled();
+        let _guard = JsonModeGuard(prev);
+        fastforge_core::set_json_output_enabled(true);
+
+        let mut cmd = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "echo publisher-stdout-line"]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.args(["-c", "echo publisher-stdout-line"]);
+            c
+        };
+
+        let output = run_streaming(&mut cmd).expect("run_streaming should succeed");
+        assert!(output.status.success());
+        assert!(
+            output.stdout.contains("publisher-stdout-line"),
+            "captured stdout should be preserved in JSON mode: {:?}",
+            output.stdout
         );
     }
 }

@@ -1,5 +1,6 @@
 use anyhow::{Result, anyhow};
 use clap::Args;
+use fastforge_core::{CliArtifact, CliJsonResponse, CliPublished};
 use fastforge_engine::publisher::{
     AppGalleryPublisher, AppPublisher, AppStorePublisher, AptRepoPublisher, AurPublisher,
     CosPublisher, CustomPublisher, FirPublisher, FirebaseHostingPublisher, FirebasePublisher,
@@ -9,10 +10,12 @@ use fastforge_engine::publisher::{
 };
 use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
+use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::config::DistributeOptions;
-use crate::utils::{bright_green, global_variables};
+use crate::utils::{bright_green, emit_human_line, global_variables};
 
 /// Publish the built application artifacts to distribution platforms.
 ///
@@ -38,6 +41,9 @@ pub struct PublishArgs {
     /// Extra publisher argument; may be repeated.
     #[arg(long = "publish-arg", value_name = "KEY=VALUE")]
     pub publish_args: Vec<String>,
+    /// Emit structured JSON output to stdout (shorthand for `--output-format json`).
+    #[arg(long = "json", default_value_t = false)]
+    pub json: bool,
 
     #[command(flatten)]
     pub provider: ProviderArgs,
@@ -323,7 +329,56 @@ impl ProviderArgs {
     }
 }
 
-pub async fn execute(args: &PublishArgs) -> Result<()> {
+struct PublishExecutionSummary {
+    artifact_path: String,
+    targets: Vec<String>,
+    published: Vec<CliPublished>,
+}
+
+pub async fn execute(args: &PublishArgs, json_mode: bool) -> Result<()> {
+    let started = Instant::now();
+    let mut partial_published = Vec::new();
+    match execute_inner(args, &mut partial_published) {
+        Ok(summary) => {
+            if json_mode {
+                let artifacts = if Path::new(&summary.artifact_path).exists() {
+                    vec![CliArtifact::from_path_lossy(&summary.artifact_path)]
+                } else {
+                    Vec::new()
+                };
+                let response =
+                    CliJsonResponse::success("publish", started.elapsed().as_millis() as u64)
+                        .with_artifacts(artifacts)
+                        .with_published(summary.published)
+                        .with_data(serde_json::json!({
+                            "path": summary.artifact_path,
+                            "targets": summary.targets,
+                        }));
+                println!("{}", response.to_json_pretty()?);
+            }
+            Ok(())
+        }
+        Err(err) => {
+            if json_mode {
+                let response = CliJsonResponse::failure(
+                    "publish",
+                    started.elapsed().as_millis() as u64,
+                    "publish_failed",
+                    err.to_string(),
+                )
+                .with_published(partial_published);
+                println!("{}", response.to_json_pretty()?);
+                std::process::exit(1);
+            }
+            Err(err)
+        }
+    }
+}
+
+fn execute_inner(
+    args: &PublishArgs,
+    published: &mut Vec<CliPublished>,
+) -> Result<PublishExecutionSummary> {
     let artifact_path = args
         .path
         .clone()
@@ -362,14 +417,19 @@ pub async fn execute(args: &PublishArgs) -> Result<()> {
     // `distribute_options.yaml` variables.
     let environment = global_variables(&DistributeOptions::load()?);
     for target in &targets {
-        publish_artifact_with_env(
+        let message = publish_artifact_with_env(
             &artifact_path,
             target,
             publish_arguments.clone(),
             environment.clone(),
         )?;
+        published.push(CliPublished::new(target.clone(), message));
     }
-    Ok(())
+    Ok(PublishExecutionSummary {
+        artifact_path,
+        targets,
+        published: std::mem::take(published),
+    })
 }
 
 /// Resolves Dart-style `<target>-` prefixed publish arguments (e.g.
@@ -495,10 +555,10 @@ pub fn publish_artifact_with_env(
     }
     .map_err(|e| anyhow!(e.to_string()))?;
 
-    println!(
-        "{}",
-        bright_green(&format!("Successfully published {}", result.message))
-    );
+    emit_human_line(&bright_green(&format!(
+        "Successfully published {}",
+        result.message
+    )));
     Ok(result.message)
 }
 
