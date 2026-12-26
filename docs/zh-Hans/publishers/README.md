@@ -26,6 +26,9 @@
 | `apt-repo`         | 目录中的 APT 软件源        | [软件源](repositories.md)    |
 | `pacman-repo`      | 目录中的 Pacman 软件源     | [软件源](repositories.md)    |
 | `aur`              | Arch 用户软件仓库（AUR）   | [AUR](aur.md)                |
+| `sentry`           | Sentry 崩溃符号表上传      | [崩溃符号表](symbols.md)     |
+| `crashlytics`      | Firebase Crashlytics 符号表 | [崩溃符号表](symbols.md)     |
+| `feishu`、`dingtalk`、`wecom`、`slack`、`discord` | 多渠道发布通知卡片 | [发布通知](notifications.md) |
 | `custom`           | 自定义 shell 命令          | [Custom](custom.md)          |
 
 ## 通用用法

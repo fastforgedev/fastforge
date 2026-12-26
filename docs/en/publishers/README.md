@@ -26,6 +26,9 @@ This section groups the currently connected targets by purpose. Object storage s
 | `apt-repo`         | APT repository in a directory  | [Repositories](repositories.md)   |
 | `pacman-repo`      | Pacman repository in a directory | [Repositories](repositories.md) |
 | `aur`              | Arch User Repository           | [AUR](aur.md)                     |
+| `sentry`           | Sentry crash symbol upload     | [Crash Symbols](symbols.md)       |
+| `crashlytics`      | Firebase Crashlytics symbols   | [Crash Symbols](symbols.md)       |
+| `feishu`, `dingtalk`, `wecom`, `slack`, `discord` | Release notification cards | [Notifications](notifications.md) |
 | `custom`           | Custom shell command           | [Custom](custom.md)               |
 
 ## General Usage

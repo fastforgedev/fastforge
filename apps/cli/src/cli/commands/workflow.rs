@@ -151,6 +151,7 @@ async fn cmd_run(
     engine.register_action(Box::new(FastforgeSetupAction));
     engine.register_action(Box::new(FastforgePackageAction));
     engine.register_action(Box::new(FastforgePublishAction));
+    engine.register_action(Box::new(FastforgeNotifyAction));
     let result = engine.run_workflow(&workflow, event, inputs).await?;
 
     print_pretty_summary(&result);
@@ -834,6 +835,138 @@ impl Action for FastforgePublishAction {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Built-in action: fastforgedev/actions/notify
+// ---------------------------------------------------------------------------
+
+struct FastforgeNotifyAction;
+
+#[async_trait]
+impl Action for FastforgeNotifyAction {
+    fn id(&self) -> &'static str {
+        "fastforgedev/actions/notify"
+    }
+
+    fn validate(&self, ctx: &ActionContext) -> Result<(), WorkflowError> {
+        if !ctx.inputs.contains_key("channels") && !ctx.inputs.contains_key("channel") {
+            return Err(WorkflowError::Other(
+                "fastforgedev/actions/notify requires 'channels' (or 'channel') input (e.g. feishu, dingtalk, wecom, slack, discord)".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn run(&self, ctx: &ActionContext) -> Result<ActionOutput, WorkflowError> {
+        use fastforge_engine::publisher::notify::{NotifyChannel, ReleaseNotification};
+
+        let _wd_guard = if let Some(ref wd) = ctx.working_directory {
+            let prev = std::env::current_dir().ok();
+            std::env::set_current_dir(wd).map_err(|e| {
+                WorkflowError::Other(format!("Failed to chdir to {}: {}", wd.display(), e))
+            })?;
+            Some(WorkingDirectoryGuard(prev))
+        } else {
+            None
+        };
+
+        let raw_channels = ctx
+            .inputs
+            .get("channels")
+            .or_else(|| ctx.inputs.get("channel"))
+            .map(String::as_str)
+            .unwrap_or("");
+        let channels = super::notify::parse_channels(raw_channels)
+            .map_err(|e| WorkflowError::Other(e.to_string()))?;
+
+        let changelog = super::notify::load_changelog(
+            ctx.inputs.get("changelog").map(String::as_str),
+            ctx.inputs.get("changelog-file").map(String::as_str),
+        )
+        .map_err(|e| WorkflowError::Other(e.to_string()))?;
+
+        let mut notification = ReleaseNotification {
+            title: ctx.inputs.get("title").cloned(),
+            app_name: ctx.inputs.get("app-name").cloned(),
+            version: ctx
+                .inputs
+                .get("app-version")
+                .or_else(|| ctx.inputs.get("version"))
+                .cloned(),
+            target: ctx.inputs.get("target").cloned(),
+            platform: ctx.inputs.get("platform").cloned(),
+            download_url: ctx.inputs.get("download-url").cloned(),
+            artifact_name: ctx.inputs.get("artifact-name").cloned(),
+            artifact_size: None,
+            changelog,
+            extra_fields: Vec::new(),
+        };
+        if let Some(path) = ctx
+            .inputs
+            .get("path")
+            .map(String::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            notification.enrich_from_artifact_path(std::path::Path::new(path));
+        }
+
+        let mut url_overrides = HashMap::new();
+        let mut secret_overrides = HashMap::new();
+        if channels.len() == 1 {
+            if let Some(u) = ctx.inputs.get("webhook-url") {
+                url_overrides.insert(channels[0], u.clone());
+            }
+            if let Some(s) = ctx.inputs.get("secret") {
+                secret_overrides.insert(channels[0], s.clone());
+            }
+        }
+        for (channel, key) in [
+            (NotifyChannel::Feishu, "feishu-webhook-url"),
+            (NotifyChannel::DingTalk, "dingtalk-webhook-url"),
+            (NotifyChannel::WeCom, "wecom-webhook-url"),
+            (NotifyChannel::Slack, "slack-webhook-url"),
+            (NotifyChannel::Discord, "discord-webhook-url"),
+        ] {
+            if let Some(u) = ctx.inputs.get(key) {
+                url_overrides.insert(channel, u.clone());
+            }
+        }
+        for (channel, key) in [
+            (NotifyChannel::Feishu, "feishu-secret"),
+            (NotifyChannel::DingTalk, "dingtalk-secret"),
+        ] {
+            if let Some(s) = ctx.inputs.get(key) {
+                secret_overrides.insert(channel, s.clone());
+            }
+        }
+
+        let mut environment: HashMap<String, String> = std::env::vars().collect();
+        environment.extend(ctx.env.clone());
+
+        super::notify::dispatch_notifications(
+            &channels,
+            &notification,
+            &url_overrides,
+            &secret_overrides,
+            &environment,
+        )
+        .map_err(|e| WorkflowError::Other(format!("Notify failed: {e}")))?;
+
+        Ok(ActionOutput {
+            success: true,
+            conclusion: StepConclusion::Success,
+            outputs: HashMap::from([(
+                "channels".to_string(),
+                channels
+                    .iter()
+                    .map(|c| c.as_str())
+                    .collect::<Vec<_>>()
+                    .join(","),
+            )]),
+            artifacts: vec![],
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -845,6 +978,7 @@ mod tests {
         registry.register(Box::new(FastforgeSetupAction));
         registry.register(Box::new(FastforgePackageAction));
         registry.register(Box::new(FastforgePublishAction));
+        registry.register(Box::new(FastforgeNotifyAction));
 
         for uses in [
             "fastforgedev/actions/setup",
@@ -853,6 +987,8 @@ mod tests {
             "fastforgedev/actions/package@main",
             "fastforgedev/actions/publish",
             "fastforgedev/actions/publish@v1",
+            "fastforgedev/actions/notify",
+            "fastforgedev/actions/notify@v1",
         ] {
             assert!(
                 registry.has_action(registry_name(uses)),

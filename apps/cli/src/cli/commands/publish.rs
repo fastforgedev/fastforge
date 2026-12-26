@@ -1,14 +1,17 @@
 use anyhow::{Result, anyhow};
 use clap::Args;
+use fastforge_engine::publisher::notify::{NotifyChannel, ReleaseNotification};
 use fastforge_engine::publisher::{
     AppGalleryPublisher, AppPublisher, AppStorePublisher, AptRepoPublisher, AurPublisher,
-    CosPublisher, CustomPublisher, FirPublisher, FirebaseHostingPublisher, FirebasePublisher,
-    GitHubPublisher, GiteaPublisher, MicrosoftStorePublisher, MinioPublisher, OssPublisher,
-    PacmanRepoPublisher, PgyerPublisher, PlayStorePublisher, PublishConfig,
-    PublishProgressCallback, QiniuPublisher, S3Publisher, VercelPublisher,
+    CosPublisher, CrashlyticsPublisher, CustomPublisher, FirPublisher, FirebaseHostingPublisher,
+    FirebasePublisher, GitHubPublisher, GiteaPublisher, MicrosoftStorePublisher, MinioPublisher,
+    OssPublisher, PacmanRepoPublisher, PgyerPublisher, PlayStorePublisher, PublishConfig,
+    PublishProgressCallback, QiniuPublisher, S3Publisher, SentryPublisher, VercelPublisher,
+    WebhookNotifyPublisher,
 };
 use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::config::DistributeOptions;
@@ -38,6 +41,25 @@ pub struct PublishArgs {
     /// Extra publisher argument; may be repeated.
     #[arg(long = "publish-arg", value_name = "KEY=VALUE")]
     pub publish_args: Vec<String>,
+    /// Comma-separated webhook notification channel(s) to notify after publishing succeeds (feishu, dingtalk, wecom, slack, discord).
+    #[arg(
+        long = "notify",
+        value_name = "CHANNELS",
+        help_heading = "Notifications"
+    )]
+    pub notify: Option<String>,
+    /// Custom notification card title when `--notify` is enabled.
+    #[arg(long = "notify-title", help_heading = "Notifications")]
+    pub notify_title: Option<String>,
+    /// Application name shown in notification cards when `--notify` is enabled.
+    #[arg(long = "notify-app-name", help_heading = "Notifications")]
+    pub notify_app_name: Option<String>,
+    /// Inline release changelog included in notification cards when `--notify` is enabled.
+    #[arg(long = "notify-changelog", help_heading = "Notifications")]
+    pub notify_changelog: Option<String>,
+    /// Path to a changelog file included in notification cards when `--notify` is enabled.
+    #[arg(long = "notify-changelog-file", help_heading = "Notifications")]
+    pub notify_changelog_file: Option<String>,
 
     #[command(flatten)]
     pub provider: ProviderArgs,
@@ -361,13 +383,60 @@ pub async fn execute(args: &PublishArgs) -> Result<()> {
     // Like Dart, publishers see the environment plus the
     // `distribute_options.yaml` variables.
     let environment = global_variables(&DistributeOptions::load()?);
+    let notify_channels = match args
+        .notify
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => Some(super::notify::parse_channels(raw)?),
+        None => None,
+    };
+    let notify_changelog = if notify_channels.is_some() {
+        super::notify::load_changelog(
+            args.notify_changelog.as_deref(),
+            args.notify_changelog_file.as_deref(),
+        )?
+    } else {
+        None
+    };
+
     for target in &targets {
-        publish_artifact_with_env(
+        let message = publish_artifact_with_env(
             &artifact_path,
             target,
             publish_arguments.clone(),
             environment.clone(),
         )?;
+
+        if let Some(channels) = &notify_channels {
+            let download_url = if message.starts_with("http://") || message.starts_with("https://")
+            {
+                Some(message.clone())
+            } else {
+                None
+            };
+            let mut notification = ReleaseNotification {
+                title: args.notify_title.clone(),
+                app_name: args.notify_app_name.clone(),
+                version: publish_arguments.get("app-version").cloned(),
+                target: Some(target.clone()),
+                platform: publish_arguments.get("platform").cloned(),
+                download_url,
+                artifact_name: None,
+                artifact_size: None,
+                changelog: notify_changelog.clone(),
+                extra_fields: Vec::new(),
+            };
+            notification.enrich_from_artifact_path(Path::new(&artifact_path));
+            super::notify::dispatch_notifications(
+                channels,
+                &notification,
+                &HashMap::new(),
+                &HashMap::new(),
+                &environment,
+            )?;
+        }
     }
     Ok(())
 }
@@ -481,9 +550,21 @@ pub fn publish_artifact_with_env(
         "apt-repo" => AptRepoPublisher::new().publish(publish_config, progress),
         "pacman-repo" => PacmanRepoPublisher::new().publish(publish_config, progress),
         "aur" => AurPublisher::new().publish(publish_config, progress),
+        "sentry" => SentryPublisher::new().publish(publish_config, progress),
+        "crashlytics" => CrashlyticsPublisher::new().publish(publish_config, progress),
+        "feishu" | "lark" => WebhookNotifyPublisher::for_channel(NotifyChannel::Feishu)
+            .publish(publish_config, progress),
+        "dingtalk" => WebhookNotifyPublisher::for_channel(NotifyChannel::DingTalk)
+            .publish(publish_config, progress),
+        "wecom" => WebhookNotifyPublisher::for_channel(NotifyChannel::WeCom)
+            .publish(publish_config, progress),
+        "slack" => WebhookNotifyPublisher::for_channel(NotifyChannel::Slack)
+            .publish(publish_config, progress),
+        "discord" => WebhookNotifyPublisher::for_channel(NotifyChannel::Discord)
+            .publish(publish_config, progress),
         "custom" => CustomPublisher::new().publish(publish_config, progress),
         _ => Err(fastforge_engine::publisher::PublishError::General(format!(
-            "Unsupported publish target: `{}`. Currently supported: s3, minio, qiniu, oss, cos, fir, firebase, firebase-hosting, github, gitea, appstore, appgallery, msstore, playstore, pgyer, vercel, apt-repo, pacman-repo, aur, custom",
+            "Unsupported publish target: `{}`. Currently supported: s3, minio, qiniu, oss, cos, fir, firebase, firebase-hosting, github, gitea, appstore, appgallery, msstore, playstore, pgyer, vercel, apt-repo, pacman-repo, aur, sentry, crashlytics, feishu, dingtalk, wecom, slack, discord, custom",
             target
         ))),
     };
