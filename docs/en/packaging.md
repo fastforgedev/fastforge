@@ -74,6 +74,7 @@ Use `--platform windows --targets exe` for an Inno Setup installer. The Windows 
 | Option                                | Description                                                                 |
 | ------------------------------------- | --------------------------------------------------------------------------- |
 | `--channel <CHANNEL>`                 | Channel name; replaces the flavor segment of the default artifact name      |
+| `--layout <LAYOUT>`                   | Package layout variant for the selected target (for example, `uos` for Linux `deb`) |
 | `--artifact-name <TEMPLATE>`          | Mustache artifact-name template (see below)                                 |
 | `--output <DIR>`                      | Output directory (see below)                                                |
 | `--skip-clean`                        | Skip `flutter clean` before building                                        |
@@ -99,7 +100,7 @@ The default artifact name template is:
 {{name}}{{#flavor}}-{{flavor}}{{/flavor}}-{{build_name}}{{#has_build_number}}+{{build_number}}{{/has_build_number}}{{#is_profile}}-{{build_mode}}{{/is_profile}}-{{platform}}{{#is_installer}}-setup{{/is_installer}}{{#ext}}.{{ext}}{{/ext}}
 ```
 
-When a channel is set, `{{channel}}` replaces the flavor segment. `ext` is the format name, except `AppImage` for AppImage, `pkg.tar.zst` for Pacman, and `output_extension` for `custom`; `direct` has no extension and produces a directory. Available variables for `--artifact-name`: `name`, `version`, `build_name`, `build_number`, `build_mode`, `platform`, `flavor`, `channel`, `ext`, and the booleans `is_installer` (only `exe`), `is_profile`, and `has_build_number`.
+When a channel is set, `{{channel}}` replaces the flavor segment. `ext` is the format name, except `AppImage` for AppImage, `pkg.tar.zst` for Pacman, and `output_extension` for `custom`; `direct` has no extension and produces a directory. Available variables for `--artifact-name`: `name`, `version`, `build_name`, `build_number`, `build_mode`, `platform`, `flavor`, `channel`, `layout`, `ext`, and the booleans `is_installer` (only `exe`), `is_profile`, and `has_build_number`.
 
 ### Format Configuration
 
@@ -119,11 +120,12 @@ Fastforge provides these variables to raw packaging files as `${NAME}`. It also 
 | `APP_DESCRIPTION`, `APP_HOMEPAGE`                         | `project.description` / `project.homepage`, else `pubspec.yaml` or `Cargo.toml`                     |
 | `APP_ID`                                                  | `project.app_id`; Linux falls back to `APPLICATION_ID` from `linux/CMakeLists.txt`, then the binary name. Windows EXE/MSIX use the resolved installer/manifest identity |
 | `APP_LICENSE`, `APP_MAINTAINER`                           | `project.license` (an SPDX expression) and `project.maintainer` (`Name <email>`), falling back to `Cargo.toml` (`license` / first `authors` entry) |
-| `BUILD_MODE`, `FLAVOR`, `CHANNEL`, `PLATFORM`, `PACKAGE_FORMAT` | The build and packaging options                                                               |
+| `BUILD_MODE`, `FLAVOR`, `CHANNEL`, `PLATFORM`, `PACKAGE_FORMAT`, `PACKAGE_LAYOUT` | The build and packaging options (`PACKAGE_LAYOUT` is empty unless `--layout` is set) |
 | `BUILD_OUTPUT_DIRECTORY`, `OUTPUT_DIRECTORY`              | Absolute paths of the build output and of the output directory                                     |
 | `PACKAGE_NAME`, `PACKAGE_VERSION`                         | `package_name` from `make_config.yaml` (Linux), else `project.package_name`, else the format default; the format's version. Windows uses the build name for EXE and `a.b.c.d` for MSIX |
-| `PACKAGE_ARCH`, `ARCH`                                    | The format's architecture (`amd64` for DEB; `x64`/`arm64` for Windows, from the executable's machine type) and `x86_64` or `aarch64` |
-| `INSTALL_DIR`                                             | DEB, RPM and Pacman: `project.install_dir` (rendered with packaging variables) or `/opt/<binary>`. Windows EXE: the Inno installation directory                                 |
+| `PACKAGE_ARCH`, `ARCH`                                    | The format's architecture (`amd64`, `arm64`, `loong64`, `mips64el`, `sw_64`, `riscv64` for DEB; `x64`/`arm64` for Windows, from the executable's machine type) and `x86_64` or `aarch64` |
+| `INSTALL_DIR`                                             | DEB, RPM and Pacman: `project.install_dir` (rendered with packaging variables) or `/opt/<binary>` (fixed to `/opt/apps/<appid>/files` under DEB `--layout uos`). Windows EXE: the Inno installation directory |
+| `UOS_APP_DIR`                                             | Linux DEB `--layout uos` only: `/opt/apps/<appid>`                                                  |
 | `RPM_RELEASE`, `RPM_FILE_LIST`, `RPM_PRIVATE_LIBS`        | RPM only. The first part of the build number (`1` without one), the path of the `%files -f` list, and the bundle's libraries for `%__requires_exclude` |
 | `PACKAGING_DIRECTORY`, `OUTPUT_ARTIFACT_PATH`             | Linux/Windows native packages: the staged package root (the AppDir for AppImage) and the artifact path |
 
@@ -195,6 +197,6 @@ Hooks also receive the [packaging variables](#packaging-variables) that apply to
 
 ## Automation
 
-Use [Local Workflows](workflows.md) to combine multiple packaging targets, publishing operations, or other commands. The `fastforgedev/actions/package` action requires `platform` and a single `target`, and accepts `output` (default `dist/`), `artifact-name`, `channel`, `skip-clean`, `build-target`, `hook-pre`, `hook-post`, `notarize`, and `build-args` (a JSON object string for all other build arguments, such as `{"flavor":"dev","dart-define":{"APP_ENV":"dev"}}`).
+Use [Local Workflows](workflows.md) to combine multiple packaging targets, publishing operations, or other commands. The `fastforgedev/actions/package` action requires `platform` and a single `target`, and accepts `output` (default `dist/`), `artifact-name`, `channel`, `layout`, `skip-clean`, `build-target`, `hook-pre`, `hook-post`, `notarize`, and `build-args` (a JSON object string for all other build arguments, such as `{"flavor":"dev","dart-define":{"APP_ENV":"dev"}}`).
 
-Artifact templates reject unknown names, unclosed/mismatched sections, partials and delimiter changes. Known optional variables (`flavor`, `channel`, `build_number`, `ext`) may be empty. Comments, nested sections, inverted sections and unescaped variables remain supported. Package result JSON uses a stable common schema and effective common settings.
+Artifact templates reject unknown names, unclosed/mismatched sections, partials and delimiter changes. Known optional variables (`flavor`, `channel`, `layout`, `build_number`, `ext`) may be empty. Comments, nested sections, inverted sections and unescaped variables remain supported. Package result JSON uses a stable common schema and effective common settings.

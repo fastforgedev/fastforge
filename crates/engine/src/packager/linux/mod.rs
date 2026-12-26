@@ -1,6 +1,7 @@
 pub mod appimage;
 pub mod common;
 pub mod deb;
+pub(crate) mod deb_uos;
 pub mod direct;
 pub mod flatpak;
 pub mod nix;

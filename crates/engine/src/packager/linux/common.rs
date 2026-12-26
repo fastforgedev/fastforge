@@ -57,13 +57,24 @@ pub(crate) fn uname_machine() -> String {
         .unwrap_or_else(|| std::env::consts::ARCH.to_string())
 }
 
-/// Debian-style architecture name, mirroring Dart's `_getArchitecture`.
-pub(crate) fn deb_architecture() -> &'static str {
-    if uname_machine() == "aarch64" {
-        "arm64"
-    } else {
-        "amd64"
+/// Maps a machine architecture string (such as `uname -m`) to its Debian / UOS
+/// `Architecture` name.
+pub(crate) fn deb_arch_for_machine(machine: &str) -> &'static str {
+    match machine.trim() {
+        "x86_64" | "amd64" => "amd64",
+        "aarch64" | "arm64" => "arm64",
+        "loongarch64" | "loong64" => "loong64",
+        "mips64" | "mips64el" => "mips64el",
+        "sw_64" => "sw_64",
+        "riscv64" => "riscv64",
+        _ => "amd64",
     }
+}
+
+/// Debian-style architecture name, mirroring Dart's `_getArchitecture` and
+/// extended for domestic Linux architectures.
+pub(crate) fn deb_architecture() -> &'static str {
+    deb_arch_for_machine(&uname_machine())
 }
 
 /// A variable's value, `None` when unset or empty.
@@ -156,6 +167,7 @@ pub(crate) struct RawPackaging {
     dir: PathBuf,
     settings: ProjectSettings,
     variables: Variables,
+    use_shared: bool,
 }
 
 impl RawPackaging {
@@ -177,6 +189,16 @@ impl RawPackaging {
         settings: ProjectSettings,
         config: &PackageConfig,
         facts: FormatVariables,
+    ) -> Result<Self, PackageError> {
+        Self::load_from_with_shared(dir, settings, config, facts, true)
+    }
+
+    pub fn load_from_with_shared(
+        dir: PathBuf,
+        settings: ProjectSettings,
+        config: &PackageConfig,
+        facts: FormatVariables,
+        use_shared: bool,
     ) -> Result<Self, PackageError> {
         let mut variables = config.package_variables(&settings);
         let absolute = |path: &Path| {
@@ -216,6 +238,7 @@ impl RawPackaging {
             dir,
             settings,
             variables,
+            use_shared,
         };
         raw.template(DESKTOP_TEMPLATE)?;
         Ok(raw)
@@ -312,6 +335,9 @@ impl RawPackaging {
     /// fastforge could not tell which to use.
     pub fn template(&self, suffixes: &[&str]) -> Result<Option<PathBuf>, PackageError> {
         let own = single_file_with_suffix(&self.dir, suffixes)?;
+        if !self.use_shared {
+            return Ok(own);
+        }
         let shared = match shared_dir(&self.dir) {
             Some(dir) => single_file_with_suffix(&dir, suffixes)?,
             None => None,
@@ -352,7 +378,8 @@ impl RawPackaging {
         dest: &Path,
         shared_top_level: Option<&[&str]>,
     ) -> Result<(), PackageError> {
-        if let Some(shared) = shared_dir(&self.dir).map(|dir| dir.join("files"))
+        if self.use_shared
+            && let Some(shared) = shared_dir(&self.dir).map(|dir| dir.join("files"))
             && shared.is_dir()
         {
             copy_rendered_tree(&shared, dest, &self.variables, shared_top_level)?;
@@ -454,6 +481,7 @@ mod tests {
             platform: fastforge_core::Platform::Linux,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "deb".into(),
             is_installer: false,
@@ -634,6 +662,7 @@ mod tests {
             dir: tmp.path().join("missing"),
             settings: ProjectSettings::default(),
             variables: Variables::new(),
+            use_shared: true,
         };
         assert_eq!(none.file_with_extension("spec").unwrap(), None);
         assert_eq!(none.file(&["control"]), None);
@@ -790,5 +819,68 @@ mod tests {
             std::fs::read_to_string(metainfo.join("other.xml")).unwrap(),
             "shared only"
         );
+    }
+
+    #[test]
+    fn deb_arch_for_machine_maps_all_supported_architectures() {
+        assert_eq!(deb_arch_for_machine("x86_64"), "amd64");
+        assert_eq!(deb_arch_for_machine("amd64"), "amd64");
+        assert_eq!(deb_arch_for_machine("aarch64"), "arm64");
+        assert_eq!(deb_arch_for_machine("arm64"), "arm64");
+        assert_eq!(deb_arch_for_machine("loongarch64"), "loong64");
+        assert_eq!(deb_arch_for_machine("loong64"), "loong64");
+        assert_eq!(deb_arch_for_machine("mips64"), "mips64el");
+        assert_eq!(deb_arch_for_machine("mips64el"), "mips64el");
+        assert_eq!(deb_arch_for_machine("sw_64"), "sw_64");
+        assert_eq!(deb_arch_for_machine("riscv64"), "riscv64");
+        assert_eq!(deb_arch_for_machine("unknown-arch"), "amd64");
+    }
+
+    #[test]
+    fn raw_packaging_without_shared_ignores_shared_templates_and_overlays() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path().join("shared");
+        std::fs::create_dir_all(shared.join("files/etc")).unwrap();
+        // Even two conflicting desktop templates in shared/ must be ignored.
+        std::fs::write(shared.join("a.desktop"), "[Desktop Entry]\n").unwrap();
+        std::fs::write(shared.join("b.desktop"), "[Desktop Entry]\n").unwrap();
+        std::fs::write(shared.join("files/etc/leaked.conf"), "nope").unwrap();
+
+        let own = tmp.path().join("deb-uos");
+        std::fs::create_dir_all(own.join("files/opt/apps/com.example.demo")).unwrap();
+        std::fs::write(own.join("files/opt/apps/com.example.demo/note.txt"), "ok").unwrap();
+
+        let config = test_config(tmp.path());
+        let raw = RawPackaging::load_from_with_shared(
+            own.clone(),
+            ProjectSettings::default(),
+            &config,
+            FormatVariables {
+                package_name: Some("com.example.demo".into()),
+                default_package_name: "com.example.demo".into(),
+                package_version: "1.2.3.4".into(),
+                package_arch: "amd64".into(),
+                install_dir: Some("/opt/apps/com.example.demo/files".into()),
+                display_name: None,
+                packaging_dir: &tmp.path().join("staging"),
+                output_file: &tmp.path().join("out.deb"),
+                extra: vec![],
+            },
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(raw.template(DESKTOP_TEMPLATE).unwrap(), None);
+        let dest = tmp.path().join("root");
+        raw.install_overlay(&dest, None).unwrap();
+        assert!(!dest.join("etc/leaked.conf").exists());
+        assert_eq!(
+            std::fs::read_to_string(dest.join("opt/apps/com.example.demo/note.txt")).unwrap(),
+            "ok"
+        );
+
+        let own_desktop = own.join("com.example.demo.desktop");
+        std::fs::write(&own_desktop, "[Desktop Entry]\n").unwrap();
+        assert_eq!(raw.template(DESKTOP_TEMPLATE).unwrap(), Some(own_desktop));
     }
 }

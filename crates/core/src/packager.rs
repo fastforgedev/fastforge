@@ -67,6 +67,7 @@ fn artifact_variables(config: &PackageConfig) -> Vec<(&'static str, MustacheValu
             "channel",
             MustacheValue::from_option(config.channel.clone()),
         ),
+        ("layout", MustacheValue::from_option(config.layout.clone())),
         ("ext", MustacheValue::from_option(ext)),
     ]
 }
@@ -150,6 +151,7 @@ fn parse_mustache(template: &str) -> Result<Vec<MustacheNode>, PackageError> {
             "platform",
             "flavor",
             "channel",
+            "layout",
             "ext",
         ];
         if !known.contains(&name) && !(name == "." && stack.len() > 1) {
@@ -323,6 +325,7 @@ pub struct PackageConfig {
     pub platform: Platform,
     pub flavor: Option<String>,
     pub channel: Option<String>,
+    pub layout: Option<String>,
     pub artifact_name: Option<String>,
     pub package_format: String,
     pub is_installer: bool,
@@ -491,6 +494,7 @@ mod tests {
             platform: Platform::Linux,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "deb".to_string(),
             is_installer: true,
@@ -539,6 +543,34 @@ mod tests {
             config.output_file_name().unwrap(),
             "hello_world_1.2.3_amd64.deb"
         );
+    }
+
+    #[test]
+    fn artifact_name_layout_variable_and_default_compatibility() {
+        let mut config = base_config();
+        config.layout = Some("uos".to_string());
+        // Default template stays unchanged when layout is set.
+        assert_eq!(
+            config.output_file_name().unwrap(),
+            "hello_world-1.2.3+4-linux-setup.deb"
+        );
+        // Custom template renders {{layout}} and truthy sections.
+        config.artifact_name = Some(
+            "{{name}}_{{build_name}}.{{build_number}}{{#layout}}_{{layout}}{{/layout}}.{{ext}}"
+                .to_string(),
+        );
+        assert_eq!(
+            config.output_file_name().unwrap(),
+            "hello_world_1.2.3.4_uos.deb"
+        );
+        // Without layout, section is omitted and variable renders empty.
+        config.layout = None;
+        assert_eq!(
+            config.output_file_name().unwrap(),
+            "hello_world_1.2.3.4.deb"
+        );
+        config.artifact_name = Some("{{name}}-{{layout}}.{{ext}}".to_string());
+        assert_eq!(config.output_file_name().unwrap(), "hello_world-.deb");
     }
 
     #[test]

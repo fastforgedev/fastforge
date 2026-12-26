@@ -34,8 +34,9 @@ Fastforge 分两步构建每个 Linux 包。第一步按安装后的路径搭好
 
 | 目录        | 原始文件                                                                                                    |
 | ----------- | ----------------------------------------------------------------------------------------------------------- |
-| `shared/`   | 一个 `*.desktop` 文件、一个 `*.metainfo.xml` 文件和 `files/` 覆盖树，所有格式共用                          |
+| `shared/`   | 一个 `*.desktop` 文件、一个 `*.metainfo.xml` 文件和 `files/` 覆盖树，标准布局共用                          |
 | `deb/`      | `control`、`preinst`、`postinst`、`prerm`、`postrm`、`config`、`conffiles`、`triggers`、`templates`、`shlibs`、`symbols` |
+| `deb-uos/`  | `info`、`control`、一个 `*.desktop` 文件、可选维护脚本以及 `files/` 覆盖树，仅用于 `deb --layout uos`（不继承 `shared/`） |
 | `rpm/`      | 一个 `*.spec` 文件，文件名不限                                                                              |
 | `pacman/`   | `PKGINFO`、`INSTALL`（也可以使用 `.PKGINFO`、`.INSTALL`）                                                    |
 | `appimage/` | `AppRun`                                                                                                    |
@@ -101,7 +102,28 @@ env:
 
 ## DEB
 
-需要 `dpkg-deb`（Debian/Ubuntu 上由 `dpkg-dev` 提供）。文件属主为 root。包使用 xz 而非 zstd 压缩，因此 Debian 11、deepin、统信 UOS 等较旧的 dpkg 也能安装。默认包名为可执行文件名转为小写，并把 Debian 不允许的字符（如 `_`）替换为 `-`。`Version` 保留构建号（`1.2.3+4`），预发布版本中的 `-` 写成 `~`。`make_config.yaml` 未设置 `dependencies` 时，包依赖 `libgtk-3-0`；设为空列表可以去掉。存在 `dpkg-shlibdeps`（由 `dpkg-dev` 提供）时，生成的 control 文件还会像 debhelper 的 `${shlibs:Depends}` 一样，带版本地依赖可执行文件链接的系统库；同一个包以配置的条目为准。在它无法运行的主机上（例如非 Debian 系发行版）会打印警告，只使用配置的依赖。原生 `control` 文件可以在字段中写 `${shlibs:Depends}`，例如 `Depends: ${shlibs:Depends}, libmpv2`，此时它必须执行成功。`/usr/bin` 链接由包管理器拥有并负责卸载清理。旧版本包的 `postrm` 可能在升级时删除它，因此默认 `postinst` 会在配置阶段、执行 `postinstall_scripts` 之前，仅在入口缺失时补回链接。已有文件及符号链接（包括失效链接）均保留，覆盖树提供的链接目标也会保留。原生 `postinst` 会替换默认脚本，需要自行处理这项升级兼容；仅配置了 `postuninstall_scripts` 时才生成 `postrm`。维护脚本以 root 身份运行，包管理器的动作作为 `$1` 传入（`postrm` 中如 `remove`、`purge` 或 `upgrade`），因此 `~` 指向 root 的主目录而不是用户的：脚本无法清理 `~/.local/share/<app>` 等用户数据，Debian 规范也将其留给用户处理。只应删除系统级文件，并通过 `$1` 跳过升级，例如 `[ "$1" = purge ] && rm -rf /var/lib/<app>`。`make_config.yaml` 额外的键包括 `maintainer`、`co_authors`、`priority`、`section`、`essential`、`installed_size`、`postinstall_scripts`、`postuninstall_scripts`、`supported_mime_type`、`actions`、`startup_wm_class`，以及依赖关系列表 `dependencies`、`pre_dependencies`、`recommended_dependencies`、`suggested_dependencies`、`enhances`、`breaks`、`conflicts`、`provides`、`replaces`、`build_dependencies` 和 `build_dependencies_indep`。
+需要 `dpkg-deb`（Debian/Ubuntu 上由 `dpkg-dev` 提供）。文件属主为 root。包使用 xz 而非 zstd 压缩，因此 Debian 11、deepin、统信 UOS 等较旧的 dpkg 也能安装。架构映射支持 `amd64`、`arm64`、`loong64`（`loongarch64`）、`mips64el`（`mips64`）、`sw_64` 与 `riscv64`。默认包名为可执行文件名转为小写，并把 Debian 不允许的字符（如 `_`）替换为 `-`。`Version` 保留构建号（`1.2.3+4`），预发布版本中的 `-` 写成 `~`。`make_config.yaml` 未设置 `dependencies` 时，包依赖 `libgtk-3-0`；设为空列表可以去掉。存在 `dpkg-shlibdeps`（由 `dpkg-dev` 提供）时，生成的 control 文件还会像 debhelper 的 `${shlibs:Depends}` 一样，带版本地依赖可执行文件链接的系统库；同一个包以配置的条目为准。在它无法运行的主机上（例如非 Debian 系发行版）会打印警告，只使用配置的依赖。原生 `control` 文件可以在字段中写 `${shlibs:Depends}`，例如 `Depends: ${shlibs:Depends}, libmpv2`，此时它必须执行成功。`/usr/bin` 链接由包管理器拥有并负责卸载清理。旧版本包的 `postrm` 可能在升级时删除它，因此默认 `postinst` 会在配置阶段、执行 `postinstall_scripts` 之前，仅在入口缺失时补回链接。已有文件及符号链接（包括失效链接）均保留，覆盖树提供的链接目标也会保留。原生 `postinst` 会替换默认脚本，需要自行处理这项升级兼容；仅配置了 `postuninstall_scripts` 时才生成 `postrm`。维护脚本以 root 身份运行，包管理器的动作作为 `$1` 传入（`postrm` 中如 `remove`、`purge` 或 `upgrade`），因此 `~` 指向 root 的主目录而不是用户的：脚本无法清理 `~/.local/share/<app>` 等用户数据，Debian 规范也将其留给用户处理。只应删除系统级文件，并通过 `$1` 跳过升级，例如 `[ "$1" = purge ] && rm -rf /var/lib/<app>`。`make_config.yaml` 额外的键包括 `maintainer`、`co_authors`、`priority`、`section`、`essential`、`installed_size`、`postinstall_scripts`、`postuninstall_scripts`、`supported_mime_type`、`actions`、`startup_wm_class`，以及依赖关系列表 `dependencies`、`pre_dependencies`、`recommended_dependencies`、`suggested_dependencies`、`enhances`、`breaks`、`conflicts`、`provides`、`replaces`、`build_dependencies` 和 `build_dependencies_indep`。
+
+### 统信 UOS / deepin 应用商店布局（`--layout uos`）
+
+使用 `--platform linux --targets deb --layout uos` 可按统信 UOS / deepin 应用商店规范原生打包 `.deb`（默认布局仍为 `standard`）。同一项目可配合 `--skip-build` 复用一次构建，同时产出通用 DEB 与 UOS 商店 DEB：
+
+```bash
+# 1. 构建并产出标准 DEB
+fastforge package --platform linux --targets deb
+
+# 2. 复用构建输出打包统信 UOS 应用商店 DEB
+fastforge package --platform linux --targets deb --skip-build --layout uos \
+  --artifact-name '{{name}}_{{build_name}}.{{build_number}}_{{layout}}.{{ext}}'
+```
+
+与 `standard` 布局的主要差异：
+
+- **完全收敛于 `/opt/apps/<appid>/`。** 所有安装文件均位于 `/opt/apps/<appid>/{info,entries,files}`：应用 bundle 位于 `files/`，桌面入口位于 `entries/applications/<appid>.desktop`（默认 `Exec=/opt/apps/<appid>/files/<binary> %U`），图标位于 `entries/icons/hicolor/`。禁止生成任何 `/usr/`、`/etc/`、`/var/` 文件或符号链接。若 `.fastforge/config.yaml` 配置了 `project.install_dir`，`uos` 布局会打印提示并忽略该配置，确保同一份配置兼容多种布局。
+- **严格校验小写反域名 `APP_ID`。** 优先取 `project.app_id`，其次取 `linux/CMakeLists.txt` 的 `APPLICATION_ID`（不允许回退到可执行文件名）；仅允许 `a-z`、`0-9`、`.`、`-`（禁止大写字母与下划线）。`PACKAGE_NAME` 强制锁定为 `APP_ID`。
+- **四段纯数字版本号。** `PACKAGE_VERSION`（同时用于 `DEBIAN/control` 与 `info`）自动规范化为 `{MAJOR}.{MINOR}.{PATCH}.{BUILD}`（如 `1.2.3+4` → `1.2.3.4`、`1.2.3` → `1.2.3.0`）；含预发布后缀或非数字构建段时会剥离并打印提示。
+- **商店元数据 `info` 与独立模板目录。** 默认自动生成 `/opt/apps/<appid>/info`（含 `appid`、`name`、`version`、`arch`、`permissions` 的 JSON）。如需自定义 `info`、`control`、`*.desktop` 或专属 `files/` 覆盖树，请放置在 `.fastforge/packaging/linux/deb-uos/`；该布局不继承 `shared/` 目录。模板中可使用 `UOS_APP_DIR`（`/opt/apps/<appid>`）与 `INSTALL_DIR`（`/opt/apps/<appid>/files`）。
+- **维护脚本与静态合规检查。** 不自动生成 `launcher_repair` `postinst`，并忽略 `make_config.yaml` 中的 `postinstall_scripts` / `postuninstall_scripts`；若在 `deb-uos/` 显式提供维护脚本会打印商店审核风险警告。调用 `dpkg-deb --build` 前会执行静态合规检查，提前拦截 `/usr/` 或 `/etc/` 残留、`files/` 为空、`info` JSON 非法或 `appid`/`arch` 不一致以及 `.desktop` `Exec=` 路径不合规等问题。
 
 ## RPM
 

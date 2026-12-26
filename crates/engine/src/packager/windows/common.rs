@@ -205,6 +205,7 @@ pub(super) mod tests {
             platform: Platform::Windows,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: format.into(),
             is_installer: format == "exe",

@@ -30,6 +30,12 @@ pub(crate) struct Layout {
     pub bin_link: bool,
     /// The desktop entry's directory, relative to the root.
     pub desktop_dir: PathBuf,
+    /// The hicolor icon theme root, relative to the package root.
+    pub icons_dir: PathBuf,
+    /// The AppStream metainfo directory, relative to the package root
+    /// (`None` disables metainfo installation, e.g. for UOS packages that
+    /// forbid `/usr`).
+    pub metainfo_dir: Option<PathBuf>,
     /// Whether the icon is also placed at the root (an AppDir needs it there).
     pub root_icon: bool,
     /// The top-level directories of the shared `files/` overlay that apply
@@ -45,6 +51,8 @@ impl Layout {
             bundle_dir: Path::new("opt").join(binary_name),
             bin_link: true,
             desktop_dir: PathBuf::from("usr/share/applications"),
+            icons_dir: PathBuf::from("usr/share/icons/hicolor"),
+            metainfo_dir: Some(PathBuf::from("usr/share/metainfo")),
             root_icon: false,
             shared_overlay: None,
         }
@@ -58,6 +66,8 @@ impl Layout {
             bundle_dir: PathBuf::new(),
             bin_link: false,
             desktop_dir: PathBuf::new(),
+            icons_dir: PathBuf::from("usr/share/icons/hicolor"),
+            metainfo_dir: Some(PathBuf::from("usr/share/metainfo")),
             root_icon: true,
             shared_overlay: Some(&["usr"]),
         }
@@ -71,8 +81,25 @@ impl Layout {
             bundle_dir: Path::new("usr/lib").join(binary_name),
             bin_link: false,
             desktop_dir: PathBuf::from("usr/share/applications"),
+            icons_dir: PathBuf::from("usr/share/icons/hicolor"),
+            metainfo_dir: Some(PathBuf::from("usr/share/metainfo")),
             root_icon: false,
             shared_overlay: Some(&["usr"]),
+        }
+    }
+
+    /// UOS / deepin App Store `.deb` layout: everything self-contained under
+    /// `/opt/apps/<app_id>/{files,entries}`, with no `/usr` files or symlinks.
+    pub fn uos(app_id: &str) -> Self {
+        let app_root = Path::new("opt/apps").join(app_id);
+        Self {
+            bundle_dir: app_root.join("files"),
+            bin_link: false,
+            desktop_dir: app_root.join("entries/applications"),
+            icons_dir: app_root.join("entries/icons/hicolor"),
+            metainfo_dir: None,
+            root_icon: false,
+            shared_overlay: Some(&[]),
         }
     }
 
@@ -114,29 +141,37 @@ pub(crate) fn stage(
     }
 
     if let Some(icon) = contents.icon {
-        install_icon(Path::new(&icon), root, raw.app_id(), layout.root_icon)?;
+        install_icon(
+            Path::new(&icon),
+            root,
+            &layout.icons_dir,
+            raw.app_id(),
+            layout.root_icon,
+        )?;
     }
 
     // The metainfo template, else one configured in make_config.yaml.
-    let metainfo = match raw.template(METAINFO_TEMPLATE)? {
-        Some(path) => Some(path),
-        None => match contents.metainfo {
-            Some(path) if !Path::new(&path).is_file() => {
-                return Err(PackageError::NotFound(format!(
-                    "Metainfo {} path wasn't found",
-                    path
-                )));
-            }
-            other => other.map(PathBuf::from),
-        },
-    };
-    if let Some(metainfo) = metainfo {
-        let dir = root.join("usr/share/metainfo");
-        std::fs::create_dir_all(&dir)?;
-        std::fs::write(
-            dir.join(format!("{}.metainfo.xml", raw.app_id())),
-            raw.render(&metainfo)?,
-        )?;
+    if let Some(metainfo_dir) = &layout.metainfo_dir {
+        let metainfo = match raw.template(METAINFO_TEMPLATE)? {
+            Some(path) => Some(path),
+            None => match contents.metainfo {
+                Some(path) if !Path::new(&path).is_file() => {
+                    return Err(PackageError::NotFound(format!(
+                        "Metainfo {} path wasn't found",
+                        path
+                    )));
+                }
+                other => other.map(PathBuf::from),
+            },
+        };
+        if let Some(metainfo) = metainfo {
+            let dir = root.join(metainfo_dir);
+            std::fs::create_dir_all(&dir)?;
+            std::fs::write(
+                dir.join(format!("{}.metainfo.xml", raw.app_id())),
+                raw.render(&metainfo)?,
+            )?;
+        }
     }
 
     let desktop_dir = root.join(&layout.desktop_dir);
@@ -357,13 +392,14 @@ pub(super) fn symlink(_target: &str, _link: &Path) -> Result<(), PackageError> {
     Ok(())
 }
 
-/// Installs the icon as `<name>` in the hicolor theme: an SVG as scalable, a
-/// PNG at every standard size up to its own, padded to a square first. With
-/// `root_icon`, the 256 px (or largest) rendition, or the SVG, also goes to
-/// the root.
+/// Installs the icon as `<name>` in the hicolor theme under `icons_dir`
+/// (relative to `root`): an SVG as scalable, a PNG at every standard size up
+/// to its own, padded to a square first. With `root_icon`, the 256 px (or
+/// largest) rendition, or the SVG, also goes to the root.
 pub(crate) fn install_icon(
     src: &Path,
     root: &Path,
+    icons_dir: &Path,
     name: &str,
     root_icon: bool,
 ) -> Result<(), PackageError> {
@@ -373,7 +409,7 @@ pub(crate) fn install_icon(
             src.display()
         )));
     }
-    let hicolor = root.join("usr/share/icons/hicolor");
+    let hicolor = root.join(icons_dir);
     let ext = src
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
@@ -750,8 +786,28 @@ mod tests {
         let system = Layout::system("hola");
         assert_eq!(system.install_dir(), "/opt/hola");
         assert!(system.bin_link);
+        assert_eq!(system.icons_dir, Path::new("usr/share/icons/hicolor"));
+        assert_eq!(
+            system.metainfo_dir.as_deref(),
+            Some(Path::new("usr/share/metainfo"))
+        );
         let app_dir = Layout::app_dir();
         assert!(app_dir.root_icon && !app_dir.bin_link);
+
+        let uos = Layout::uos("com.example.demo");
+        assert_eq!(uos.install_dir(), "/opt/apps/com.example.demo/files");
+        assert_eq!(uos.bundle_dir, Path::new("opt/apps/com.example.demo/files"));
+        assert!(!uos.bin_link);
+        assert!(!uos.root_icon);
+        assert_eq!(
+            uos.desktop_dir,
+            Path::new("opt/apps/com.example.demo/entries/applications")
+        );
+        assert_eq!(
+            uos.icons_dir,
+            Path::new("opt/apps/com.example.demo/entries/icons/hicolor")
+        );
+        assert!(uos.metainfo_dir.is_none());
     }
 
     #[cfg(unix)]
@@ -821,7 +877,14 @@ mod tests {
             .save_with_format(&src, ImageFormat::Png)
             .unwrap();
         let root = tmp.path().join("root");
-        install_icon(&src, &root, "dev.example.hola", true).unwrap();
+        install_icon(
+            &src,
+            &root,
+            Path::new("usr/share/icons/hicolor"),
+            "dev.example.hola",
+            true,
+        )
+        .unwrap();
         let hicolor = root.join("usr/share/icons/hicolor");
         for size in [16, 32, 48, 64, 128, 256] {
             let icon =
@@ -844,7 +907,14 @@ mod tests {
         let svg = tmp.path().join("logo.svg");
         std::fs::write(&svg, "<svg/>").unwrap();
         let root = tmp.path().join("root");
-        install_icon(&svg, &root, "hola", false).unwrap();
+        install_icon(
+            &svg,
+            &root,
+            Path::new("usr/share/icons/hicolor"),
+            "hola",
+            false,
+        )
+        .unwrap();
         assert!(
             root.join("usr/share/icons/hicolor/scalable/apps/hola.svg")
                 .is_file()
@@ -853,6 +923,124 @@ mod tests {
 
         let ico = tmp.path().join("logo.ico");
         std::fs::write(&ico, "x").unwrap();
-        assert!(install_icon(&ico, &root, "hola", false).is_err());
+        assert!(
+            install_icon(
+                &ico,
+                &root,
+                Path::new("usr/share/icons/hicolor"),
+                "hola",
+                false
+            )
+            .is_err()
+        );
+
+        // Custom hicolor directory (e.g. UOS layout).
+        let uos_root = tmp.path().join("uos_root");
+        let uos_icons = Path::new("opt/apps/com.example.demo/entries/icons/hicolor");
+        install_icon(&svg, &uos_root, uos_icons, "com.example.demo", false).unwrap();
+        assert!(
+            uos_root
+                .join("opt/apps/com.example.demo/entries/icons/hicolor/scalable/apps/com.example.demo.svg")
+                .is_file()
+        );
+        assert!(!uos_root.join("usr").exists());
+    }
+
+    #[test]
+    fn stage_uos_layout_isolates_all_files_under_opt_apps() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bundle = tmp.path().join("bundle");
+        std::fs::create_dir_all(bundle.join("lib")).unwrap();
+        std::fs::create_dir_all(bundle.join("data")).unwrap();
+        std::fs::write(bundle.join("demo"), b"bin").unwrap();
+        std::fs::write(bundle.join("lib/libapp.so"), b"lib").unwrap();
+        std::fs::write(bundle.join("data/info.txt"), b"data").unwrap();
+
+        let icon = tmp.path().join("logo.png");
+        DynamicImage::ImageRgba8(RgbaImage::new(64, 64))
+            .save_with_format(&icon, ImageFormat::Png)
+            .unwrap();
+
+        // Populate shared/ with desktop/metainfo/files that UOS must ignore.
+        let shared = tmp.path().join("shared");
+        std::fs::create_dir_all(shared.join("files/etc/demo")).unwrap();
+        std::fs::write(shared.join("demo.desktop"), "Exec=demo\n").unwrap();
+        std::fs::write(shared.join("demo.metainfo.xml"), "<component/>").unwrap();
+        std::fs::write(shared.join("files/etc/demo/app.conf"), "a=1\n").unwrap();
+
+        let config = PackageConfig {
+            app_name: "demo".into(),
+            app_binary_name: "demo".into(),
+            app_version: "1.2.3+4".into(),
+            build_mode: "debug".into(),
+            platform: fastforge_core::Platform::Linux,
+            flavor: None,
+            channel: None,
+            layout: Some("uos".into()),
+            artifact_name: None,
+            package_format: "deb".into(),
+            is_installer: false,
+            build_output_dir: bundle,
+            build_output_files: vec![],
+            output_dir: tmp.path().join("dist"),
+            packaging_root: None,
+            environment: Default::default(),
+        };
+        let layout = Layout::uos("com.example.demo");
+        let root = tmp.path().join("stage");
+        std::fs::create_dir_all(&root).unwrap();
+        let raw = RawPackaging::load_from_with_shared(
+            tmp.path().join("deb-uos"),
+            fastforge_core::ProjectSettings {
+                app_id: Some("com.example.demo".into()),
+                display_name: Some("Demo".into()),
+                ..Default::default()
+            },
+            &config,
+            super::super::common::FormatVariables {
+                package_name: Some("com.example.demo".into()),
+                default_package_name: "com.example.demo".into(),
+                package_version: "1.2.3.4".into(),
+                package_arch: "amd64".into(),
+                install_dir: Some(layout.install_dir()),
+                display_name: None,
+                packaging_dir: &root,
+                output_file: &tmp.path().join("out.deb"),
+                extra: vec![("UOS_APP_DIR", "/opt/apps/com.example.demo".into())],
+            },
+            false,
+        )
+        .unwrap();
+
+        stage(
+            &raw,
+            &config,
+            &root,
+            &layout,
+            Contents {
+                icon: Some(icon.display().to_string()),
+                metainfo: None,
+            },
+            || "[Desktop Entry]\nType=Application\nName=Demo\nExec=/opt/apps/com.example.demo/files/demo %U\nIcon=com.example.demo\nCategories=Utility;\n".into(),
+        )
+        .unwrap();
+
+        assert!(!root.join("usr").exists());
+        assert!(!root.join("etc").exists());
+        assert!(root.join("opt/apps/com.example.demo/files/demo").is_file());
+        assert!(
+            root.join("opt/apps/com.example.demo/files/lib/libapp.so")
+                .is_file()
+        );
+        assert!(
+            root.join("opt/apps/com.example.demo/entries/applications/com.example.demo.desktop")
+                .is_file()
+        );
+        assert!(
+            root.join(
+                "opt/apps/com.example.demo/entries/icons/hicolor/64x64/apps/com.example.demo.png"
+            )
+            .is_file()
+        );
     }
 }
