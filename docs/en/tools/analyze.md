@@ -261,6 +261,48 @@ export BUNDLETOOL=/path/to/bundletool.jar
 fastforge analyze dist/app-release.aab
 ```
 
+## Compare Two Versions (`analyze diff`)
+
+`fastforge analyze diff <base> <head>` compares size, size breakdown,
+dependencies, permissions/capabilities, architectures, and code signing between
+two releases. Each argument can be either a package artifact or a pre-generated
+analysis JSON file (so CI can diff a newly built artifact directly against a
+saved baseline JSON):
+
+```bash
+fastforge analyze diff baseline.json dist/app-release.apk \
+  --max-size-increase 2MB \
+  --max-size-increase-percent 5 \
+  --fail-on-sensitive-permissions \
+  --fail-on-signing-downgrade \
+  --output diff.md
+```
+
+### Output Formats
+
+- `--format json` (default when `--output` is omitted or ends with `.json`):
+  structured diff JSON including `size`, `sizeBreakdown`, `dependencies`,
+  `permissions`, `architectures`, `signing`, and `gate`.
+- `--format markdown` (alias `md`, auto-selected for `.md`/`.markdown` output
+  files): GitHub PR comment-ready Markdown tables and threshold violation list.
+- `--format text` (auto-selected for `.txt` output files): compact terminal
+  summary.
+
+### CI Threshold Gates
+
+When any threshold check fails, `fastforge analyze diff` still writes the full
+report (to `--output` or stdout) and exits with a nonzero status:
+
+| Option                                     | Effect                                                                      |
+| ------------------------------------------ | --------------------------------------------------------------------------- |
+| `--max-size-increase <SIZE>`               | Fail if package size grows beyond `<SIZE>` (e.g. `500KB`, `2MB`, `1.5MiB`)  |
+| `--max-size-increase-percent <PERCENT>`    | Fail if package size grows by more than `<PERCENT>` (e.g. `5` or `5%`)      |
+| `--fail-on-new-permissions`                | Fail if any new permission or capability is added                           |
+| `--fail-on-sensitive-permissions`          | Fail if any newly added permission is classified as sensitive               |
+| `--forbid-permission <PERMISSION>`         | Fail if a specific permission is newly added (repeatable)                   |
+| `--max-new-dependencies <COUNT>`           | Fail if more than `<COUNT>` new dependencies are added                      |
+| `--fail-on-signing-downgrade`              | Fail if code signing regresses (e.g. signed to unsigned, verified to failed) |
+
 ## CI Usage
 
 ```bash
