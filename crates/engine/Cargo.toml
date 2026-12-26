@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 fastforge_core = { path = "../core" }
 dmg_maker = { path = "../dmg_maker" }
+aws-lc-rs = "1"
 base64.workspace = true
 chrono = { workspace = true, features = ["clock"] }
 crc32fast = "1"
