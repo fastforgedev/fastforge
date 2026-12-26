@@ -6,13 +6,15 @@ use std::time::SystemTime;
 
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
-use fastforge_core::host::HostsConfig;
+use fastforge_core::host::{
+    DEFAULT_DOCKER_BINARY, DEFAULT_REMOTE_WORKSPACE, HostsConfig, parse_ssh_destination,
+};
 use fastforge_core::model::Platform;
 use minact_core::actions::ActionContext;
 use minact_core::workflow::{JobContainer, Workflow};
 use minact_core::{
     CancellationToken, CommandStream, Config as MinactConfig, LogEvent, LogLevel, OutputSink,
-    Reporter, RunnerSpec, StepRequest, WorkflowError,
+    Reporter, RunnerSpec, StepRequest, WorkDir, WorkflowError,
 };
 use serde_json::{Map, Value};
 
@@ -225,9 +227,126 @@ fn resolve_runner_mapping(
     }
 }
 
-/// Ensures SSH runners have sensible default sync excludes (`.git`, `target`,
-/// `build`) when none were configured, while never excluding `dist/`.
-pub fn runner_spec_with_defaults(spec: RunnerSpec) -> RunnerSpec {
+/// Resolved single host target for ad-hoc CLI commands (`fastforge package --host`,
+/// `fastforge build --host`).
+#[derive(Debug, Clone)]
+pub struct ResolvedCliHost {
+    pub spec: RunnerSpec,
+    pub display: String,
+    pub platform: Option<Platform>,
+}
+
+/// Resolves `--host <TARGET>` for `fastforge package --host` and `fastforge build --host`.
+///
+/// Accepts:
+/// - `local`
+/// - a registered host name or runner label in `~/.fastforge/hosts.yaml` / `.fastforge/hosts.yaml`
+/// - inline `docker://<image>`
+/// - inline `ssh://[user@]host[:port]` or `[user@]host[:port]` (containing `@` or `ssh://`)
+pub fn resolve_cli_host_spec(
+    target: &str,
+    workspace: &Path,
+    hosts_file: Option<&Path>,
+    default_excludes: &[&str],
+) -> Result<ResolvedCliHost> {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return Err(anyhow!("--host must not be empty"));
+    }
+    if trimmed.eq_ignore_ascii_case("local") {
+        return Ok(ResolvedCliHost {
+            spec: RunnerSpec::Local,
+            display: "local".to_string(),
+            platform: Platform::current(),
+        });
+    }
+
+    // 1. Check registered hosts (`hosts.yaml`) by exact name or runner label first.
+    let hosts = match hosts_file {
+        Some(path) => HostsConfig::load(path)?,
+        None => HostsConfig::load_merged(Some(workspace))?,
+    };
+    if let Some((resolved_name, entry)) = hosts.resolve(trimmed) {
+        let spec = apply_ssh_excludes(host_entry_to_runner_spec(entry), default_excludes);
+        let display = format_runner_spec(&spec, Some(resolved_name));
+        let platform = entry
+            .platform
+            .or_else(|| matches!(spec, RunnerSpec::Docker { .. }).then_some(Platform::Linux));
+        return Ok(ResolvedCliHost {
+            spec,
+            display,
+            platform,
+        });
+    }
+
+    // 2. Inline Docker shorthand `docker://<image>`.
+    if let Some(image) = trimmed.strip_prefix("docker://") {
+        let image = image.trim();
+        if image.is_empty() {
+            return Err(anyhow!("invalid docker host `{trimmed}`: image is empty"));
+        }
+        let spec = RunnerSpec::Docker {
+            image: image.to_string(),
+            user: None,
+            pull: false,
+            run_args: Vec::new(),
+            binary: DEFAULT_DOCKER_BINARY.to_string(),
+        };
+        let display = format_runner_spec(&spec, None);
+        return Ok(ResolvedCliHost {
+            spec,
+            display,
+            platform: Some(Platform::Linux),
+        });
+    }
+
+    // 3. Inline SSH shorthand `ssh://...` or `user@host[:port]`.
+    if trimmed.starts_with("ssh://") || trimmed.contains('@') {
+        let (user, host, port) = parse_ssh_destination(trimmed)?;
+        let spec = apply_ssh_excludes(
+            RunnerSpec::Ssh {
+                host,
+                user,
+                port,
+                identity_file: None,
+                remote_workspace: DEFAULT_REMOTE_WORKSPACE.to_string(),
+                sync: true,
+                ssh_args: Vec::new(),
+                shell: None,
+                exclude: Vec::new(),
+            },
+            default_excludes,
+        );
+        let display = format_runner_spec(&spec, None);
+        return Ok(ResolvedCliHost {
+            spec,
+            display,
+            platform: None,
+        });
+    }
+
+    Err(anyhow!(
+        "host `{trimmed}` was not found in hosts.yaml (register it with `fastforge host add {trimmed} ...`, or pass `ssh://user@host` / `docker://image`)"
+    ))
+}
+
+/// Computes default SSH sync excludes while ensuring `output_dir` (if under
+/// the workspace) is never excluded so built artifacts sync back cleanly.
+pub fn default_excludes_for_output(output_dir: Option<&str>) -> Vec<&'static str> {
+    let first_component = output_dir.and_then(|raw| {
+        Path::new(raw).components().find_map(|c| match c {
+            std::path::Component::Normal(seg) => seg.to_str(),
+            _ => None,
+        })
+    });
+    DEFAULT_SSH_EXCLUDES
+        .iter()
+        .copied()
+        .filter(|pat| !first_component.is_some_and(|seg| seg.eq_ignore_ascii_case(pat)))
+        .collect()
+}
+
+fn apply_ssh_excludes(spec: RunnerSpec, default_excludes: &[&str]) -> RunnerSpec {
     match spec {
         RunnerSpec::Ssh {
             host,
@@ -241,10 +360,7 @@ pub fn runner_spec_with_defaults(spec: RunnerSpec) -> RunnerSpec {
             mut exclude,
         } => {
             if exclude.is_empty() {
-                exclude = DEFAULT_SSH_EXCLUDES
-                    .iter()
-                    .map(|s| (*s).to_string())
-                    .collect();
+                exclude = default_excludes.iter().map(|s| (*s).to_string()).collect();
             }
             RunnerSpec::Ssh {
                 host,
@@ -260,6 +376,105 @@ pub fn runner_spec_with_defaults(spec: RunnerSpec) -> RunnerSpec {
         }
         other => other,
     }
+}
+
+/// Executes an ad-hoc `fastforge` CLI invocation (`package` or `build`) on a
+/// remote SSH or Docker host, streaming live output and pulling produced
+/// artifacts back into `workspace`.
+pub async fn run_remote_cli_command(
+    host: &ResolvedCliHost,
+    workspace: &Path,
+    argv: Vec<String>,
+    env: HashMap<String, String>,
+    output_dir_to_track: Option<&Path>,
+) -> Result<Vec<PathBuf>> {
+    let before = output_dir_to_track.map(snapshot_files);
+
+    let work = WorkDir::for_workspace(workspace);
+    let job_temp = work
+        .job_temp("remote-cli")
+        .map_err(|e| anyhow!("failed to create remote scratch directory: {e}"))?;
+    let temp_dir = job_temp.path().to_path_buf();
+
+    let executor = host.spec.build(workspace, &temp_dir, &[]).map_err(|e| {
+        anyhow!(
+            "failed to initialize remote executor for {}: {e}",
+            host.display
+        )
+    })?;
+    let sink = StdioOutputSink;
+
+    executor
+        .prepare(&sink)
+        .await
+        .map_err(|e| anyhow!("failed to prepare remote host {}: {e}", host.display))?;
+
+    let request = StepRequest {
+        step_name: format!("remote {}", argv.join(" ")),
+        script: String::new(),
+        shell: "sh".to_string(),
+        working_directory: workspace.to_path_buf(),
+        env,
+        extra_paths: Vec::new(),
+        node: None,
+        runner_temp: temp_dir,
+        command: Some(argv),
+    };
+
+    let outcome = executor
+        .run_step(request, &sink, &CancellationToken::new())
+        .await;
+    let sync_result = executor.sync_back(&sink).await;
+    executor.cleanup(&sink).await;
+    drop(job_temp);
+
+    let outcome =
+        outcome.map_err(|e| anyhow!("remote execution failed on {}: {e}", host.display))?;
+    sync_result.map_err(|e| anyhow!("failed to sync artifacts back from {}: {e}", host.display))?;
+
+    if !outcome.success {
+        return Err(anyhow!(
+            "remote command failed on {} ({})",
+            host.display,
+            outcome.status
+        ));
+    }
+
+    let produced = match (output_dir_to_track, before) {
+        (Some(dir), Some(before_map)) => {
+            let after = snapshot_files(dir);
+            diff_produced_artifacts(&before_map, &after)
+        }
+        _ => Vec::new(),
+    };
+
+    Ok(produced)
+}
+
+struct StdioOutputSink;
+
+#[async_trait]
+impl OutputSink for StdioOutputSink {
+    async fn line(&self, stream: CommandStream, line: String) {
+        match stream {
+            CommandStream::Stdout => println!("{line}"),
+            CommandStream::Stderr => eprintln!("{line}"),
+        }
+    }
+
+    async fn note(&self, level: LogLevel, message: String) {
+        match level {
+            LogLevel::Info => eprintln!("[remote] {message}"),
+            LogLevel::Warn => eprintln!("[remote warn] {message}"),
+            LogLevel::Error => eprintln!("[remote error] {message}"),
+        }
+    }
+}
+
+/// Ensures SSH runners have sensible default sync excludes (`.git`, `target`,
+/// `build`) when none were configured, while never excluding `dist/`.
+pub fn runner_spec_with_defaults(spec: RunnerSpec) -> RunnerSpec {
+    apply_ssh_excludes(spec, DEFAULT_SSH_EXCLUDES)
 }
 
 /// Formats a [`RunnerSpec`] concisely as `local`, `docker:<image>`, or
@@ -763,5 +978,95 @@ mod tests {
 
         let produced = diff_produced_artifacts(&before, &after);
         assert_eq!(produced, vec![fresh]);
+    }
+
+    #[test]
+    fn resolves_cli_host_specs_from_registry_inline_shorthands_and_output_excludes() {
+        let temp = tempfile::tempdir().unwrap();
+        let hosts_path = temp.path().join("hosts.yaml");
+        let mut hosts = HostsConfig::default();
+        hosts
+            .upsert(
+                "win-box".to_string(),
+                HostEntry {
+                    transport: HostTransport::Ssh {
+                        host: "win.internal".to_string(),
+                        user: Some("builder".to_string()),
+                        port: Some(22),
+                        identity_file: None,
+                        remote_workspace: "C:/work".to_string(),
+                        sync: true,
+                        ssh_args: vec![],
+                        shell: None,
+                        exclude: vec![],
+                    },
+                    platform: Some(Platform::Windows),
+                    labels: vec!["windows-latest".to_string()],
+                    description: None,
+                },
+                false,
+            )
+            .unwrap();
+        hosts.save(&hosts_path).unwrap();
+
+        // `local` shorthand
+        let local = resolve_cli_host_spec(
+            "local",
+            temp.path(),
+            Some(&hosts_path),
+            DEFAULT_SSH_EXCLUDES,
+        )
+        .unwrap();
+        assert!(local.spec.is_local());
+
+        // Registered label with custom output under `build/out` must drop `build` from excludes
+        let excludes = default_excludes_for_output(Some("build/out"));
+        assert!(!excludes.contains(&"build"));
+        assert!(excludes.contains(&".git"));
+        let win =
+            resolve_cli_host_spec("windows-latest", temp.path(), Some(&hosts_path), &excludes)
+                .unwrap();
+        match win.spec {
+            RunnerSpec::Ssh { host, exclude, .. } => {
+                assert_eq!(host, "win.internal");
+                assert!(!exclude.contains(&"build".to_string()));
+                assert!(exclude.contains(&".git".to_string()));
+            }
+            other => panic!("expected SSH runner, got {other:?}"),
+        }
+
+        // Inline docker:// and ssh:// shorthands
+        let docker = resolve_cli_host_spec(
+            "docker://ubuntu:24.04",
+            temp.path(),
+            Some(&hosts_path),
+            DEFAULT_SSH_EXCLUDES,
+        )
+        .unwrap();
+        assert!(matches!(docker.spec, RunnerSpec::Docker { image, .. } if image == "ubuntu:24.04"));
+
+        let adhoc_ssh = resolve_cli_host_spec(
+            "ci@192.168.1.50:2222",
+            temp.path(),
+            Some(&hosts_path),
+            DEFAULT_SSH_EXCLUDES,
+        )
+        .unwrap();
+        assert!(matches!(
+            adhoc_ssh.spec,
+            RunnerSpec::Ssh { host, user: Some(u), port: Some(2222), .. }
+            if host == "192.168.1.50" && u == "ci"
+        ));
+
+        // Unknown bare name fails with actionable message
+        assert!(
+            resolve_cli_host_spec(
+                "unknown-box",
+                temp.path(),
+                Some(&hosts_path),
+                DEFAULT_SSH_EXCLUDES
+            )
+            .is_err()
+        );
     }
 }

@@ -58,6 +58,23 @@ Native projects differ: each target triggers its own build, `flutter clean` is n
 
 To inspect a Flutter Builder result separately, run `fastforge build`; see [Building](building.md).
 
+## Remote Packaging (`--host`)
+
+To build and package for another OS from your current machine (for example, building a Windows installer or Linux DEB from macOS), pass `--host` with a host registered via [`fastforge host add`](hosts.md), a runner label, or an inline `ssh://user@host[:port]` / `docker://<image>` target:
+
+```bash
+# Package a Windows EXE on a registered SSH host and pull artifacts back into dist/
+fastforge package --targets exe --host win-box
+
+# Package a Linux DEB inside a Docker image
+fastforge package --targets deb --host docker://ubuntu:24.04
+
+# Ad-hoc SSH target without pre-registering in ~/.fastforge/hosts.yaml
+fastforge package --platform windows --targets exe --host ci@192.168.1.30
+```
+
+Fastforge syncs the workspace (excluding `.git`, `target`, and `build` by default, while keeping `--output`), streams live remote build logs, and pulls generated artifacts back into the local `--output` directory. `fastforge build --host <HOST>` supports the same remote delegation while syncing `build/` back.
+
 ## Package a prebuilt desktop application
 
 Build the application with its native toolchain and put the executable, runtime libraries, and resources in one directory. From the project root, run:
@@ -86,6 +103,8 @@ Use `--platform windows --targets exe` for an Inno Setup installer. The Windows 
 | `--flutter-build-args <ARG,...>`      | Other build arguments: `flag` or `key=value`, comma-separated               |
 | `--hook-pre` / `--hook-post`          | Shell commands run before / after the packager                              |
 | `--notarize`                          | Notarize macOS DMG, PKG, and ZIP; see [macOS](packagers/macos.md#notarization) |
+| `--host <HOST>`                       | Run packaging on a remote build host (name/label in `hosts.yaml`, `ssh://user@host[:port]`, `docker://<image>`, or `local`) and pull artifacts back |
+| `--hosts <PATH>`                      | Custom `hosts.yaml` file used to resolve `--host`                           |
 
 Arguments without a dedicated flag, such as `profile`, `obfuscate`, `split-debug-info=<dir>`, or `export-method=app-store`, can be passed through `--flutter-build-args`.
 

@@ -136,7 +136,11 @@ pub fn infer_platform(targets: &[&str]) -> Result<Platform> {
     Ok(platform)
 }
 
-fn infer_platform_in(targets: &[&str], root: &Path, host: Option<Platform>) -> Result<Platform> {
+pub(crate) fn infer_platform_in(
+    targets: &[&str],
+    root: &Path,
+    host: Option<Platform>,
+) -> Result<Platform> {
     // 1. Intersect the candidate sets of every requested target.
     let mut candidates: Vec<Platform> = Platform::all().to_vec();
     for target in targets {

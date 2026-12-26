@@ -3,6 +3,7 @@ use clap::Args;
 use fastforge_engine::builder::{FlutterAppBuilder, Platform};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::str::FromStr;
 
 #[derive(Args)]
@@ -37,10 +38,124 @@ pub struct BuildArgs {
     pub build_tree_shake_icons: bool,
     #[arg(long = "build-profile", default_value_t = false)]
     pub build_profile: bool,
+    /// Execute the build on a remote host (registered host name/label from
+    /// `~/.fastforge/hosts.yaml`, `ssh://user@host[:port]`, `docker://<image>`, or `local`)
+    /// and sync outputs back.
+    #[arg(long = "host", value_name = "HOST")]
+    pub host: Option<String>,
+    /// Path to a custom `hosts.yaml` file used to resolve `--host`.
+    #[arg(long = "hosts", value_name = "PATH")]
+    pub hosts: Option<PathBuf>,
+}
+
+impl BuildArgs {
+    /// Builds the remote `fastforge build ...` argv (omitting `--host`/`--hosts`).
+    pub fn to_remote_argv(&self, resolved_platform: Option<&Platform>) -> Vec<String> {
+        let mut argv = vec![
+            "fastforge".to_string(),
+            "--no-version-check".to_string(),
+            "build".to_string(),
+        ];
+        if let Some(platform) = resolved_platform {
+            argv.push("--platform".to_string());
+            argv.push(platform.as_str().to_string());
+        }
+        if let Some(target) = &self.target {
+            argv.push("--target".to_string());
+            argv.push(target.clone());
+        }
+        if self.clean {
+            argv.push("--clean".to_string());
+        }
+        if let Some(args) = &self.flutter_build_args {
+            argv.push("--flutter-build-args".to_string());
+            argv.push(args.clone());
+        }
+        if let Some(t) = &self.build_target {
+            argv.push("--build-target".to_string());
+            argv.push(t.clone());
+        }
+        if let Some(f) = &self.build_flavor {
+            argv.push("--build-flavor".to_string());
+            argv.push(f.clone());
+        }
+        if let Some(tp) = &self.build_target_platform {
+            argv.push("--build-target-platform".to_string());
+            argv.push(tp.clone());
+        }
+        if let Some(plist) = &self.build_export_options_plist {
+            argv.push("--build-export-options-plist".to_string());
+            argv.push(plist.clone());
+        }
+        if let Some(method) = &self.build_export_method {
+            argv.push("--build-export-method".to_string());
+            argv.push(method.clone());
+        }
+        for define in &self.build_dart_define {
+            argv.push("--build-dart-define".to_string());
+            argv.push(define.clone());
+        }
+        if self.build_obfuscate {
+            argv.push("--build-obfuscate".to_string());
+        }
+        if let Some(split) = &self.build_split_debug_info {
+            argv.push("--build-split-debug-info".to_string());
+            argv.push(split.clone());
+        }
+        if self.build_tree_shake_icons {
+            argv.push("--build-tree-shake-icons".to_string());
+        }
+        if self.build_profile {
+            argv.push("--build-profile".to_string());
+        }
+        argv
+    }
 }
 
 pub async fn execute(args: &BuildArgs) -> Result<()> {
     log::info!("Executing build command");
+    if let Some(host_ref) = args.host.as_deref() {
+        let workspace = std::env::current_dir()?;
+        // Preserve `build/` during sync-back so Flutter build outputs return to the host.
+        let excludes = super::workflow_runners::default_excludes_for_output(Some("build"));
+        let resolved_host = super::workflow_runners::resolve_cli_host_spec(
+            host_ref,
+            &workspace,
+            args.hosts.as_deref(),
+            &excludes,
+        )?;
+        if !resolved_host.spec.is_local() {
+            let remote_platform: Option<Platform> = match args.platform.as_deref() {
+                Some(platform_str) => Some(
+                    Platform::from_str(platform_str)
+                        .map_err(|e| anyhow!("Invalid platform '{}': {}", platform_str, e))?,
+                ),
+                None => {
+                    let targets: Vec<&str> = args.target.as_deref().into_iter().collect();
+                    super::platform_infer::infer_platform_in(
+                        &targets,
+                        &workspace,
+                        resolved_host.platform,
+                    )
+                    .ok()
+                }
+            };
+            let options = crate::config::DistributeOptions::load()?;
+            let remote_env = options.variables.clone().unwrap_or_default();
+            let argv = args.to_remote_argv(remote_platform.as_ref());
+            let build_dir = workspace.join("build");
+            super::workflow_runners::run_remote_cli_command(
+                &resolved_host,
+                &workspace,
+                argv,
+                remote_env,
+                Some(&build_dir),
+            )
+            .await?;
+            return Ok(());
+        }
+    }
+
     let platform: Platform = match args.platform.as_deref() {
         Some(platform_str) => Platform::from_str(platform_str)
             .map_err(|e| anyhow!("Invalid platform '{}': {}", platform_str, e))?,
@@ -147,4 +262,52 @@ fn merge_flutter_build_args(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct TestCli {
+        #[command(flatten)]
+        args: BuildArgs,
+    }
+
+    #[test]
+    fn build_remote_argv_strips_host_flags_and_preserves_build_options() {
+        let parsed = TestCli::try_parse_from([
+            "build",
+            "--platform",
+            "windows",
+            "--target",
+            "exe",
+            "--clean",
+            "--build-flavor",
+            "prod",
+            "--build-dart-define",
+            "ENV=prod",
+            "--build-obfuscate",
+            "--host",
+            "win-box",
+            "--hosts",
+            "custom-hosts.yaml",
+        ])
+        .unwrap();
+
+        let argv = parsed.args.to_remote_argv(Some(&Platform::Windows));
+        assert_eq!(argv[0], "fastforge");
+        assert!(argv.windows(2).any(|w| w == ["--platform", "windows"]));
+        assert!(argv.windows(2).any(|w| w == ["--target", "exe"]));
+        assert!(argv.contains(&"--clean".to_string()));
+        assert!(argv.windows(2).any(|w| w == ["--build-flavor", "prod"]));
+        assert!(
+            argv.windows(2)
+                .any(|w| w == ["--build-dart-define", "ENV=prod"])
+        );
+        assert!(argv.contains(&"--build-obfuscate".to_string()));
+        assert!(!argv.contains(&"--host".to_string()));
+        assert!(!argv.contains(&"--hosts".to_string()));
+    }
 }

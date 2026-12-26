@@ -128,6 +128,8 @@ fastforge build [OPTIONS]
 | `--build-split-debug-info <PATH>`     | Debug-symbol output directory        |
 | `--build-tree-shake-icons`            | Enable icon tree shaking             |
 | `--build-profile`                     | Use profile mode                     |
+| `--host <HOST>`                       | Run the build on a remote host (`hosts.yaml` name/label, `ssh://user@host[:port]`, `docker://<image>`, or `local`) |
+| `--hosts <PATH>`                      | Custom `hosts.yaml` path used to resolve `--host` |
 
 See [Building](building.md) for the current scope of the `build` command and builder status.
 
@@ -228,6 +230,8 @@ fastforge package [OPTIONS]
 | `--hook-pre <COMMAND>`                | Shell command to run before packaging                                       |
 | `--hook-post <COMMAND>`               | Shell command to run after packaging                                        |
 | `--notarize`                          | Notarize and staple macOS DMG, PKG, and ZIP artifacts                       |
+| `--host <HOST>`                       | Run packaging on a remote host (`hosts.yaml` name/label, `ssh://user@host[:port]`, `docker://<image>`, or `local`) and pull artifacts back |
+| `--hosts <PATH>`                      | Custom `hosts.yaml` path used to resolve `--host`                           |
 
 > [!WARNING]
 > `distribute_options.yaml` is deprecated. It is still read for backward compatibility, but it gets no new features. Use `--output` and environment variables with `package`, and [local workflows](workflows.md) instead of `release`.
