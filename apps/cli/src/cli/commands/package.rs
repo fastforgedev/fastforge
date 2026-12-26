@@ -4,10 +4,11 @@ use fastforge_core::{
     ProjectSettings, default_packaging_root, environment_variables, resolve_packaging_root,
 };
 use fastforge_engine::builder::{
-    AppBuilder, BuildConfig, BuildError, BuildResult, CargoAppBuilder, CrossXcodeAppBuilder,
-    CrossXcodeBuilder, CrossXcodeProjectMetadata, DesktopAppMeta, DotnetAppBuilder, DotnetProject,
-    ElectronAppBuilder, FlutterAppBuilder, GoAppBuilder, GradleAppBuilder, IOSXcodeAppBuilder,
-    MacOSXcodeAppBuilder, Platform, ReactNativeAppBuilder, is_electron_project,
+    AppBuilder, BuildConfig, BuildError, BuildResult, CMakeAppBuilder, CargoAppBuilder,
+    CrossXcodeAppBuilder, CrossXcodeBuilder, CrossXcodeProjectMetadata, DesktopAppMeta,
+    DotnetAppBuilder, DotnetProject, ElectronAppBuilder, FlutterAppBuilder, GoAppBuilder,
+    GradleAppBuilder, IOSXcodeAppBuilder, MacOSXcodeAppBuilder, Platform, PythonAppBuilder,
+    ReactNativeAppBuilder, is_cmake_project, is_electron_project, is_python_project,
     is_react_native_project,
 };
 use fastforge_engine::packager::{
@@ -1778,6 +1779,28 @@ fn package_native_artifact_with_cache(
                     artifact_name,
                     hooks,
                 )
+            } else if is_cmake_project_args(&build_args) {
+                log::info!("Detected CMake/Qt project for macOS");
+                package_cmake_artifact(
+                    "macos",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else if is_python_project_args(&build_args) {
+                log::info!("Detected Python project for macOS");
+                package_python_artifact(
+                    "macos",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
             } else {
                 log::info!("Detected native macOS Xcode project");
                 package_native_macos_artifact(
@@ -1894,6 +1917,28 @@ fn package_native_artifact_with_cache(
                     artifact_name,
                     hooks,
                 )
+            } else if is_cmake_project_args(&build_args) {
+                log::info!("Detected CMake/Qt project for Windows");
+                package_cmake_artifact(
+                    "windows",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else if is_python_project_args(&build_args) {
+                log::info!("Detected Python project for Windows");
+                package_python_artifact(
+                    "windows",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
             } else {
                 log::info!("Detected native Windows .NET project");
                 package_native_windows_artifact(
@@ -1957,9 +2002,31 @@ fn package_native_artifact_with_cache(
                     artifact_name,
                     hooks,
                 )
+            } else if parsed == Platform::Linux && is_cmake_project_args(&build_args) {
+                log::info!("Detected CMake/Qt project for Linux");
+                package_cmake_artifact(
+                    "linux",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else if parsed == Platform::Linux && is_python_project_args(&build_args) {
+                log::info!("Detected Python project for Linux");
+                package_python_artifact(
+                    "linux",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
             } else {
                 Err(anyhow!(
-                    "No supported project found for `{}`: expected a Flutter, Cargo/Go/Electron (desktop), or Xcode (CrossXcodeBuild) project.",
+                    "No supported project found for `{}`: expected a Flutter, Cargo/Go/Electron/CMake/Python (desktop), or Xcode (CrossXcodeBuild) project.",
                     platform_str
                 ))
             }
@@ -2033,6 +2100,35 @@ pub fn is_react_native_project_args(build_args: &Map<String, Value>) -> bool {
         })
         .unwrap_or_else(|| PathBuf::from("."));
     is_react_native_project(&dir)
+}
+
+/// Whether the current project (or explicit `cmake-lists` / `source-dir`
+/// argument) is a CMake/Qt desktop project and the caller did not explicitly
+/// target an Xcode or .NET project via `project`/`workspace`.
+pub fn is_cmake_project_args(build_args: &Map<String, Value>) -> bool {
+    if build_args.contains_key("cmake-lists") || build_args.contains_key("source-dir") {
+        return true;
+    }
+    if build_args.contains_key("project") || build_args.contains_key("workspace") {
+        return false;
+    }
+    is_cmake_project(Path::new("."))
+}
+
+/// Whether the current project (or explicit `pyproject` / `entry` / `backend`
+/// argument) is a Python desktop project and the caller did not explicitly
+/// target an Xcode or .NET project via `project`/`workspace`.
+pub fn is_python_project_args(build_args: &Map<String, Value>) -> bool {
+    if build_args.contains_key("pyproject")
+        || build_args.contains_key("entry")
+        || build_args.contains_key("backend")
+    {
+        return true;
+    }
+    if build_args.contains_key("project") || build_args.contains_key("workspace") {
+        return false;
+    }
+    is_python_project(Path::new("."))
 }
 
 /// Shared packaging pipeline for standalone desktop builders (Cargo, Go, etc.)
@@ -2168,6 +2264,62 @@ pub fn package_electron_artifact(
             let (build, project) = ElectronAppBuilder
                 .build(platform, build_args, Some(env))
                 .map_err(|e| anyhow!("Electron build failed: {}", e))?;
+            Ok((build, project.desktop_meta()))
+        },
+    )
+}
+
+/// Package a CMake / Qt desktop application into the specified format for
+/// macOS, Windows, or Linux.
+#[allow(clippy::too_many_arguments)]
+pub fn package_cmake_artifact(
+    platform_str: &str,
+    target: &str,
+    build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+) -> Result<Vec<PathBuf>> {
+    package_staged_desktop_artifact(
+        platform_str,
+        target,
+        environment,
+        output,
+        artifact_name,
+        hooks,
+        |platform, env| {
+            let (build, project) = CMakeAppBuilder
+                .build(platform, build_args, Some(env))
+                .map_err(|e| anyhow!("CMake build failed: {}", e))?;
+            Ok((build, project.desktop_meta()))
+        },
+    )
+}
+
+/// Package a Python desktop application (PyInstaller / Nuitka) into the
+/// specified format for macOS, Windows, or Linux.
+#[allow(clippy::too_many_arguments)]
+pub fn package_python_artifact(
+    platform_str: &str,
+    target: &str,
+    build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+) -> Result<Vec<PathBuf>> {
+    package_staged_desktop_artifact(
+        platform_str,
+        target,
+        environment,
+        output,
+        artifact_name,
+        hooks,
+        |platform, env| {
+            let (build, project) = PythonAppBuilder
+                .build(platform, build_args, Some(env))
+                .map_err(|e| anyhow!("Python build failed: {}", e))?;
             Ok((build, project.desktop_meta()))
         },
     )

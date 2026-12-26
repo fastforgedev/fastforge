@@ -1,4 +1,5 @@
 mod cargo;
+mod cmake;
 mod custom;
 mod desktop_staging;
 mod dotnet;
@@ -6,6 +7,7 @@ mod electron;
 mod flutter;
 mod go;
 mod gradle;
+mod python;
 mod react_native;
 mod xcode;
 
@@ -21,6 +23,7 @@ use serde_json::{Map, Value};
 use std::time::Instant;
 
 pub use crate::builder::cargo::{CargoAppBuilder, CargoProject};
+pub use crate::builder::cmake::{CMakeAppBuilder, CMakeProject, is_cmake_project};
 pub use crate::builder::custom::{CustomAppBuilder, CustomBuilder};
 pub use crate::builder::desktop_staging::DesktopAppMeta;
 pub use crate::builder::dotnet::{DotnetAppBuilder, DotnetProject, DotnetWindowsBuilder};
@@ -31,6 +34,9 @@ pub use crate::builder::go::{GoAppBuilder, GoProject};
 pub use crate::builder::gradle::{
     GradleAndroidAabBuilder, GradleAndroidApkBuilder, GradleAppBuilder, GradleKmpAndroidAabBuilder,
     GradleKmpAndroidApkBuilder, GradleKmpDesktopBuilder, GradleKmpIosFrameworkBuilder,
+};
+pub use crate::builder::python::{
+    PythonAppBuilder, PythonBackend, PythonProject, is_python_project,
 };
 pub use crate::builder::react_native::{
     AndroidGradleMetadata, ReactNativeAppBuilder, ReactNativeProject, XcodeContainer,

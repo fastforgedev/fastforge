@@ -10,7 +10,9 @@
 //!    when several candidates remain.
 
 use anyhow::{Result, anyhow};
-use fastforge_engine::builder::{Platform, is_electron_project, is_react_native_project};
+use fastforge_engine::builder::{
+    Platform, is_cmake_project, is_electron_project, is_python_project, is_react_native_project,
+};
 use std::path::Path;
 
 /// Platforms a package/build target can belong to, mirroring the
@@ -107,6 +109,8 @@ fn project_candidates(root: &Path) -> Vec<Platform> {
     if root.join("Cargo.toml").is_file()
         || root.join("go.mod").is_file()
         || is_electron_project(root)
+        || is_cmake_project(root)
+        || is_python_project(root)
     {
         for platform in [Platform::MacOS, Platform::Windows, Platform::Linux] {
             if !candidates.contains(&platform) {
@@ -426,6 +430,35 @@ mod tests {
         assert_eq!(
             infer_platform_in(&[], dir.path(), Some(Platform::Linux)).unwrap(),
             Platform::Android
+        );
+    }
+
+    #[test]
+    fn cmake_and_python_projects_infer_host_desktop_platform() {
+        let cmake_dir = TempDir::new().unwrap();
+        std::fs::write(cmake_dir.path().join("CMakeLists.txt"), "project(Demo)\n").unwrap();
+        assert_eq!(
+            infer_platform_in(&["zip"], cmake_dir.path(), Some(Platform::Linux)).unwrap(),
+            Platform::Linux
+        );
+        assert_eq!(
+            infer_platform_in(&["zip"], cmake_dir.path(), Some(Platform::Windows)).unwrap(),
+            Platform::Windows
+        );
+
+        let py_dir = TempDir::new().unwrap();
+        std::fs::write(
+            py_dir.path().join("pyproject.toml"),
+            "[project]\nname = \"demo\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            infer_platform_in(&["zip"], py_dir.path(), Some(Platform::MacOS)).unwrap(),
+            Platform::MacOS
+        );
+        assert_eq!(
+            infer_platform_in(&["zip"], py_dir.path(), Some(Platform::Windows)).unwrap(),
+            Platform::Windows
         );
     }
 }
