@@ -353,11 +353,16 @@ pub fn resolve_current_version(
     root: &Path,
 ) -> Result<(String, Option<u64>), VersionBumpError> {
     if let Some(explicit) = from_file {
-        let kind = VersionFileKind::detect(explicit)
-            .ok_or_else(|| VersionBumpError::UnsupportedFile(explicit.to_path_buf()))?;
-        let info = inspect_version_file(explicit, kind)?;
+        let resolved = if explicit.is_absolute() {
+            explicit.to_path_buf()
+        } else {
+            root.join(explicit)
+        };
+        let kind = VersionFileKind::detect(&resolved)
+            .ok_or_else(|| VersionBumpError::UnsupportedFile(resolved.clone()))?;
+        let info = inspect_version_file(&resolved, kind)?;
         let version = info.version_name.ok_or_else(|| VersionBumpError::Parse {
-            path: explicit.to_path_buf(),
+            path: resolved,
             message: "file does not contain a literal semantic version".to_string(),
         })?;
         return Ok((version, info.build_number));
@@ -893,16 +898,23 @@ fn update_json_version(content: &str, new_version: &str) -> UpdateOutcome {
 }
 
 fn replace_json_string_field(line: &str, field: &str, new_val: &str) -> Option<String> {
+    let trimmed = line.trim_start();
+    let indent_len = line.len() - trimmed.len();
     let quoted_key = format!("\"{field}\"");
-    let key_idx = line.find(&quoted_key)?;
-    let after_key = &line[key_idx + quoted_key.len()..];
-    let colon_rel = after_key.find(':')?;
-    let after_colon = &after_key[colon_rel + 1..];
-    let first_quote_rel = after_colon.find('"')?;
-    let value_start = key_idx + quoted_key.len() + colon_rel + 1 + first_quote_rel + 1;
+    let after_key = trimmed.strip_prefix(&quoted_key)?;
+    let after_key_ws = after_key.trim_start();
+    let after_colon = after_key_ws.strip_prefix(':')?;
+    let after_colon_ws = after_colon.trim_start();
+    if !after_colon_ws.starts_with('"') {
+        return None;
+    }
+    let key_end = indent_len + quoted_key.len();
+    let colon_ws_offset = line.len() - after_colon_ws.len();
+    let value_start = colon_ws_offset + 1;
     let rest = &line[value_start..];
     let end_quote_rel = rest.find('"')?;
     let value_end = value_start + end_quote_rel;
+    debug_assert!(value_start > key_end);
     let mut out = String::with_capacity(line.len() + new_val.len());
     out.push_str(&line[..value_start]);
     out.push_str(new_val);
@@ -944,8 +956,7 @@ fn extract_plist_string(content: &str, key: &str) -> Option<String> {
     let key_tag = format!("<key>{key}</key>");
     let key_idx = content.find(&key_tag)?;
     let after_key = &content[key_idx + key_tag.len()..];
-    let open = after_key.find("<string>")?;
-    let after_open = &after_key[open + "<string>".len()..];
+    let after_open = after_key.trim_start().strip_prefix("<string>")?;
     let close = after_open.find("</string>")?;
     Some(after_open[..close].trim().to_string())
 }
@@ -954,8 +965,12 @@ fn replace_plist_string(content: &str, key: &str, new_val: &str) -> Option<(Stri
     let key_tag = format!("<key>{key}</key>");
     let key_idx = content.find(&key_tag)?;
     let after_key = &content[key_idx + key_tag.len()..];
-    let open = after_key.find("<string>")?;
-    let val_start = key_idx + key_tag.len() + open + "<string>".len();
+    let trimmed = after_key.trim_start();
+    if !trimmed.starts_with("<string>") {
+        return None;
+    }
+    let ws_len = after_key.len() - trimmed.len();
+    let val_start = key_idx + key_tag.len() + ws_len + "<string>".len();
     let close = content[val_start..].find("</string>")?;
     let val_end = val_start + close;
     let old_val = &content[val_start..val_end];
@@ -1420,13 +1435,12 @@ fn update_ohos_app_json5(
 }
 
 fn replace_json_number_field(line: &str, field: &str, new_val: u64) -> Option<String> {
+    let trimmed = line.trim_start();
     let quoted_key = format!("\"{field}\"");
-    let key_idx = line.find(&quoted_key)?;
-    let after_key = &line[key_idx + quoted_key.len()..];
-    let colon_rel = after_key.find(':')?;
-    let after_colon = &after_key[colon_rel + 1..];
-    let ws_len = after_colon.len() - after_colon.trim_start().len();
-    let num_start = key_idx + quoted_key.len() + colon_rel + 1 + ws_len;
+    let after_key = trimmed.strip_prefix(&quoted_key)?;
+    let after_colon = after_key.trim_start().strip_prefix(':')?;
+    let after_colon_ws = after_colon.trim_start();
+    let num_start = line.len() - after_colon_ws.len();
     let digits_len = line[num_start..]
         .chars()
         .take_while(|c| c.is_ascii_digit())
@@ -1648,5 +1662,47 @@ mod tests {
         let ohos = std::fs::read_to_string(root.join("ohos/AppScope/app.json5")).unwrap();
         assert!(ohos.contains("\"versionCode\": 42"));
         assert!(ohos.contains("\"versionName\": \"1.3.0\""));
+    }
+
+    #[test]
+    fn plist_non_string_value_does_not_corrupt_following_key() {
+        let plist = "<plist><dict>\n\t<key>CFBundleShortVersionString</key>\n\t<string>1.0.0</string>\n\t<key>CFBundleVersion</key>\n\t<integer>10</integer>\n\t<key>CFBundleDisplayName</key>\n\t<string>Keep Me</string>\n</dict></plist>\n";
+        let (ver, build, _) = read_info_plist(plist);
+        assert_eq!(ver.as_deref(), Some("1.0.0"));
+        assert_eq!(build, None);
+
+        let UpdateOutcome::Changed { content, .. } = update_info_plist(plist, "2.0.0", Some(99))
+        else {
+            panic!("expected Info.plist update");
+        };
+        assert!(
+            content.contains("<key>CFBundleShortVersionString</key>\n\t<string>2.0.0</string>")
+        );
+        assert!(content.contains("<key>CFBundleVersion</key>\n\t<integer>10</integer>"));
+        assert!(content.contains("<key>CFBundleDisplayName</key>\n\t<string>Keep Me</string>"));
+    }
+
+    #[test]
+    fn json_update_ignores_nested_single_line_objects_and_descriptions() {
+        let json = "{\n  \"name\": \"demo\",\n  \"description\": \"bump \\\"version\\\": \\\"1.0\\\"\",\n  \"dependencies\": { \"version\": \"0.0.1\" },\n  \"version\": \"1.2.3\"\n}\n";
+        let UpdateOutcome::Changed { content, .. } = update_json_version(json, "2.0.0") else {
+            panic!("expected package.json update");
+        };
+        assert!(content.contains("\"description\": \"bump \\\"version\\\": \\\"1.0\\\"\""));
+        assert!(content.contains("\"dependencies\": { \"version\": \"0.0.1\" }"));
+        assert!(content.contains("  \"version\": \"2.0.0\""));
+    }
+
+    #[test]
+    fn resolve_current_version_joins_relative_from_against_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("subapp");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("pubspec.yaml"), "name: sub\nversion: 3.4.5+7\n").unwrap();
+
+        let (ver, build) =
+            resolve_current_version(&[], Some(Path::new("pubspec.yaml")), &sub).unwrap();
+        assert_eq!(ver, "3.4.5");
+        assert_eq!(build, Some(7));
     }
 }
