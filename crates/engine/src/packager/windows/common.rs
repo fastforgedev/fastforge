@@ -7,9 +7,12 @@ use fastforge_core::{
     PackageConfig, PackageError, ProjectSettings, Variables, environment_variables,
     render_variables,
 };
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use crate::packager::fs_util::copy_dir_contents_excluding;
 use crate::packager::raw::{copy_rendered_tree, single_file_with_suffix};
+use crate::packager::windows::msix::find_windows_sdk_tool;
 
 pub(crate) struct RawPackaging {
     dir: PathBuf,
@@ -19,8 +22,16 @@ pub(crate) struct RawPackaging {
 
 impl RawPackaging {
     pub fn load(config: &PackageConfig, root: &Path) -> Result<Self, PackageError> {
+        Self::load_format(config, &config.package_format, root)
+    }
+
+    pub fn load_format(
+        config: &PackageConfig,
+        format_dir: &str,
+        root: &Path,
+    ) -> Result<Self, PackageError> {
         Self::new(
-            Path::new(".fastforge/packaging/windows").join(&config.package_format),
+            Path::new(".fastforge/packaging/windows").join(format_dir),
             ProjectSettings::load()?,
             config,
             root,
@@ -109,6 +120,359 @@ impl RawPackaging {
     pub fn value(&self, key: &str) -> Option<String> {
         self.variables.get(key).filter(|s| !s.is_empty()).cloned()
     }
+
+    /// Looks up a variable in `self.variables`, then `config.environment`, then
+    /// the current process environment.
+    pub fn lookup_env(&self, config: &PackageConfig, key: &str) -> Option<String> {
+        self.value(key)
+            .or_else(|| config.env_var(key))
+            .filter(|s| !s.trim().is_empty())
+    }
+}
+
+/// Shared Authenticode signing options supported in `make_config.yaml` for
+/// Windows installer packagers (`msi`, `nsis`).
+#[derive(Debug, Default, Clone, Deserialize)]
+pub struct WindowsSigningYaml {
+    /// Set to `false` to skip signing even when signing environment variables are set.
+    pub sign: Option<bool>,
+    #[serde(default, alias = "certificate-path")]
+    pub certificate_path: Option<String>,
+    #[serde(default, alias = "certificate-password")]
+    pub certificate_password: Option<String>,
+    #[serde(default, alias = "timestamp-url")]
+    pub timestamp_url: Option<String>,
+    #[serde(default, alias = "signtool-options")]
+    pub signtool_options: Option<String>,
+    #[serde(default, alias = "sign-command")]
+    pub sign_command: Option<String>,
+}
+
+const DEFAULT_TIMESTAMP_URL: &str = "http://timestamp.digicert.com";
+
+/// Signs a produced Windows installer (`.msi` or NSIS `.exe`) with Authenticode
+/// when signing settings are configured in `make_config.yaml` or environment
+/// variables (`WINDOWS_SIGN_COMMAND`, `WINDOWS_CERTIFICATE_PATH` /
+/// `MSIX_CERTIFICATE_PATH`, `WINDOWS_CERTIFICATE_PASSWORD` /
+/// `MSIX_CERTIFICATE_PASSWORD`, `WINDOWS_TIMESTAMP_URL`).
+pub(crate) fn sign_windows_artifact(
+    artifact: &Path,
+    signing: &WindowsSigningYaml,
+    raw: &RawPackaging,
+    config: &PackageConfig,
+) -> Result<(), PackageError> {
+    if signing.sign == Some(false) {
+        return Ok(());
+    }
+
+    let custom_command = signing
+        .sign_command
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| raw.lookup_env(config, "WINDOWS_SIGN_COMMAND"));
+    if let Some(template) = custom_command {
+        return run_custom_sign_command(&template, artifact, raw, config);
+    }
+
+    let signtool_options = signing
+        .signtool_options
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| raw.lookup_env(config, "WINDOWS_SIGNTOOL_OPTIONS"));
+
+    let cert_path = signing
+        .certificate_path
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| raw.lookup_env(config, "WINDOWS_CERTIFICATE_PATH"))
+        .or_else(|| raw.lookup_env(config, "MSIX_CERTIFICATE_PATH"));
+    let cert_password = signing
+        .certificate_password
+        .clone()
+        .filter(|s| !s.is_empty())
+        .or_else(|| raw.lookup_env(config, "WINDOWS_CERTIFICATE_PASSWORD"))
+        .or_else(|| raw.lookup_env(config, "MSIX_CERTIFICATE_PASSWORD"));
+    let timestamp_url = signing
+        .timestamp_url
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| raw.lookup_env(config, "WINDOWS_TIMESTAMP_URL"))
+        .unwrap_or_else(|| DEFAULT_TIMESTAMP_URL.to_string());
+
+    if signtool_options.is_none() && cert_path.is_none() {
+        return Ok(());
+    }
+
+    let path_env = raw
+        .lookup_env(config, "PATH")
+        .map(std::ffi::OsString::from)
+        .or_else(|| std::env::var_os("PATH"));
+    let signtool = find_windows_sdk_tool("signtool", path_env.as_deref()).ok_or_else(|| {
+        PackageError::MissingTool(
+            "signtool not found. Install the Windows 10/11 SDK or add signtool to PATH.".into(),
+        )
+    })?;
+
+    let mut cmd = Command::new(&signtool);
+    if let Some(opts) = signtool_options {
+        let parsed = split_shell_args(&opts)?;
+        if parsed.is_empty() {
+            return Err(PackageError::General(
+                "signtool_options cannot be empty when specified".into(),
+            ));
+        }
+        if !parsed[0].eq_ignore_ascii_case("sign") {
+            cmd.arg("sign");
+        }
+        cmd.args(&parsed);
+    } else if let Some(cert) = cert_path {
+        cmd.args(["sign", "/fd", "SHA256", "/f", &cert]);
+        if let Some(password) = cert_password.as_deref() {
+            cmd.args(["/p", password]);
+        }
+        if !timestamp_url.is_empty() {
+            cmd.args(["/tr", &timestamp_url, "/td", "SHA256"]);
+        }
+    }
+    cmd.arg(artifact);
+    raw.apply_env(&mut cmd, config);
+
+    let out = cmd.output().map_err(|e| {
+        PackageError::MissingTool(format!("Failed to execute {}: {}", signtool.display(), e))
+    })?;
+    if !out.status.success() {
+        let stderr = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let redacted = match cert_password.as_deref() {
+            Some(pw) if !pw.is_empty() => stderr.replace(pw, "***"),
+            _ => stderr,
+        };
+        return Err(PackageError::CommandFailed {
+            command: signtool.display().to_string(),
+            stderr: redacted,
+        });
+    }
+    Ok(())
+}
+
+fn run_custom_sign_command(
+    template: &str,
+    artifact: &Path,
+    raw: &RawPackaging,
+    config: &PackageConfig,
+) -> Result<(), PackageError> {
+    let file_str = absolute(artifact);
+    let rendered = template.replace("{file}", &file_str);
+
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut c = Command::new("cmd.exe");
+        c.args(["/S", "/C"]).raw_arg(format!("\"{}\"", rendered));
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut c = Command::new("sh");
+        c.args(["-c", &rendered]);
+        c
+    };
+
+    raw.apply_env(&mut cmd, config);
+    cmd.env("FASTFORGE_SIGN_FILE", &file_str);
+    let out = cmd
+        .output()
+        .map_err(|e| PackageError::General(format!("Failed to run custom sign command: {}", e)))?;
+    if !out.status.success() {
+        return Err(PackageError::CommandFailed {
+            command: "sign_command".to_string(),
+            stderr: format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+        });
+    }
+    Ok(())
+}
+
+fn split_shell_args(input: &str) -> Result<Vec<String>, PackageError> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_token = false;
+    let mut quote: Option<char> = None;
+
+    for ch in input.chars() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => current.push(ch),
+            None if ch == '"' || ch == '\'' => {
+                quote = Some(ch);
+                in_token = true;
+            }
+            None if ch.is_whitespace() => {
+                if in_token {
+                    args.push(std::mem::take(&mut current));
+                    in_token = false;
+                }
+            }
+            None => {
+                current.push(ch);
+                in_token = true;
+            }
+        }
+    }
+    if quote.is_some() {
+        return Err(PackageError::General(
+            "Unterminated quote in signtool_options".into(),
+        ));
+    }
+    if in_token {
+        args.push(current);
+    }
+    Ok(args)
+}
+
+/// Creates a short temporary staging directory to avoid Windows MAX_PATH limits.
+pub(crate) fn create_short_staging_dir() -> Result<tempfile::TempDir, PackageError> {
+    tempfile::Builder::new()
+        .prefix("ff-")
+        .tempdir()
+        .map_err(|e| PackageError::General(format!("Failed to create temp staging dir: {e}")))
+}
+
+/// Derives a stable, deterministic uppercase GUID `{XXXXXXXX-XXXX-5XXX-YXXX-XXXXXXXXXXXX}`
+/// from `seed` (used as default WiX `UpgradeCode` so major upgrades stay stable
+/// across builds of the same application).
+pub(crate) fn deterministic_guid(seed: &str) -> String {
+    let digest = Sha256::digest(seed.as_bytes());
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&digest[..16]);
+    b[6] = (b[6] & 0x0F) | 0x50;
+    b[8] = (b[8] & 0x3F) | 0x80;
+    format!(
+        "{{{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
+        b[0],
+        b[1],
+        b[2],
+        b[3],
+        b[4],
+        b[5],
+        b[6],
+        b[7],
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
+    )
+}
+
+/// Converts a Fastforge app version such as `1.2.3+4` or `1.2.3-beta.1` into a
+/// numeric Windows four-part version `a.b.c.d` accepted by WiX `Package/@Version`
+/// and NSIS `VIProductVersion`.
+pub(crate) fn windows_numeric_version(app_version: &str) -> String {
+    let (core, build) = match app_version.split_once('+') {
+        Some((c, b)) => (c, Some(b)),
+        None => (app_version, None),
+    };
+    let core = core.split('-').next().unwrap_or(core);
+    let mut nums: Vec<u16> = core
+        .split('.')
+        .take(4)
+        .map(|part| {
+            part.chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse::<u16>()
+                .unwrap_or(0)
+        })
+        .collect();
+    while nums.len() < 3 {
+        nums.push(0);
+    }
+    if nums.len() == 3 {
+        let rev = build
+            .and_then(|b| {
+                b.chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect::<String>()
+                    .parse::<u16>()
+                    .ok()
+            })
+            .unwrap_or(0);
+        nums.push(rev);
+    }
+    // Windows Installer caps major/minor at 255 and build at 65535.
+    let major = nums[0].min(255);
+    let minor = nums[1].min(255);
+    let patch = nums[2];
+    let rev = nums[3];
+    format!("{}.{}.{}.{}", major, minor, patch, rev)
+}
+
+/// Resolves an `.ico` icon path from explicit config, `project.icon`, or the
+/// Flutter runner default, converting PNGs into a temporary `.ico` when needed.
+pub(crate) fn resolve_ico_icon(
+    configured: Option<&str>,
+    project_icon: Option<&str>,
+    temp_dir: &Path,
+) -> Result<Option<PathBuf>, PackageError> {
+    let candidate = configured
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            project_icon
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+        })
+        .or_else(|| {
+            let flutter_default = PathBuf::from("windows/runner/resources/app_icon.ico");
+            flutter_default.is_file().then_some(flutter_default)
+        });
+
+    let Some(path) = candidate else {
+        return Ok(None);
+    };
+    let resolved = if path.is_absolute() {
+        path
+    } else {
+        std::env::current_dir()?.join(&path)
+    };
+    if !resolved.is_file() {
+        return Ok(None);
+    }
+    if resolved
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ico"))
+    {
+        return Ok(Some(resolved));
+    }
+
+    // Convert PNG (or other supported image) into a 256x256 ICO in temp_dir.
+    let img = image::open(&resolved).map_err(|e| {
+        PackageError::General(format!("Failed to open icon {}: {}", resolved.display(), e))
+    })?;
+    let resized = img.resize(256, 256, image::imageops::FilterType::Lanczos3);
+    let ico_path = temp_dir.join("app_icon.ico");
+    resized
+        .save_with_format(&ico_path, image::ImageFormat::Ico)
+        .map_err(|e| {
+            PackageError::General(format!(
+                "Failed to convert icon {} to ICO: {}",
+                resolved.display(),
+                e
+            ))
+        })?;
+    Ok(Some(ico_path))
 }
 
 /// Program databases (`*.pdb`) in the build output are debug symbols, not

@@ -2,16 +2,16 @@
 
 English | [简体中文](../../zh-Hans/packagers/windows.md)
 
-Fastforge packages Flutter and native .NET Windows applications as [EXE](#exe), [MSIX](#msix), [ZIP, or a direct copy](#zip-and-direct).
+Fastforge packages Flutter and native .NET Windows applications as [EXE](#exe), [MSI](#msi), [NSIS](#nsis), [MSIX](#msix), [ZIP, or a direct copy](#zip-and-direct).
 
 Also supports [tar.gz](tar-gz.md) archives without external compression tools.
 
 ## Supported Formats
 
-| Build system    | `package` status                              |
-| --------------- | --------------------------------------------- |
-| Flutter Builder | EXE, MSIX, ZIP, and direct through CLI/action |
-| .NET Builder    | EXE, MSIX, ZIP, and direct through CLI/action |
+| Build system    | `package` status                                      |
+| --------------- | ----------------------------------------------------- |
+| Flutter Builder | EXE, MSI, NSIS, MSIX, ZIP, and direct through CLI/action |
+| .NET Builder    | EXE, MSI, NSIS, MSIX, ZIP, and direct through CLI/action |
 
 Windows packaging requires a Flutter project (`pubspec.yaml`) or a native .NET project (a `.csproj` passed through `project`; see [.NET Builder](../builders/dotnet.md)). The build runs only on a Windows host; on other hosts `fastforge package` skips a Flutter target with a warning and fails a native one. The packagers use the Flutter runner directory `build/windows/<arch>[/<flavor>]/runner/<Mode>/` (`build/windows/runner/<Mode>/` on Flutter versions before 3.15; Windows flavors require Flutter 3.47+) or the `dotnet publish` directory, and artifacts are written to `dist/<version>/`.
 
@@ -25,10 +25,16 @@ Windows follows the same two-step model as Linux: stage the application director
 
 ```text
 .fastforge/packaging/windows/
-├── shared/files/                 # installed by both EXE and MSIX
+├── shared/files/                 # installed by EXE, MSI, NSIS, and MSIX
 ├── exe/
 │   ├── setup.iss                 # one *.iss, under any name
 │   └── files/                    # EXE application files
+├── msi/
+│   ├── package.wxs               # one *.wxs, replaces the generated WiX v4 definition
+│   └── files/                    # MSI application files
+├── nsis/
+│   ├── installer.nsi             # one *.nsi, replaces the generated NSIS script
+│   └── files/                    # NSIS application files
 └── msix/
     ├── AppxManifest.xml          # replaces the generated manifest
     └── files/Assets/             # MSIX assets or other application files
@@ -62,7 +68,7 @@ Install Inno Setup 6 on the Windows build machine. From the project root, run:
 fastforge package --targets exe
 ```
 
-EXE is the only Windows format marked as an installer, so the default artifact name ends in `-setup.exe`. Native .NET projects pass `project` via `build-args` (see [.NET Builder](../builders/dotnet.md)); prebuilt directories can also be packaged via `--input-dir`.
+EXE and NSIS are marked as `.exe` installers, so their default artifact name ends in `-setup.exe`. Native .NET projects pass `project` via `build-args` (see [.NET Builder](../builders/dotnet.md)); prebuilt directories can also be packaged via `--input-dir`.
 
 For a project named `my_app` at version `1.2.3+4`, copy `dist/1.2.3+4/my_app-1.2.3+4-windows-setup.exe` to a clean Windows machine of the target architecture. Run the installer and launch the installed app to check that its plugins and runtime DLLs are included. For Microsoft Store distribution, see [MSIX](#msix).
 
@@ -101,6 +107,52 @@ Name: "{autoprograms}\${APP_DISPLAY_NAME}"; Filename: "{app}\${EXECUTABLE_NAME}"
 Inno constants such as `{app}` and preprocessor syntax remain unchanged. The rendered script sits next to the staged directory; use `${PACKAGING_DIRECTORY}` for application files and compiler resources. `EXECUTABLE_NAME` prefers `<APP_BINARY_NAME>.exe` over bundled helper executables. Without a raw script, the generated script uses the project metadata, with ARM64 or x64 architecture settings derived from the executable's machine type (then from an `arm64` segment of the build output path). Without `setup_icon_file` or `project.icon`, its setup icon is `windows/runner/resources/app_icon.ico` when present; native .NET projects should set `project.icon`.
 
 Legacy `make_config.yaml` keys include `app_id`, `publisher_name`, `publisher_url`, `display_name`, `executable_name`, `install_dir_name`, `setup_icon_file`, `locales`, `create_desktop_icon`, `launch_at_startup`, `privileges_required`, `architectures_allowed`, `architectures_install_in_64bit_mode`, and `script_template`, a file name in `windows/packaging/exe/`. The legacy custom script still uses Liquid syntax.
+
+## MSI
+
+Builds a standard Windows Installer (`.msi`) package via WiX Toolset v4+ (`wix build`), suited for enterprise GPO / Intune silent deployments (`msiexec /i app.msi /qn`).
+
+Install WiX Toolset v4+:
+
+```powershell
+dotnet tool install --global wix
+fastforge package --platform windows --targets msi
+```
+
+Fastforge resolves `wix` from `WIX_PATH` (directory or executable), then `wix` on `PATH`.
+
+- **Default WiX v4 template**: generated from `.fastforge/config.yaml` (`project:`) and optional `windows/packaging/msi/make_config.yaml`, including `<MajorUpgrade />`, an embedded CAB (`<MediaTemplate EmbedCab="yes" />`), recursive `<Files Include="$(var.SourceDir)\**" />`, Start Menu / optional Desktop shortcuts, and a deterministic `UpgradeCode` GUID derived from `app_id` (override via `upgrade_code` or `WIX_UPGRADE_CODE`).
+- **Custom template override**: place a single `*.wxs` file under `.fastforge/packaging/windows/msi/`. Variable substitutions (`${APP_DISPLAY_NAME}`, `${MSI_VERSION}`, `${WIX_UPGRADE_CODE}`, `${PACKAGE_ARCH}`, `${EXECUTABLE_NAME}`, `${PACKAGING_DIRECTORY}`, `${OUTPUT_ARTIFACT_PATH}`) are XML-escaped automatically; `$(var.SourceDir)` points to the staged application directory.
+- **Configuration keys** (`windows/packaging/msi/make_config.yaml`): `display_name`, `manufacturer` (alias `publisher_name`), `publisher_url`, `executable_name`, `upgrade_code`, `product_version`, `install_dir_name`, `scope` (`perMachine` or `perUser`), `icon_file`, `create_desktop_icon`, `wix_extensions`, `wix_args`, and Authenticode signing keys (`sign`, `certificate_path`, `certificate_password`, `timestamp_url`, `signtool_options`, `sign_command`).
+
+## NSIS
+
+Builds a compact Unicode NSIS `.exe` installer via `makensis`, supporting both interactive MUI2 installation and silent enterprise install/uninstall (`setup.exe /S`, `Uninstall.exe /S`).
+
+Install NSIS 3+ and run:
+
+```powershell
+fastforge package --platform windows --targets nsis
+```
+
+Fastforge resolves `makensis` from `NSIS_PATH` (or `MAKENSIS_PATH`), `C:\Program Files (x86)\NSIS`, `C:\Program Files\NSIS`, then `makensis` on `PATH`.
+
+- **Default Unicode MUI2 template**: sets `Unicode True`, solid `lzma` compression, `VIProductVersion`/`VIAddVersionKey` metadata, Start Menu / optional Desktop shortcuts, and `HKLM`/`HKCU` Add/Remove Programs entries with `QuietUninstallString`.
+- **Custom template override**: place a single `*.nsi` file under `.fastforge/packaging/windows/nsis/`. Packaging variables are substituted and `-DOUTFILE=<output>` and `-DSOURCEDIR=<staged dir>` are passed to `makensis`.
+- **Configuration keys** (`windows/packaging/nsis/make_config.yaml`): `display_name`, `app_id`, `publisher_name`, `publisher_url`, `executable_name`, `install_dir_name`, `icon_file`, `create_desktop_icon`, `privileges_required` (`admin` or `lowest`), `compression` (`lzma`, `zlib`, `bzip2`), `languages`, `makensis_args`, and Authenticode signing keys (`sign`, `certificate_path`, `certificate_password`, `timestamp_url`, `signtool_options`, `sign_command`).
+
+### Authenticode Signing for MSI and NSIS
+
+Both `msi` and `nsis` sign the produced installer when configured via `make_config.yaml` or environment variables:
+
+```yaml
+env:
+  WINDOWS_CERTIFICATE_PATH: ${WINDOWS_CERTIFICATE_PATH}
+  WINDOWS_CERTIFICATE_PASSWORD: ${WINDOWS_CERTIFICATE_PASSWORD}
+  WINDOWS_TIMESTAMP_URL: http://timestamp.digicert.com
+```
+
+You may also supply `WINDOWS_SIGN_COMMAND` / `sign_command` (with `{file}` placeholder, e.g. for HSM or cloud signing tools) or `WINDOWS_SIGNTOOL_OPTIONS` / `signtool_options`. Set `sign: false` in `make_config.yaml` to skip signing.
 
 ## MSIX
 

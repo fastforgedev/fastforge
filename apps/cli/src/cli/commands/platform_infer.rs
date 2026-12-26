@@ -22,7 +22,7 @@ fn target_candidates(target: &str) -> &'static [Platform] {
         "appimage" | "deb" | "flatpak" | "nix" | "pacman" | "rpm" => &[Platform::Linux],
         "dmg" | "pkg" => &[Platform::MacOS],
         "app" | "hap" => &[Platform::Ohos],
-        "exe" | "msix" => &[Platform::Windows],
+        "exe" | "msi" | "msix" | "nsis" => &[Platform::Windows],
         "zip" | "tar.gz" => &[
             Platform::Linux,
             Platform::MacOS,
@@ -219,7 +219,9 @@ mod tests {
             ("app", Platform::Ohos),
             ("hap", Platform::Ohos),
             ("exe", Platform::Windows),
+            ("msi", Platform::Windows),
             ("msix", Platform::Windows),
+            ("nsis", Platform::Windows),
         ] {
             let inferred = infer_platform_in(&[target], empty.path(), None)
                 .unwrap_or_else(|e| panic!("target {target}: {e}"));

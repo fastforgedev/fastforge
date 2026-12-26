@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use fastforge_core::Platform;
 use fastforge_engine::packager::{
-    AppPackager, PackageConfig, WindowsExePackager, WindowsMsixPackager,
+    AppPackager, PackageConfig, WindowsExePackager, WindowsMsiPackager, WindowsMsixPackager,
+    WindowsNsisPackager,
 };
 
 fn write(path: &Path, contents: &str) {
@@ -185,4 +186,67 @@ touch "$OUTPUT_DIRECTORY/signed.txt"
     );
     WindowsMsixPackager::default().package(&signed).unwrap();
     assert!(root.join("dist/signed.txt").is_file());
+
+    // MSI (WiX v4) and NSIS tool-contract tests with custom templates & signing.
+    write(
+        &root.join(".fastforge/packaging/windows/msi/custom.wxs"),
+        "<Wix><Package Name=\"${APP_DISPLAY_NAME}\" UpgradeCode=\"${WIX_UPGRADE_CODE}\"/></Wix>\n",
+    );
+    tool(
+        &root.join("tools/wix"),
+        r#"#!/bin/sh
+set -eu
+test "$1" = build
+test "$CONTRACT_VALUE" = from-project
+test "$PACKAGE_ARCH" = arm64
+test -f "$PACKAGING_DIRECTORY/runner.exe"
+test "$(cat "$PACKAGING_DIRECTORY/version.txt")" = 1.2.3+4
+out=""; wxs=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -o) out="$2"; shift 2;;
+        *.wxs) wxs="$1"; shift;;
+        *) shift;;
+    esac
+done
+test "$out" = "$OUTPUT_ARTIFACT_PATH"
+mkdir -p "$(dirname "$out")"
+cp "$wxs" "$out"
+"#,
+    );
+    let msi = WindowsMsiPackager
+        .package(&config(root, "msi"))
+        .unwrap()
+        .artifacts
+        .remove(0);
+    let wxs_out = std::fs::read_to_string(&msi).unwrap();
+    assert!(wxs_out.contains("Name=\"Demo App\""));
+
+    tool(
+        &root.join("tools/makensis"),
+        r#"#!/bin/sh
+set -eu
+test "$CONTRACT_VALUE" = from-project
+test -f "$PACKAGING_DIRECTORY/runner.exe"
+test "$(cat "$PACKAGING_DIRECTORY/version.txt")" = 1.2.3+4
+out=""; nsi=""
+for arg in "$@"; do
+    case "$arg" in
+        -DOUTFILE=*) out="${arg#-DOUTFILE=}";;
+        *.nsi) nsi="$arg";;
+    esac
+done
+test "$out" = "$OUTPUT_ARTIFACT_PATH"
+mkdir -p "$(dirname "$out")"
+cp "$nsi" "$out"
+"#,
+    );
+    let nsis = WindowsNsisPackager
+        .package(&config(root, "nsis"))
+        .unwrap()
+        .artifacts
+        .remove(0);
+    let nsi_out = std::fs::read_to_string(&nsis).unwrap();
+    assert!(nsi_out.contains("Unicode True"));
+    assert!(nsi_out.contains("Demo App"));
 }

@@ -1,7 +1,9 @@
 use crate::doctor::probe::{find_executable, probe_success};
 use crate::doctor::{CheckGroup, CheckItem, DoctorOptions, ProjectInfo};
 use crate::packager::windows::exe::{INNO_SETUP_ENV_VAR, resolve_iscc_path};
+use crate::packager::windows::msi::{WIX_PATH_ENV_VAR, resolve_wix_path};
 use crate::packager::windows::msix::find_windows_sdk_tool;
+use crate::packager::windows::nsis::{NSIS_PATH_ENV_VAR, resolve_makensis_path};
 use fastforge_core::Platform;
 use std::path::PathBuf;
 
@@ -57,7 +59,7 @@ pub fn check(
             .into_iter()
             .map(|t| {
                 CheckItem::error(t, format!("Unknown package target `{}`", t)).with_hint(
-                    "Supported targets: dmg, pkg, exe, msix, deb, rpm, appimage, flatpak, pacman, nix, apk, aab, ipa, hap, app, zip, tar.gz, direct",
+                    "Supported targets: dmg, pkg, exe, msi, nsis, msix, deb, rpm, appimage, flatpak, pacman, nix, apk, aab, ipa, hap, app, zip, tar.gz, direct",
                 )
             })
             .collect();
@@ -123,7 +125,7 @@ fn target_platforms(target: &str) -> &'static [Platform] {
         "appimage" | "deb" | "flatpak" | "nix" | "pacman" | "rpm" => &[Platform::Linux],
         "dmg" | "pkg" => &[Platform::MacOS],
         "app" | "hap" => &[Platform::Ohos],
-        "exe" | "msix" => &[Platform::Windows],
+        "exe" | "msi" | "msix" | "nsis" => &[Platform::Windows],
         "zip" | "tar.gz" => &[
             Platform::Linux,
             Platform::MacOS,
@@ -145,7 +147,13 @@ fn targets_for_platform(platform: Platform, explicit_targets: &[String]) -> Vec<
     }
     match platform {
         Platform::MacOS => vec!["dmg".into(), "pkg".into(), "zip".into()],
-        Platform::Windows => vec!["exe".into(), "msix".into(), "zip".into()],
+        Platform::Windows => vec![
+            "exe".into(),
+            "msi".into(),
+            "nsis".into(),
+            "msix".into(),
+            "zip".into(),
+        ],
         Platform::Linux => vec![
             "deb".into(),
             "rpm".into(),
@@ -226,6 +234,18 @@ fn check_target(
             }
             check_windows_exe(required)
         }
+        (Platform::Windows, "msi") => {
+            if host != Some(Platform::Windows) {
+                return missing(
+                    "msi",
+                    "msi (WiX Toolset) packaging requires a Windows host",
+                    "Run on Windows with WiX Toolset v4+ installed (`dotnet tool install --global wix`)",
+                    required,
+                );
+            }
+            check_windows_msi(required)
+        }
+        (Platform::Windows, "nsis") => check_windows_nsis(required),
         (Platform::Windows, "msix") => {
             if host != Some(Platform::Windows) {
                 return missing(
@@ -480,4 +500,52 @@ fn check_windows_msix(required: bool) -> CheckItem {
     }
 
     CheckItem::ok("msix", "makeappx, signtool").with_details(details)
+}
+
+fn check_windows_msi(required: bool) -> CheckItem {
+    let env_val = std::env::var(WIX_PATH_ENV_VAR).ok();
+    let resolved = resolve_wix_path(env_val.as_deref());
+    let path_candidate = PathBuf::from(&resolved);
+    let found = if path_candidate.is_file() {
+        Some(path_candidate)
+    } else {
+        find_executable(&resolved)
+    };
+
+    match found {
+        Some(path) => {
+            CheckItem::ok("msi", "wix (WiX Toolset)").with_path(Some(path.display().to_string()))
+        }
+        None => missing(
+            "msi",
+            "wix (WiX Toolset v4+) not found",
+            "Install WiX Toolset (`dotnet tool install --global wix`) or set WIX_PATH",
+            required,
+        ),
+    }
+}
+
+fn check_windows_nsis(required: bool) -> CheckItem {
+    let env_val = std::env::var(NSIS_PATH_ENV_VAR)
+        .ok()
+        .or_else(|| std::env::var("MAKENSIS_PATH").ok());
+    let resolved = resolve_makensis_path(env_val.as_deref());
+    let path_candidate = PathBuf::from(&resolved);
+    let found = if path_candidate.is_file() {
+        Some(path_candidate)
+    } else {
+        find_executable(&resolved)
+    };
+
+    match found {
+        Some(path) => {
+            CheckItem::ok("nsis", "makensis (NSIS)").with_path(Some(path.display().to_string()))
+        }
+        None => missing(
+            "nsis",
+            "makensis (NSIS) not found",
+            "Install NSIS (https://nsis.sourceforge.io/) or set NSIS_PATH",
+            required,
+        ),
+    }
 }

@@ -2,16 +2,16 @@
 
 [English](../../en/packagers/windows.md) | 简体中文
 
-Fastforge 支持把 Flutter 和原生 .NET Windows 应用打包为 [EXE](#exe)、[MSIX](#msix)、[ZIP 或直接复制](#zip-和-direct)。
+Fastforge 支持把 Flutter 和原生 .NET Windows 应用打包为 [EXE](#exe)、[MSI](#msi)、[NSIS](#nsis)、[MSIX](#msix)、[ZIP 或直接复制](#zip-和-direct)。
 
 也支持 [tar.gz](tar-gz.md) 归档，无需安装外部压缩工具。
 
 ## 支持格式
 
-| 构建系统        | `package` 状态                           |
-| --------------- | ---------------------------------------- |
-| Flutter Builder | EXE、MSIX、ZIP、direct 已通过 CLI/action 接入 |
-| .NET Builder    | EXE、MSIX、ZIP、direct 已通过 CLI/action 接入 |
+| 构建系统        | `package` 状态                                     |
+| --------------- | -------------------------------------------------- |
+| Flutter Builder | EXE、MSI、NSIS、MSIX、ZIP、direct 已通过 CLI/action 接入 |
+| .NET Builder    | EXE、MSI、NSIS、MSIX、ZIP、direct 已通过 CLI/action 接入 |
 
 Windows 打包需要 Flutter 项目（含 `pubspec.yaml`）或原生 .NET 项目（通过 `project` 传入 `.csproj`，见 [.NET Builder](../builders/dotnet.md)）。构建只能在 Windows 宿主上执行；在其他宿主上，`fastforge package` 对 Flutter target 输出警告并跳过，对原生项目则直接报错。打包器使用 Flutter runner 目录 `build/windows/<arch>[/<flavor>]/runner/<Mode>/`（Flutter 3.15 以前为 `build/windows/runner/<Mode>/`；Windows flavor 需要 Flutter 3.47+）或 `dotnet publish` 目录，产物写入 `dist/<version>/`。
 
@@ -25,10 +25,16 @@ Windows 与 Linux 采用相同的两步模型：先准备应用安装目录，�
 
 ```text
 .fastforge/packaging/windows/
-├── shared/files/                 # EXE 与 MSIX 共用的应用文件
+├── shared/files/                 # EXE、MSI、NSIS 与 MSIX 共用的应用文件
 ├── exe/
 │   ├── setup.iss                 # 一个 *.iss，名称不限
 │   └── files/                    # EXE 专属应用文件
+├── msi/
+│   ├── package.wxs               # 一个 *.wxs，替换默认生成的 WiX v4 定义
+│   └── files/                    # MSI 专属应用文件
+├── nsis/
+│   ├── installer.nsi             # 一个 *.nsi，替换默认生成的 NSIS 脚本
+│   └── files/                    # NSIS 专属应用文件
 └── msix/
     ├── AppxManifest.xml          # 替换默认生成的清单
     └── files/Assets/             # MSIX 图标或其他应用文件
@@ -62,7 +68,7 @@ Rust CLI 仍读取 `windows/packaging/<format>/make_config.yaml`；MSIX 还合�
 fastforge package --targets exe
 ```
 
-EXE 是唯一被标记为安装包的 Windows 格式，默认产物名以 `-setup.exe` 结尾。原生 .NET 项目可通过 `build-args` 传入 `project`（见 [.NET Builder](../builders/dotnet.md)）；已预构建的目录也可通过 `--input-dir` 直接打包。
+EXE 和 NSIS 均标记为 `.exe` 安装程序，默认产物名以 `-setup.exe` 结尾。原生 .NET 项目可通过 `build-args` 传入 `project`（见 [.NET Builder](../builders/dotnet.md)）；已预构建的目录也可通过 `--input-dir` 直接打包。
 
 以名称为 `my_app`、版本为 `1.2.3+4` 的项目为例，将 `dist/1.2.3+4/my_app-1.2.3+4-windows-setup.exe` 复制到与目标架构相同的干净 Windows 系统。运行安装程序并启动已安装的应用，确认插件和运行时 DLL 齐全。如需通过 Microsoft Store 分发，参见 [MSIX](#msix)。
 
@@ -101,6 +107,52 @@ Name: "{autoprograms}\${APP_DISPLAY_NAME}"; Filename: "{app}\${EXECUTABLE_NAME}"
 `{app}` 等 Inno 常量和预处理语法保持原样。渲染后的脚本位于暂存目录旁，应用文件和编译资源请通过 `${PACKAGING_DIRECTORY}` 引用。`EXECUTABLE_NAME` 优先使用 `<APP_BINARY_NAME>.exe`，避免选到随包附带的辅助程序。没有原生脚本时，默认脚本使用项目元数据，并根据可执行文件的机器类型（找不到时回退到构建路径中的 `arm64` 段）判断 ARM64 或 x64。未设置 `setup_icon_file` 和 `project.icon` 时，若存在 `windows/runner/resources/app_icon.ico`，则用作安装程序图标；原生 .NET 项目应设置 `project.icon`。
 
 旧 `make_config.yaml` 支持 `app_id`、`publisher_name`、`publisher_url`、`display_name`、`executable_name`、`install_dir_name`、`setup_icon_file`、`locales`、`create_desktop_icon`、`launch_at_startup`、`privileges_required`、`architectures_allowed`、`architectures_install_in_64bit_mode` 和 `script_template`（`windows/packaging/exe/` 中的文件名）等字段；旧自定义脚本继续使用 Liquid 语法。
+
+## MSI
+
+通过 WiX Toolset v4+（`wix build`）生成标准 Windows Installer（`.msi`）安装包，适合企业 GPO / Intune 静默批量部署（`msiexec /i app.msi /qn`）。
+
+安装 WiX Toolset v4+ 后执行：
+
+```powershell
+dotnet tool install --global wix
+fastforge package --platform windows --targets msi
+```
+
+Fastforge 依次从 `WIX_PATH`（目录或可执行文件路径）与 `PATH` 中的 `wix` 查找工具。
+
+- **默认 WiX v4 模板**：根据 `.fastforge/config.yaml` 的 `project:` 与可选的 `windows/packaging/msi/make_config.yaml` 生成，包含 `<MajorUpgrade />`、内嵌 CAB（`<MediaTemplate EmbedCab="yes" />`）、递归文件打包（`<Files Include="$(var.SourceDir)\**" />`）、开始菜单 / 可选桌面快捷方式，以及基于 `app_id` 稳定派生的 `UpgradeCode` GUID（可通过 `upgrade_code` 或 `WIX_UPGRADE_CODE` 覆盖）。
+- **原生模板覆盖**：在 `.fastforge/packaging/windows/msi/` 放置单个 `*.wxs` 文件即可覆盖默认模板。变量（`${APP_DISPLAY_NAME}`、`${MSI_VERSION}`、`${WIX_UPGRADE_CODE}`、`${PACKAGE_ARCH}`、`${EXECUTABLE_NAME}`、`${PACKAGING_DIRECTORY}`、`${OUTPUT_ARTIFACT_PATH}`）会自动进行 XML 转义，`$(var.SourceDir)` 指向暂存目录。
+- **配置字段**（`windows/packaging/msi/make_config.yaml`）：`display_name`、`manufacturer`（别名 `publisher_name`）、`publisher_url`、`executable_name`、`upgrade_code`、`product_version`、`install_dir_name`、`scope`（`perMachine` 或 `perUser`）、`icon_file`、`create_desktop_icon`、`wix_extensions`、`wix_args`，以及 Authenticode 签名字段（`sign`、`certificate_path`、`certificate_password`、`timestamp_url`、`signtool_options`、`sign_command`）。
+
+## NSIS
+
+通过 `makensis` 生成轻量级 Unicode NSIS `.exe` 安装包，同时支持 MUI2 图形向导与静默安装/卸载（`setup.exe /S`、`Uninstall.exe /S`）。
+
+安装 NSIS 3+ 后执行：
+
+```powershell
+fastforge package --platform windows --targets nsis
+```
+
+Fastforge 依次从 `NSIS_PATH`（或 `MAKENSIS_PATH`）、`C:\Program Files (x86)\NSIS`、`C:\Program Files\NSIS` 以及 `PATH` 中的 `makensis` 查找编译器。
+
+- **默认 Unicode MUI2 模板**：启用 `Unicode True` 与固实 `lzma` 压缩，写入 `VIProductVersion`/`VIAddVersionKey` 版本资源、开始菜单 / 可选桌面快捷方式以及含 `QuietUninstallString` 的 `HKLM`/`HKCU` 卸载注册表项。
+- **原生模板覆盖**：在 `.fastforge/packaging/windows/nsis/` 放置单个 `*.nsi` 文件即可替换默认脚本；编译时自动渲染变量并向 `makensis` 传入 `-DOUTFILE=<输出路径>` 与 `-DSOURCEDIR=<暂存目录>`。
+- **配置字段**（`windows/packaging/nsis/make_config.yaml`）：`display_name`、`app_id`、`publisher_name`、`publisher_url`、`executable_name`、`install_dir_name`、`icon_file`、`create_desktop_icon`、`privileges_required`（`admin` 或 `lowest`）、`compression`（`lzma`、`zlib`、`bzip2`）、`languages`、`makensis_args`，以及 Authenticode 签名字段（`sign`、`certificate_path`、`certificate_password`、`timestamp_url`、`signtool_options`、`sign_command`）。
+
+### MSI 与 NSIS 的 Authenticode 签名
+
+配置 `make_config.yaml` 或环境变量后，`msi` 与 `nsis` 打包器会自动对生成的安装包进行 Authenticode 签名：
+
+```yaml
+env:
+  WINDOWS_CERTIFICATE_PATH: ${WINDOWS_CERTIFICATE_PATH}
+  WINDOWS_CERTIFICATE_PASSWORD: ${WINDOWS_CERTIFICATE_PASSWORD}
+  WINDOWS_TIMESTAMP_URL: http://timestamp.digicert.com
+```
+
+也支持 `WINDOWS_SIGN_COMMAND` / `sign_command`（使用 `{file}` 占位符，适合硬件令牌或云签名工具）以及 `WINDOWS_SIGNTOOL_OPTIONS` / `signtool_options`；在 `make_config.yaml` 中设置 `sign: false` 可跳过签名。
 
 ## MSIX
 
