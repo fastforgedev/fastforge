@@ -5,11 +5,12 @@ use laravel::prelude::*;
 use sha2::{Digest, Sha256};
 
 use crate::dto::{
-    PackagingConfigItem, PackagingConfigListResponse, ProjectConfigResponse,
-    ProjectSigningResponse, SigningCheckItem, SigningPlatformGroup, SigningStatus,
-    UpdatePackagingConfigRequest, UpdateProjectConfigRequest,
+    ExpiryStatus, PackagingConfigItem, PackagingConfigListResponse, ProjectConfigResponse,
+    ProjectSigningResponse, SigningAssetExpiry, SigningCheckItem, SigningPlatformGroup,
+    SigningStatus, UpdatePackagingConfigRequest, UpdateProjectConfigRequest,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::signing_expiry::{EXPIRY_WARNING_THRESHOLD_DAYS, scan_signing_assets};
 use crate::state::AppState;
 
 const CONFIG_REL_PATH: &str = ".fastforge/config.yaml";
@@ -554,37 +555,119 @@ pub async fn get_project_signing(
     state: Inject<AppState>,
     Params(project_id): Params<String>,
 ) -> ApiResult<Json<ProjectSigningResponse>> {
-    let root = project_root_for(&state, &project_id)?;
+    collect_project_signing(&state, project_id).await
+}
 
-    let groups = tokio::task::spawn_blocking(move || {
+#[utoipa::path(
+    get,
+    path = "/projects/{project_id}/signing/status",
+    tag = "Settings",
+    security(("bearer_auth" = [])),
+    params(
+        ("project_id" = String, Path, description = "Project identifier")
+    ),
+    responses(
+        (status = 200, description = "Redacted signing readiness and local certificate/profile/keystore expiry status", body = ProjectSigningResponse),
+        (status = 404, description = "Project not found", body = crate::error::ErrorResponse),
+        (status = 401, description = "Unauthorized", body = crate::error::ErrorResponse)
+    )
+)]
+pub async fn get_project_signing_status(
+    state: Inject<AppState>,
+    Params(project_id): Params<String>,
+) -> ApiResult<Json<ProjectSigningResponse>> {
+    collect_project_signing(&state, project_id).await
+}
+
+fn platform_expiry_check_item(
+    platform: &str,
+    id: &str,
+    name: &str,
+    assets: &[SigningAssetExpiry],
+) -> Option<SigningCheckItem> {
+    let scoped: Vec<&SigningAssetExpiry> =
+        assets.iter().filter(|a| a.platform == platform).collect();
+    if scoped.is_empty() {
+        return None;
+    }
+    let expired = scoped
+        .iter()
+        .filter(|a| a.status == ExpiryStatus::Expired)
+        .count();
+    let soon = scoped
+        .iter()
+        .filter(|a| a.status == ExpiryStatus::ExpiringSoon)
+        .count();
+
+    if expired > 0 || soon > 0 {
+        Some(SigningCheckItem {
+            id: id.to_string(),
+            name: name.to_string(),
+            status: SigningStatus::Warning,
+            source: Some(format!("{} asset(s) scanned", scoped.len())),
+            hint: Some(format!(
+                "{expired} expired, {soon} expiring within {EXPIRY_WARNING_THRESHOLD_DAYS} days"
+            )),
+        })
+    } else {
+        Some(SigningCheckItem {
+            id: id.to_string(),
+            name: name.to_string(),
+            status: SigningStatus::Configured,
+            source: Some(format!("{} asset(s) scanned", scoped.len())),
+            hint: Some(format!(
+                "All scanned assets have more than {EXPIRY_WARNING_THRESHOLD_DAYS} days remaining"
+            )),
+        })
+    }
+}
+
+async fn collect_project_signing(
+    state: &AppState,
+    project_id: String,
+) -> ApiResult<Json<ProjectSigningResponse>> {
+    let root = project_root_for(state, &project_id)?;
+
+    let (groups, assets, expiry_summary) = tokio::task::spawn_blocking(move || {
         let config_yaml = std::fs::read_to_string(root.join(CONFIG_REL_PATH))
             .ok()
             .and_then(|raw| serde_yaml::from_str::<serde_yaml::Value>(&raw).ok());
 
+        let (assets, expiry_summary) = scan_signing_assets(&root);
+
+        let mut apple_items = vec![
+            check_macos_keychain_identities(),
+            check_env_group(
+                "apple-notarization-api-key",
+                "App Store Connect API Key",
+                &[
+                    "APP_STORE_CONNECT_API_KEY_ID",
+                    "APP_STORE_CONNECT_ISSUER_ID",
+                    "APP_STORE_CONNECT_API_KEY_PATH",
+                ],
+                "Set APP_STORE_CONNECT_API_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, and APP_STORE_CONNECT_API_KEY_PATH",
+                config_has_store(config_yaml.as_ref(), "appstore"),
+            ),
+            check_env_group(
+                "apple-notarization-apple-id",
+                "Apple ID Notarization Credentials",
+                &["APPLE_ID", "APPLE_TEAM_ID", "APPLE_APP_SPECIFIC_PASSWORD"],
+                "Set APPLE_ID, APPLE_TEAM_ID, and APPLE_APP_SPECIFIC_PASSWORD for notarytool",
+                false,
+            ),
+        ];
+        if let Some(expiry_item) = platform_expiry_check_item(
+            "apple",
+            "apple-asset-expiry",
+            "Apple Certificates & Provisioning Profiles Expiry",
+            &assets,
+        ) {
+            apple_items.push(expiry_item);
+        }
         let apple_group = SigningPlatformGroup {
             platform: "apple".to_string(),
             label: "Apple (macOS / iOS)".to_string(),
-            items: vec![
-                check_macos_keychain_identities(),
-                check_env_group(
-                    "apple-notarization-api-key",
-                    "App Store Connect API Key",
-                    &[
-                        "APP_STORE_CONNECT_API_KEY_ID",
-                        "APP_STORE_CONNECT_ISSUER_ID",
-                        "APP_STORE_CONNECT_API_KEY_PATH",
-                    ],
-                    "Set APP_STORE_CONNECT_API_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, and APP_STORE_CONNECT_API_KEY_PATH",
-                    config_has_store(config_yaml.as_ref(), "appstore"),
-                ),
-                check_env_group(
-                    "apple-notarization-apple-id",
-                    "Apple ID Notarization Credentials",
-                    &["APPLE_ID", "APPLE_TEAM_ID", "APPLE_APP_SPECIFIC_PASSWORD"],
-                    "Set APPLE_ID, APPLE_TEAM_ID, and APPLE_APP_SPECIFIC_PASSWORD for notarytool",
-                    false,
-                ),
-            ],
+            items: apple_items,
         };
 
         let key_props_exists = root.join("android").join("key.properties").is_file();
@@ -623,23 +706,32 @@ pub async fn get_project_signing(
             }
         };
 
+        let mut android_items = vec![
+            android_keystore_item,
+            check_env_group(
+                "android-key-credentials",
+                "Android Key Alias & Passwords",
+                &[
+                    "ANDROID_KEYSTORE_PASSWORD",
+                    "ANDROID_KEY_ALIAS",
+                    "ANDROID_KEY_PASSWORD",
+                ],
+                "Set ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD",
+                key_props_exists,
+            ),
+        ];
+        if let Some(expiry_item) = platform_expiry_check_item(
+            "android",
+            "android-keystore-expiry",
+            "Android Keystore Certificate Expiry",
+            &assets,
+        ) {
+            android_items.push(expiry_item);
+        }
         let android_group = SigningPlatformGroup {
             platform: "android".to_string(),
             label: "Android".to_string(),
-            items: vec![
-                android_keystore_item,
-                check_env_group(
-                    "android-key-credentials",
-                    "Android Key Alias & Passwords",
-                    &[
-                        "ANDROID_KEYSTORE_PASSWORD",
-                        "ANDROID_KEY_ALIAS",
-                        "ANDROID_KEY_PASSWORD",
-                    ],
-                    "Set ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD",
-                    key_props_exists,
-                ),
-            ],
+            items: android_items,
         };
 
         let windows_cert_env = env_is_set("WINDOWS_CERT_PATH")
@@ -715,10 +807,19 @@ pub async fn get_project_signing(
             ],
         };
 
-        vec![apple_group, android_group, windows_group, stores_group]
+        (
+            vec![apple_group, android_group, windows_group, stores_group],
+            assets,
+            expiry_summary,
+        )
     })
     .await
     .map_err(|e| ApiError::internal(format!("Signing check task failed: {e}")))?;
 
-    Ok(Json(ProjectSigningResponse { project_id, groups }))
+    Ok(Json(ProjectSigningResponse {
+        project_id,
+        groups,
+        assets,
+        expiry_summary,
+    }))
 }

@@ -258,33 +258,13 @@ pub async fn get_project_diagnostics(
     .await
     .map_err(|e| ApiError::internal(format!("Doctor task failed: {e}")))?;
 
-    let groups = report
-        .groups
-        .into_iter()
-        .map(|g| DiagnosticGroup {
-            id: g.id,
-            title: g.title,
-            status: map_status(g.status),
-            items: g
-                .items
-                .into_iter()
-                .map(|i| DiagnosticItem {
-                    name: i.name,
-                    status: map_status(i.status),
-                    summary: i.summary,
-                    version: i.version,
-                    path: i.path,
-                    hint: i.hint,
-                    details: i.details,
-                })
-                .collect(),
-        })
-        .collect();
+    let os = report.os.clone();
+    let groups = map_doctor_groups(report.groups, &os);
 
     Ok(Json(ProjectDiagnosticsResponse {
         project_id,
         fastforge_version: report.fastforge_version,
-        os: report.os,
+        os,
         arch: report.arch,
         groups,
         summary: DiagnosticSummary {
@@ -293,6 +273,162 @@ pub async fn get_project_diagnostics(
             errors: report.summary.errors,
         },
     }))
+}
+
+pub(crate) fn map_doctor_groups(
+    groups: Vec<fastforge_engine::doctor::CheckGroup>,
+    os: &str,
+) -> Vec<DiagnosticGroup> {
+    groups
+        .into_iter()
+        .map(|g| DiagnosticGroup {
+            id: g.id,
+            title: g.title,
+            status: map_status(g.status),
+            items: g
+                .items
+                .into_iter()
+                .map(|i| {
+                    let status = map_status(i.status);
+                    let install_command =
+                        suggest_install_command(&i.name, status, os, i.hint.as_deref());
+                    DiagnosticItem {
+                        name: i.name,
+                        status,
+                        summary: i.summary,
+                        version: i.version,
+                        path: i.path,
+                        hint: i.hint,
+                        install_command,
+                        details: i.details,
+                    }
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// Returns a copy-pasteable install command for missing or degraded toolchains,
+/// tailored to the current host OS. Healthy (`Ok`) checks return `None`.
+pub(crate) fn suggest_install_command(
+    tool_name: &str,
+    status: DiagnosticStatus,
+    os: &str,
+    hint: Option<&str>,
+) -> Option<String> {
+    if status == DiagnosticStatus::Ok {
+        return None;
+    }
+    let lower = tool_name.to_ascii_lowercase();
+    let os = os.to_ascii_lowercase();
+
+    let known = if lower.contains("flutter") {
+        match os.as_str() {
+            "macos" => Some("brew install --cask flutter"),
+            "windows" => Some("winget install Google.Flutter"),
+            _ => Some("sudo snap install flutter --classic"),
+        }
+    } else if lower.contains("cargo") || lower.contains("rust") {
+        match os.as_str() {
+            "windows" => Some("winget install Rustlang.Rustup"),
+            _ => Some("curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"),
+        }
+    } else if lower == "go" || lower.starts_with("go ") || lower.contains("golang") {
+        match os.as_str() {
+            "macos" => Some("brew install go"),
+            "windows" => Some("winget install GoLang.Go"),
+            _ => Some("sudo apt-get install -y golang-go"),
+        }
+    } else if lower.contains("dotnet") || lower.contains(".net") {
+        match os.as_str() {
+            "macos" => Some("brew install --cask dotnet-sdk"),
+            "windows" => Some("winget install Microsoft.DotNet.SDK.9"),
+            _ => Some("sudo apt-get install -y dotnet-sdk-8.0"),
+        }
+    } else if lower.contains("xcode") || lower.contains("xcrun") || lower.contains("codesign") {
+        (os == "macos").then_some("xcode-select --install")
+    } else if lower.contains("inno") || lower.contains("iscc") {
+        (os == "windows").then_some("winget install JRSoftware.InnoSetup")
+    } else if lower.contains("wix") {
+        (os == "windows").then_some("dotnet tool install --global wix")
+    } else if lower.contains("nsis") || lower.contains("makensis") {
+        match os.as_str() {
+            "windows" => Some("winget install NSIS.NSIS"),
+            "macos" => Some("brew install nsis"),
+            _ => Some("sudo apt-get install -y nsis"),
+        }
+    } else if lower.contains("dpkg") || lower.contains("fakeroot") {
+        (os == "linux").then_some("sudo apt-get install -y dpkg fakeroot")
+    } else if lower.contains("rpmbuild") || lower.contains("rpm") {
+        (os == "linux").then_some("sudo apt-get install -y rpm")
+    } else if lower.contains("appimage") {
+        (os == "linux").then_some("curl -fsSL -o ~/.local/bin/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage && chmod +x ~/.local/bin/appimagetool")
+    } else if lower.contains("makepkg") || lower.contains("pacman") {
+        (os == "linux").then_some("sudo pacman -S --needed base-devel")
+    } else if lower.contains("firebase") {
+        Some("npm install -g firebase-tools")
+    } else if lower.contains("vercel") {
+        Some("npm install -g vercel")
+    } else if lower.contains("sentry") {
+        match os.as_str() {
+            "macos" => Some("brew install getsentry/tools/sentry-cli"),
+            _ => Some("curl -sL https://sentry.io/get-cli/ | sh"),
+        }
+    } else if lower.contains("cosign") {
+        match os.as_str() {
+            "macos" => Some("brew install cosign"),
+            "windows" => Some("winget install sigstore.cosign"),
+            _ => Some("go install github.com/sigstore/cosign/v2/cmd/cosign@latest"),
+        }
+    } else if lower.contains("gh") || lower.contains("github cli") {
+        match os.as_str() {
+            "macos" => Some("brew install gh"),
+            "windows" => Some("winget install GitHub.cli"),
+            _ => Some("sudo apt-get install -y gh"),
+        }
+    } else if lower.contains("java") || lower.contains("jdk") || lower.contains("keytool") {
+        match os.as_str() {
+            "macos" => Some("brew install --cask temurin"),
+            "windows" => Some("winget install EclipseAdoptium.Temurin.17.JDK"),
+            _ => Some("sudo apt-get install -y openjdk-17-jdk"),
+        }
+    } else if lower.contains("android") || lower.contains("adb") || lower.contains("apksigner") {
+        match os.as_str() {
+            "macos" => Some("brew install --cask android-commandlinetools"),
+            "windows" => Some("winget install Google.AndroidStudio"),
+            _ => Some("sdkmanager --install \"platform-tools\" \"build-tools;34.0.0\""),
+        }
+    } else if lower.contains("pnpm") {
+        Some("corepack enable && corepack prepare pnpm@latest --activate")
+    } else if lower.contains("node") {
+        match os.as_str() {
+            "macos" => Some("brew install node"),
+            "windows" => Some("winget install OpenJS.NodeJS.LTS"),
+            _ => Some("sudo apt-get install -y nodejs npm"),
+        }
+    } else {
+        None
+    };
+
+    if let Some(cmd) = known {
+        return Some(cmd.to_string());
+    }
+
+    // Fall back to extracting a backtick-wrapped shell command from the hint text.
+    if let Some(h) = hint
+        && let Some(start) = h.find('`')
+        && let Some(end) = h[start + 1..].find('`')
+    {
+        let candidate = h[start + 1..start + 1 + end].trim();
+        if candidate.contains(' ')
+            && !candidate.starts_with("http://")
+            && !candidate.starts_with("https://")
+        {
+            return Some(candidate.to_string());
+        }
+    }
+
+    None
 }
 
 fn map_status(s: CheckStatus) -> DiagnosticStatus {

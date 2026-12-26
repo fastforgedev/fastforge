@@ -265,6 +265,46 @@ const messages: Record<string, Entry | undefined> = {
   Platform: { 'zh-CN': '平台' },
   'Latest version': { 'zh-CN': '最新版本' },
   'Edit configuration': { 'zh-CN': '编辑配置' },
+
+  // Environment Health, Signing Expiry & Store Connectivity (#432)
+  'Install command': { 'zh-CN': '安装命令' },
+  'Copy command': { 'zh-CN': '复制命令' },
+  'Signing & Certificates': { 'zh-CN': '签名与证书健康' },
+  'Certificate & Profile Expiry': { 'zh-CN': '证书与描述文件到期预警' },
+  'Signing asset expiry alert': { 'zh-CN': '签名资产到期预警' },
+  '{expired} expired and {soon} expiring within {days} days.': {
+    'zh-CN': '{expired} 个已过期，{soon} 个将在 {days} 天内到期。',
+  },
+  '{soon} signing asset(s) expiring within {days} days.': {
+    'zh-CN': '有 {soon} 个签名资产将在 {days} 天内到期。',
+  },
+  '{expired} signing asset(s) have already expired.': {
+    'zh-CN': '有 {expired} 个签名资产已过期。',
+  },
+  'Inspect signing': { 'zh-CN': '查看签名详情' },
+  'Expiring soon': { 'zh-CN': '即将过期' },
+  'Expiring (<30d)': { 'zh-CN': '30天内到期' },
+  Expired: { 'zh-CN': '已过期' },
+  'Apple Certificate': { 'zh-CN': 'Apple 证书' },
+  'Provisioning Profile': { 'zh-CN': 'Apple 描述文件' },
+  'Android Keystore': { 'zh-CN': 'Android Keystore' },
+  Asset: { 'zh-CN': '签名资产' },
+  Type: { 'zh-CN': '类型' },
+  Expires: { 'zh-CN': '到期时间' },
+  Remaining: { 'zh-CN': '剩余天数' },
+  'Expired {days}d ago': { 'zh-CN': '已过期 {days} 天' },
+  'Expires today': { 'zh-CN': '今日到期' },
+  '{days}d remaining': { 'zh-CN': '剩余 {days} 天' },
+  'No local certificates, provisioning profiles, or Android keystores detected.': {
+    'zh-CN': '未扫描到本地证书、描述文件或 Android Keystore。',
+  },
+  'Store Connectivity': { 'zh-CN': '商店凭证连通性' },
+  'Test connection': { 'zh-CN': '测试连接' },
+  'Test all stores': { 'zh-CN': '一键测试全部商店' },
+  'Testing…': { 'zh-CN': '正在测试…' },
+  'Manage stores': { 'zh-CN': '管理商店' },
+  'Not tested yet': { 'zh-CN': '尚未测试' },
+  Verified: { 'zh-CN': '连通正常' },
 }
 
 type I18nContextValue = {
