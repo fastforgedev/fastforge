@@ -6,7 +6,7 @@ mod utils;
 
 use cli::{
     AnalyzeArgs, ArtifactArgs, BuildArgs, DoctorArgs, InitArgs, PackageArgs, PublishArgs,
-    ReleaseArgs, StoreArgs, StudioArgs, UpgradeArgs, VersionCheckArgs, WorkflowArgs,
+    ReleaseArgs, SigningArgs, StoreArgs, StudioArgs, UpgradeArgs, VersionCheckArgs, WorkflowArgs,
 };
 use fastforge_app_gallery_connect::cli::AppGalleryConnectArgs;
 use fastforge_app_store_connect::cli::AppStoreConnectArgs;
@@ -64,6 +64,8 @@ enum Commands {
     Publish(Box<PublishArgs>),
     #[command(about = "Release the current application")]
     Release(ReleaseArgs),
+    #[command(about = "Manage code signing keystores, credentials, and artifact signing")]
+    Signing(SigningArgs),
     #[command(about = "Manage distribution store configuration")]
     Store(StoreArgs),
     #[command(about = "Start the local Fastforge Studio API server and open the web UI")]
@@ -174,6 +176,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Commands::Release(args) => {
             cli::release::execute(args).await?;
+        }
+        Commands::Signing(args) => {
+            cli::signing::execute(args).await?;
         }
         Commands::Store(args) => {
             cli::store::execute(args).await?;

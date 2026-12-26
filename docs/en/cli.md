@@ -29,6 +29,7 @@ Top-level commands:
 | `package`       | Build and package a project                        |
 | `publish`       | Publish an existing artifact                       |
 | `release`       | Preserve compatibility with legacy releases        |
+| `signing`       | Configure keystores, inspect certificates, and sign artifacts |
 | `store`         | Manage aggregated store configuration and catalogs |
 | `studio`        | Start the local Fastforge Studio API server and open the web UI |
 | `workflow`      | Run local workflows                                |
@@ -245,6 +246,22 @@ fastforge release [--name <NAME>] [--jobs <JOB,...>] [--skip-jobs <JOB,...>] [--
 > Deprecated together with `distribute_options.yaml`: kept for compatibility, no new features. Use [local workflows](workflows.md).
 
 Runs the releases defined in `distribute_options.yaml`: every release when `--name` is omitted, otherwise the named one. `--jobs` selects jobs and takes precedence over `--skip-jobs`. Each job packages its target and, when `publish`/`publish_to` is set, publishes the first artifact. Variables are merged as environment < global `variables` < release `variables` < job `variables`. `flutter clean` runs at most once per release. The run ends with `RELEASE SUCCESSFUL in Ns` or `RELEASE FAILED in Ns`. For new automation, prefer `fastforge workflow`.
+
+## `signing`
+
+```text
+fastforge signing android <COMMAND>
+```
+
+| Subcommand        | Description                                                                              |
+| ----------------- | ---------------------------------------------------------------------------------------- |
+| `android setup`   | Decode a Base64 keystore or reference a local keystore and generate `key.properties`     |
+| `android inspect` | Inspect keystore entries, SHA-1/SHA-256 fingerprints, and enforce expiry gates (`keytool`) |
+| `android sign`    | Sign an `.apk` (`zipalign` + `apksigner`) or `.aab` (`jarsigner`) and verify the result  |
+| `android verify`  | Verify a signed `.apk` (plus optional `zipalign -c`) or `.aab`                           |
+| `android clean`   | Securely zero-overwrite and remove generated `key.properties` / keystore files in CI     |
+
+All passwords are passed to `keytool`, `apksigner`, and `jarsigner` via environment variables rather than command-line arguments. See [Android signing](packagers/android.md#signing) for examples and environment variables.
 
 ## `store`
 
