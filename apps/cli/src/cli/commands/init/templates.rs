@@ -11,6 +11,8 @@ pub const SUPPORTED_PUBLISHERS: &[&str] = &[
     "playstore",
     "appgallery",
     "msstore",
+    "winget",
+    "scoop",
     "firebase",
     "firebase_hosting",
     "vercel",
@@ -375,7 +377,7 @@ fn publisher_applies_to_platform(publisher: &str, platform: Platform) -> bool {
         "appstore" => matches!(platform, Platform::IOS | Platform::MacOS),
         "playstore" => platform == Platform::Android,
         "appgallery" => matches!(platform, Platform::Android | Platform::Ohos),
-        "msstore" => platform == Platform::Windows,
+        "msstore" | "winget" | "scoop" => platform == Platform::Windows,
         "firebase_hosting" | "vercel" => platform == Platform::Web,
         _ => true,
     }
@@ -388,6 +390,12 @@ fn publisher_args_comment(publisher: &str) -> Option<&'static str> {
             Some("publish-args: '{\"package-name\":\"com.example.app\",\"track\":\"internal\"}'")
         }
         "msstore" => Some("publish-args: '{\"app-id\":\"9NBLGGH4R315\"}'"),
+        "winget" => Some(
+            "publish-args: '{\"package-identifier\":\"Contoso.MyApp\",\"license\":\"MIT\",\"short-description\":\"My App\",\"repo\":\"OWNER/winget-pkgs\",\"upstream-repo\":\"microsoft/winget-pkgs\"}'",
+        ),
+        "scoop" => Some(
+            "publish-args: '{\"bucket\":\"OWNER/scoop-bucket\",\"name\":\"my-app\",\"download-url\":\"https://github.com/OWNER/REPO/releases/download/v1.0.0/App.zip\"}'",
+        ),
         "firebase" => Some("publish-args: '{\"app\":\"1:123456:android:abcdef\"}'"),
         "s3" => Some("publish-args: '{\"bucket\":\"my-bucket\",\"region\":\"us-east-1\"}'"),
         _ => None,

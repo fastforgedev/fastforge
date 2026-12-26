@@ -6,6 +6,7 @@ mod custom;
 mod fir;
 mod firebase;
 mod firebase_hosting;
+mod git_repo;
 mod gitea;
 mod github;
 mod msstore;
@@ -13,7 +14,9 @@ mod pgyer;
 mod playstore;
 mod repository;
 mod s3;
+mod scoop;
 mod vercel;
+mod winget;
 
 pub use fastforge_core::{
     AppPublisher, PublishConfig, PublishError, PublishProgressCallback, PublishResult,
@@ -33,4 +36,6 @@ pub use pgyer::PgyerPublisher;
 pub use playstore::PlayStorePublisher;
 pub use repository::{AptRepoPublisher, PacmanRepoPublisher};
 pub use s3::{CosPublisher, MinioPublisher, OssPublisher, QiniuPublisher, S3Publisher};
+pub use scoop::ScoopPublisher;
 pub use vercel::VercelPublisher;
+pub use winget::WingetPublisher;

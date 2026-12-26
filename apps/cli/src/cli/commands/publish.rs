@@ -5,7 +5,8 @@ use fastforge_engine::publisher::{
     CosPublisher, CustomPublisher, FirPublisher, FirebaseHostingPublisher, FirebasePublisher,
     GitHubPublisher, GiteaPublisher, MicrosoftStorePublisher, MinioPublisher, OssPublisher,
     PacmanRepoPublisher, PgyerPublisher, PlayStorePublisher, PublishConfig,
-    PublishProgressCallback, QiniuPublisher, S3Publisher, VercelPublisher,
+    PublishProgressCallback, QiniuPublisher, S3Publisher, ScoopPublisher, VercelPublisher,
+    WingetPublisher,
 };
 use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
@@ -28,7 +29,7 @@ pub struct PublishArgs {
         short,
         long = "targets",
         alias = "target",
-        value_name = "appgallery,appstore,fir,firebase,gitea,github,msstore,playstore,pgyer,qiniu,vercel"
+        value_name = "appgallery,appstore,fir,firebase,gitea,github,msstore,playstore,pgyer,qiniu,scoop,vercel,winget"
     )]
     pub targets: Option<String>,
     /// The version of the app
@@ -223,10 +224,90 @@ pub struct ProviderArgs {
     #[arg(long = "qiniu-savekey-prefix", help_heading = "qiniu")]
     pub qiniu_savekey_prefix: Option<String>,
 
+    /// Target Scoop Bucket GitHub repository, format: <owner>/<repo> (e.g., owner/scoop-bucket)
+    #[arg(long = "scoop-bucket", help_heading = "scoop")]
+    pub scoop_bucket: Option<String>,
+    /// Scoop manifest name (e.g., my-app -> bucket/my-app.json)
+    #[arg(long = "scoop-name", help_heading = "scoop")]
+    pub scoop_name: Option<String>,
+    /// Public download URL of the Windows artifact (.zip, .exe, .msi, .msix)
+    #[arg(long = "scoop-download-url", help_heading = "scoop")]
+    pub scoop_download_url: Option<String>,
+    /// Application description for the Scoop manifest
+    #[arg(long = "scoop-description", help_heading = "scoop")]
+    pub scoop_description: Option<String>,
+    /// Application homepage URL for the Scoop manifest
+    #[arg(long = "scoop-homepage", help_heading = "scoop")]
+    pub scoop_homepage: Option<String>,
+    /// SPDX license identifier for the Scoop manifest (e.g., MIT)
+    #[arg(long = "scoop-license", help_heading = "scoop")]
+    pub scoop_license: Option<String>,
+    /// Executable(s) to expose on PATH, comma-separated
+    #[arg(long = "scoop-bin", help_heading = "scoop")]
+    pub scoop_bin: Option<String>,
+    /// Open a pull request instead of committing directly to the Scoop bucket
+    #[arg(
+        long = "scoop-create-pr",
+        value_name = "true|false",
+        help_heading = "scoop"
+    )]
+    pub scoop_create_pr: Option<String>,
+    /// Git remote URL of the Scoop bucket repository (uses git CLI)
+    #[arg(long = "scoop-git-url", help_heading = "scoop")]
+    pub scoop_git_url: Option<String>,
+    /// Set to false to write/commit locally without pushing
+    #[arg(long = "scoop-push", value_name = "true|false", help_heading = "scoop")]
+    pub scoop_push: Option<String>,
+
     #[arg(long = "vercel-org-id", help_heading = "vercel")]
     pub vercel_org_id: Option<String>,
     #[arg(long = "vercel-project-id", help_heading = "vercel")]
     pub vercel_project_id: Option<String>,
+
+    /// WinGet PackageIdentifier, format: <Publisher>.<PackageName> (e.g., Contoso.MyApp)
+    #[arg(long = "winget-package-identifier", help_heading = "winget")]
+    pub winget_package_identifier: Option<String>,
+    /// WinGet Publisher display name
+    #[arg(long = "winget-publisher", help_heading = "winget")]
+    pub winget_publisher: Option<String>,
+    /// WinGet PackageName display name
+    #[arg(long = "winget-package-name", help_heading = "winget")]
+    pub winget_package_name: Option<String>,
+    /// WinGet License identifier (e.g., MIT, Apache-2.0, Proprietary)
+    #[arg(long = "winget-license", help_heading = "winget")]
+    pub winget_license: Option<String>,
+    /// WinGet ShortDescription
+    #[arg(long = "winget-short-description", help_heading = "winget")]
+    pub winget_short_description: Option<String>,
+    /// Public download URL of the Windows installer (.exe, .msi, .msix, .zip)
+    #[arg(long = "winget-download-url", help_heading = "winget")]
+    pub winget_download_url: Option<String>,
+    /// Installer type (inno, nullsoft, wix, burn, msi, msix, exe, zip, portable)
+    #[arg(long = "winget-installer-type", help_heading = "winget")]
+    pub winget_installer_type: Option<String>,
+    /// Target GitHub repository to push manifests/branches to (e.g., myuser/winget-pkgs)
+    #[arg(long = "winget-repo", help_heading = "winget")]
+    pub winget_repo: Option<String>,
+    /// Optional upstream repository to open a fork PR against (e.g., microsoft/winget-pkgs)
+    #[arg(long = "winget-upstream-repo", help_heading = "winget")]
+    pub winget_upstream_repo: Option<String>,
+    /// Open a pull request instead of committing directly
+    #[arg(
+        long = "winget-create-pr",
+        value_name = "true|false",
+        help_heading = "winget"
+    )]
+    pub winget_create_pr: Option<String>,
+    /// Git remote URL of the WinGet repository (uses git CLI)
+    #[arg(long = "winget-git-url", help_heading = "winget")]
+    pub winget_git_url: Option<String>,
+    /// Set to false to write/commit locally without pushing
+    #[arg(
+        long = "winget-push",
+        value_name = "true|false",
+        help_heading = "winget"
+    )]
+    pub winget_push: Option<String>,
 }
 
 impl ProviderArgs {
@@ -313,8 +394,36 @@ impl ProviderArgs {
             ("qiniu-bucket", self.qiniu_bucket.as_ref()),
             ("qiniu-bucket-domain", self.qiniu_bucket_domain.as_ref()),
             ("qiniu-savekey-prefix", self.qiniu_savekey_prefix.as_ref()),
+            ("scoop-bucket", self.scoop_bucket.as_ref()),
+            ("scoop-name", self.scoop_name.as_ref()),
+            ("scoop-download-url", self.scoop_download_url.as_ref()),
+            ("scoop-description", self.scoop_description.as_ref()),
+            ("scoop-homepage", self.scoop_homepage.as_ref()),
+            ("scoop-license", self.scoop_license.as_ref()),
+            ("scoop-bin", self.scoop_bin.as_ref()),
+            ("scoop-create-pr", self.scoop_create_pr.as_ref()),
+            ("scoop-git-url", self.scoop_git_url.as_ref()),
+            ("scoop-push", self.scoop_push.as_ref()),
             ("vercel-org-id", self.vercel_org_id.as_ref()),
             ("vercel-project-id", self.vercel_project_id.as_ref()),
+            (
+                "winget-package-identifier",
+                self.winget_package_identifier.as_ref(),
+            ),
+            ("winget-publisher", self.winget_publisher.as_ref()),
+            ("winget-package-name", self.winget_package_name.as_ref()),
+            ("winget-license", self.winget_license.as_ref()),
+            (
+                "winget-short-description",
+                self.winget_short_description.as_ref(),
+            ),
+            ("winget-download-url", self.winget_download_url.as_ref()),
+            ("winget-installer-type", self.winget_installer_type.as_ref()),
+            ("winget-repo", self.winget_repo.as_ref()),
+            ("winget-upstream-repo", self.winget_upstream_repo.as_ref()),
+            ("winget-create-pr", self.winget_create_pr.as_ref()),
+            ("winget-git-url", self.winget_git_url.as_ref()),
+            ("winget-push", self.winget_push.as_ref()),
         ];
         entries
             .into_iter()
@@ -478,12 +587,14 @@ pub fn publish_artifact_with_env(
         "playstore" => PlayStorePublisher::new().publish(publish_config, progress),
         "pgyer" => PgyerPublisher::new().publish(publish_config, progress),
         "vercel" => VercelPublisher::new().publish(publish_config, progress),
+        "winget" => WingetPublisher::new().publish(publish_config, progress),
+        "scoop" => ScoopPublisher::new().publish(publish_config, progress),
         "apt-repo" => AptRepoPublisher::new().publish(publish_config, progress),
         "pacman-repo" => PacmanRepoPublisher::new().publish(publish_config, progress),
         "aur" => AurPublisher::new().publish(publish_config, progress),
         "custom" => CustomPublisher::new().publish(publish_config, progress),
         _ => Err(fastforge_engine::publisher::PublishError::General(format!(
-            "Unsupported publish target: `{}`. Currently supported: s3, minio, qiniu, oss, cos, fir, firebase, firebase-hosting, github, gitea, appstore, appgallery, msstore, playstore, pgyer, vercel, apt-repo, pacman-repo, aur, custom",
+            "Unsupported publish target: `{}`. Currently supported: s3, minio, qiniu, oss, cos, fir, firebase, firebase-hosting, github, gitea, appstore, appgallery, msstore, playstore, pgyer, vercel, winget, scoop, apt-repo, pacman-repo, aur, custom",
             target
         ))),
     };
@@ -565,5 +676,27 @@ mod tests {
         assert_eq!(resolved["flight-id"], "flt-1");
         assert_eq!(resolved["commit"], "false");
         assert_eq!(resolved["replace-pending"], "true");
+    }
+
+    #[test]
+    fn winget_and_scoop_provider_flags_resolve_to_unprefixed_arguments() {
+        let provider = ProviderArgs {
+            winget_package_identifier: Some("Contoso.MyApp".to_string()),
+            winget_upstream_repo: Some("microsoft/winget-pkgs".to_string()),
+            winget_create_pr: Some("true".to_string()),
+            scoop_bucket: Some("owner/scoop-bucket".to_string()),
+            scoop_name: Some("my-app".to_string()),
+            scoop_create_pr: Some("true".to_string()),
+            ..Default::default()
+        };
+        let winget_resolved = resolve_target_arguments("winget", provider.to_arguments());
+        assert_eq!(winget_resolved["package-identifier"], "Contoso.MyApp");
+        assert_eq!(winget_resolved["upstream-repo"], "microsoft/winget-pkgs");
+        assert_eq!(winget_resolved["create-pr"], "true");
+
+        let scoop_resolved = resolve_target_arguments("scoop", provider.to_arguments());
+        assert_eq!(scoop_resolved["bucket"], "owner/scoop-bucket");
+        assert_eq!(scoop_resolved["name"], "my-app");
+        assert_eq!(scoop_resolved["create-pr"], "true");
     }
 }
