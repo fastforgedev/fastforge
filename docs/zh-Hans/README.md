@@ -16,6 +16,7 @@
 - [打包](packaging.md)：打包流程、构建阶段和生命周期钩子
 - [发布](publishing.md)：发布目标、参数和凭证
 - [产物存储](artifacts.md)：通过 S3 兼容存储与 GitHub Actions 上传和下载构建产物
+- [远程构建机](hosts.md)：注册 SSH、Docker 与本地构建主机并检查连通性与工具链状态
 - [本地工作流](workflows.md)：发现、校验和运行 `.fastforge/workflows`
 - [CLI 参考](cli.md)：顶层命令及参数速查
 
@@ -54,6 +55,7 @@
 | 多技术栈构建        | [构建器总览](builders/README.md)               |
 | 产物发布            | [发布器总览](publishers/README.md)             |
 | S3 产物存储         | [产物存储](artifacts.md)                       |
+| 远程构建机          | [远程构建机](hosts.md)                         |
 | 本地工作流          | [本地工作流](workflows.md)                     |
 | App Store Connect   | [App Store](stores/appstore.md)                |
 | AppGallery Connect  | [AppGallery](stores/appgallery.md)             |

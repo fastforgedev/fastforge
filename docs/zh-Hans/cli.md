@@ -25,6 +25,7 @@ fastforge [OPTIONS] <COMMAND>
 | `artifact`      | 通过 S3 存储上传和下载构建产物 |
 | `build`         | 使用 Flutter Builder 构建项目 |
 | `doctor`        | 一键检查环境与工具链就绪状态  |
+| `host`          | 管理远程 SSH、Docker 与本地构建主机 |
 | `init`          | 初始化 `.fastforge` 配置与工作流 |
 | `package`       | 构建并打包项目                |
 | `publish`       | 发布现有产物                  |
@@ -156,6 +157,25 @@ fastforge doctor --targets dmg,pkg
 fastforge doctor --all -v
 fastforge doctor --json
 ```
+
+## `host`
+
+```text
+fastforge host [--config <PATH>] <COMMAND>
+```
+
+管理保存在 `~/.fastforge/hosts.yaml`（或 `$FASTFORGE_HOSTS_FILE`）中的远程 SSH 构建机、Docker/Podman 容器与本地构建节点。
+
+| 子命令            | 说明                                                                   |
+| ----------------- | ---------------------------------------------------------------------- |
+| `add <NAME>`      | 注册或更新 SSH（`--ssh`）、Docker（`--docker`）或 `--local` 构建主机   |
+| `list`（`ls`）    | 列出已配置主机（支持 `--platform`、`--label`、`--json`）               |
+| `show <NAME>`     | 查看指定主机配置详情（支持按主机名或 runner 标签查找）                 |
+| `remove <NAME>`   | 删除已注册主机（别名 `rm`、`delete`）                                  |
+| `check [NAME]`    | 体检连通性、延迟、系统架构、可用磁盘空间与工具链（别名 `doctor`）      |
+| `exec <NAME> --`  | 在已注册主机上执行一次性命令                                           |
+
+YAML 配置格式与示例见[远程构建机管理](hosts.md)。
 
 ## `init`
 
