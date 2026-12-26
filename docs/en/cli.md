@@ -37,6 +37,7 @@ Top-level commands:
 | `googleplay`    | Operate Google Play Console                        |
 | `msstore`       | Operate Microsoft Store (Partner Center)           |
 | `upgrade`       | Upgrade fastforge to the latest release            |
+| `version`       | Inspect and bump multi-platform project versions   |
 | `version-check` | Check for a newer version                          |
 
 ## `analyze`
@@ -388,6 +389,43 @@ Studio stores project registrations, run history, and artifact metadata in `~/.f
 fastforge studio
 fastforge studio ./my-app --port 7391
 fastforge studio --no-open --web-url http://localhost:5173
+```
+
+## `version`
+
+```text
+fastforge version show [OPTIONS]
+fastforge version bump <TARGET> [OPTIONS]
+fastforge version set <VERSION> [OPTIONS]
+```
+
+Inspect or synchronize project versions and numeric build numbers across multi-platform manifests (`pubspec.yaml`, `Cargo.toml`, `package.json`, `Info.plist`, `build.gradle` / `build.gradle.kts`, `*.csproj`, `Package.appxmanifest`, `AppScope/app.json5`, and `tauri.conf.json`). Dynamic build placeholders such as `$(FLUTTER_BUILD_NAME)` or `flutter.versionCode` are automatically preserved rather than overwritten.
+
+| Option                          | Description                                                                                               |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `<TARGET>`                      | `major`, `minor`, `patch`, `build`, `premajor`, `preminor`, `prepatch`, `prerelease`, or `X.Y.Z[+build]` |
+| `--dir <DIR>`                   | Project root directory to scan (default: `.`)                                                             |
+| `--file <PATH>`                 | Explicit version file(s) to inspect or update; repeatable                                                 |
+| `--from <PATH>`                 | Primary file used to determine the canonical current version                                              |
+| `--build-number <N>`            | Explicit numeric build number override                                                                    |
+| `--no-bump-build`               | Keep existing build number unchanged when bumping major/minor/patch                                       |
+| `--reset-build`                 | Reset build number to `1`                                                                                 |
+| `--pre-id <ID>`                 | Pre-release identifier for pre-release bumps (default: `rc`)                                              |
+| `--sync-store <STORE,...>`      | Query latest remote build from `appstore`, `googleplay`, `appgallery`, or `all` and bump above `max(local, remote)` |
+| `--appstore-app <APP>`          | Override App Store Connect bundle ID or app ID (defaults to `.fastforge/config.yaml`)                     |
+| `--appstore-platform <PLATFORM>`| App Store platform filter (`IOS`, `MAC_OS`, `TV_OS`, `VISION_OS`)                                         |
+| `--googleplay-package <PKG>`    | Override Google Play package name (defaults to `.fastforge/config.yaml`)                                  |
+| `--appgallery-app <APP>`        | Override AppGallery app ID or package name (defaults to `.fastforge/config.yaml`)                         |
+| `--initial-build <N>`           | Fallback build number when a remote store has no builds yet (default: `0`)                                |
+| `--dry-run`                     | Preview planned file changes without writing to disk                                                      |
+| `--json`                        | Emit structured JSON output to stdout                                                                     |
+
+```bash
+fastforge version show
+fastforge version bump patch --dry-run
+fastforge version bump minor --sync-store appstore,googleplay
+fastforge version bump build --sync-store all --json
+fastforge version set 2.0.0+100
 ```
 
 ## `version-check`
