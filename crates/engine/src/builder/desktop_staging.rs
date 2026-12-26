@@ -203,6 +203,161 @@ pub fn stage_desktop_binary_with_defaults(
     }
 }
 
+/// Stages an already-assembled standalone application directory (such as a
+/// CMake install tree, PyInstaller `--onedir` folder, Nuitka `.dist` folder,
+/// or pre-built macOS `.app` bundle) into `staging_dir` for `platform`:
+/// - On macOS: if `source_dir` is a `.app` bundle, copies it intact into
+///   `staging_dir`; otherwise wraps the entire directory inside
+///   `<DisplayName>.app/Contents/MacOS/` with generated `Info.plist`, icon,
+///   resources, and optional `codesign`. Returns `vec![app_bundle]`.
+/// - On Windows/Linux: copies all files from `source_dir` plus configured
+///   `resources` into `staging_dir` and returns an empty `Vec`.
+pub fn stage_desktop_directory(
+    platform: Platform,
+    meta: &DesktopAppMeta,
+    source_dir: &Path,
+    staging_dir: &Path,
+    config: &BuildConfig,
+    settings: &ProjectSettings,
+    environment: Option<&HashMap<String, String>>,
+) -> Result<Vec<PathBuf>, BuildError> {
+    if !source_dir.is_dir() {
+        return Err(BuildError::ArtifactNotFound(format!(
+            "Build output directory not found: {}",
+            source_dir.display()
+        )));
+    }
+    if staging_dir.exists() {
+        std::fs::remove_dir_all(staging_dir).map_err(|e| {
+            BuildError::Io(format!(
+                "Failed to clean staging directory {}: {e}",
+                staging_dir.display()
+            ))
+        })?;
+    }
+    std::fs::create_dir_all(staging_dir).map_err(|e| {
+        BuildError::Io(format!(
+            "Failed to create staging directory {}: {e}",
+            staging_dir.display()
+        ))
+    })?;
+
+    let resources = extract_resources(config)?.unwrap_or_default();
+
+    match platform {
+        Platform::MacOS => {
+            let display_name = settings
+                .display_name
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&meta.app_name);
+            let app_bundle = if source_dir
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+            {
+                let bundle_name = source_dir
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| format!("{display_name}.app"));
+                let dest = staging_dir.join(bundle_name);
+                copy_dir_recursive(source_dir, &dest)?;
+                let resources_dir = dest.join("Contents/Resources");
+                if !resources.is_empty() {
+                    std::fs::create_dir_all(&resources_dir).map_err(|e| {
+                        BuildError::Io(format!("Failed to create {}: {e}", resources_dir.display()))
+                    })?;
+                    copy_resources(&resources, &resources_dir)?;
+                }
+                sign_macos_bundle_if_configured(&dest, config, environment)?;
+                dest
+            } else {
+                let app_bundle = staging_dir.join(format!("{display_name}.app"));
+                let contents_dir = app_bundle.join("Contents");
+                let macos_dir = contents_dir.join("MacOS");
+                let resources_dir = contents_dir.join("Resources");
+                std::fs::create_dir_all(&macos_dir).map_err(|e| {
+                    BuildError::Io(format!("Failed to create {}: {e}", macos_dir.display()))
+                })?;
+                std::fs::create_dir_all(&resources_dir).map_err(|e| {
+                    BuildError::Io(format!("Failed to create {}: {e}", resources_dir.display()))
+                })?;
+                copy_dir_recursive(source_dir, &macos_dir)?;
+                let main_bin = macos_dir.join(&meta.binary_name);
+                if main_bin.is_file() {
+                    ensure_executable(&main_bin)?;
+                }
+                copy_resources(&resources, &resources_dir)?;
+                let icon_file = install_macos_icon(settings.icon.as_deref(), &resources_dir)?;
+                let plist_content = render_macos_info_plist(
+                    meta,
+                    display_name,
+                    config,
+                    settings,
+                    &DesktopStagingDefaults::default(),
+                    icon_file.as_deref(),
+                )?;
+                std::fs::write(contents_dir.join("Info.plist"), plist_content)
+                    .map_err(|e| BuildError::Io(format!("Failed to write Info.plist: {e}")))?;
+                sign_macos_bundle_if_configured(&app_bundle, config, environment)?;
+                app_bundle
+            };
+            Ok(vec![app_bundle])
+        }
+        Platform::Windows | Platform::Linux => {
+            copy_dir_recursive(source_dir, staging_dir)?;
+            let bin_name = if platform == Platform::Windows {
+                format!("{}.exe", meta.binary_name)
+            } else {
+                meta.binary_name.clone()
+            };
+            let main_bin = staging_dir.join(&bin_name);
+            if main_bin.is_file() {
+                ensure_executable(&main_bin)?;
+            }
+            copy_resources(&resources, staging_dir)?;
+            Ok(Vec::new())
+        }
+        _ => Err(BuildError::UnsupportedPlatform(
+            platform.as_str().to_string(),
+        )),
+    }
+}
+
+fn sign_macos_bundle_if_configured(
+    app_bundle: &Path,
+    config: &BuildConfig,
+    environment: Option<&HashMap<String, String>>,
+) -> Result<(), BuildError> {
+    let sign_identity = extract_optional_str(config, "sign-identity")
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            environment
+                .and_then(|env| env.get("CODESIGN_IDENTITY"))
+                .cloned()
+        })
+        .or_else(|| std::env::var("CODESIGN_IDENTITY").ok())
+        .filter(|s| !s.trim().is_empty());
+
+    if let Some(identity) = sign_identity {
+        fastforge_core::signing::codesign(
+            [
+                "--force",
+                "--deep",
+                "--options",
+                "runtime",
+                "--timestamp",
+                "--sign",
+                &identity,
+            ]
+            .into_iter()
+            .map(std::ffi::OsStr::new)
+            .chain([app_bundle.as_os_str()]),
+        )
+        .map_err(BuildError::CommandFailed)?;
+    }
+    Ok(())
+}
+
 /// Assembles a standard macOS `.app` bundle inside `staging_dir` so
 /// `MacOSDmgPackager`, `MacOSPkgPackager`, and `MacOSZipPackager` can package
 /// it directly.
@@ -258,33 +413,7 @@ fn assemble_macos_app_bundle(
     std::fs::write(contents_dir.join("Info.plist"), plist_content)
         .map_err(|e| BuildError::Io(format!("Failed to write Info.plist: {e}")))?;
 
-    let sign_identity = extract_optional_str(config, "sign-identity")
-        .map(ToOwned::to_owned)
-        .or_else(|| {
-            environment
-                .and_then(|env| env.get("CODESIGN_IDENTITY"))
-                .cloned()
-        })
-        .or_else(|| std::env::var("CODESIGN_IDENTITY").ok())
-        .filter(|s| !s.trim().is_empty());
-
-    if let Some(identity) = sign_identity {
-        fastforge_core::signing::codesign(
-            [
-                "--force",
-                "--deep",
-                "--options",
-                "runtime",
-                "--timestamp",
-                "--sign",
-                &identity,
-            ]
-            .into_iter()
-            .map(std::ffi::OsStr::new)
-            .chain([app_bundle.as_os_str()]),
-        )
-        .map_err(BuildError::CommandFailed)?;
-    }
+    sign_macos_bundle_if_configured(&app_bundle, config, environment)?;
 
     Ok(app_bundle)
 }
