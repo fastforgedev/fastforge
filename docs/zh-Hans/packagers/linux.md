@@ -188,13 +188,13 @@ description: |
 grade: stable
 confinement: strict
 apps:
-  ${APP_BINARY_NAME}:
+  ${PACKAGE_NAME}:
     command: bin/${APP_BINARY_NAME}
     desktop: share/applications/${APP_ID}.desktop
     extensions: [gnome]
     plugs: [network, opengl]
 parts:
-  ${APP_BINARY_NAME}:
+  ${PACKAGE_NAME}:
     plugin: dump
     source: usr
 ```

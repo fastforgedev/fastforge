@@ -202,7 +202,7 @@ fn render_default_snapcraft_yaml(opts: &SnapManifestOptions<'_>) -> String {
 
     lines.push(String::new());
     lines.push("apps:".to_string());
-    lines.push(format!("  {}:", opts.binary_name));
+    lines.push(format!("  {}:", opts.name));
     lines.push(format!("    command: bin/{}", opts.binary_name));
     lines.push(format!(
         "    desktop: share/applications/{}.desktop",
@@ -227,7 +227,7 @@ fn render_default_snapcraft_yaml(opts: &SnapManifestOptions<'_>) -> String {
 
     lines.push(String::new());
     lines.push("parts:".to_string());
-    lines.push(format!("  {}:", opts.binary_name));
+    lines.push(format!("  {}:", opts.name));
     lines.push("    plugin: dump".to_string());
     lines.push("    source: usr".to_string());
 
@@ -556,14 +556,16 @@ mod tests {
         assert_eq!(parsed["version"], "1.2.3+4");
         assert_eq!(parsed["summary"].as_str().unwrap().chars().count(), 78);
         assert_eq!(parsed["confinement"], "strict");
-        assert_eq!(parsed["apps"]["hello_world"]["command"], "bin/hello_world");
+        assert_eq!(parsed["apps"]["hello-world"]["command"], "bin/hello_world");
         assert_eq!(
-            parsed["apps"]["hello_world"]["desktop"],
+            parsed["apps"]["hello-world"]["desktop"],
             "share/applications/com.example.App.desktop"
         );
-        assert_eq!(parsed["apps"]["hello_world"]["extensions"][0], "gnome");
-        assert_eq!(parsed["parts"]["hello_world"]["plugin"], "dump");
-        assert_eq!(parsed["parts"]["hello_world"]["source"], "usr");
+        assert_eq!(parsed["apps"]["hello-world"]["extensions"][0], "gnome");
+        assert!(parsed["apps"]["hello_world"].is_null());
+        assert_eq!(parsed["parts"]["hello-world"]["plugin"], "dump");
+        assert_eq!(parsed["parts"]["hello-world"]["source"], "usr");
+        assert!(parsed["parts"]["hello_world"].is_null());
 
         // Classic confinement must omit extensions and plugs.
         let classic = render_default_snapcraft_yaml(&SnapManifestOptions {
@@ -585,8 +587,12 @@ mod tests {
         });
         let classic_parsed: serde_yaml::Value = serde_yaml::from_str(&classic).unwrap();
         assert_eq!(classic_parsed["confinement"], "classic");
-        assert!(classic_parsed["apps"]["cli_tool"]["extensions"].is_null());
-        assert!(classic_parsed["apps"]["cli_tool"]["plugs"].is_null());
+        assert_eq!(
+            classic_parsed["apps"]["cli-tool"]["command"],
+            "bin/cli_tool"
+        );
+        assert!(classic_parsed["apps"]["cli-tool"]["extensions"].is_null());
+        assert!(classic_parsed["apps"]["cli-tool"]["plugs"].is_null());
     }
 
     #[test]
@@ -625,7 +631,7 @@ mod tests {
         std::fs::create_dir_all(&snap_dir).unwrap();
         std::fs::write(
             snap_dir.join("snapcraft.yaml"),
-            "name: ${PACKAGE_NAME}\nversion: '${PACKAGE_VERSION}'\napps:\n  ${APP_BINARY_NAME}:\n    command: bin/${APP_BINARY_NAME}\n",
+            "name: ${PACKAGE_NAME}\nversion: '${PACKAGE_VERSION}'\napps:\n  ${PACKAGE_NAME}:\n    command: bin/${APP_BINARY_NAME}\n",
         )
         .unwrap();
 
@@ -670,6 +676,6 @@ mod tests {
         let parsed: serde_yaml::Value = serde_yaml::from_str(&rendered).unwrap();
         assert_eq!(parsed["name"], "my-app");
         assert_eq!(parsed["version"], "3.1.4+7");
-        assert_eq!(parsed["apps"]["my_app"]["command"], "bin/my_app");
+        assert_eq!(parsed["apps"]["my-app"]["command"], "bin/my_app");
     }
 }
