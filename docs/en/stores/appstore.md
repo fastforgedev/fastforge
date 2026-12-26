@@ -2,7 +2,7 @@
 
 English | [简体中文](../../zh-Hans/stores/appstore.md)
 
-`fastforge appstore` calls the App Store Connect API directly, covering app queries, build uploads, TestFlight distribution and beta groups, version submission, review submissions, and catalogs.
+`fastforge appstore` calls the App Store Connect API directly, covering app queries, build uploads, signing certificates, provisioning profiles, TestFlight distribution and beta groups, version submission, review submissions, and catalogs.
 
 Supported platforms are `IOS`, `MAC_OS`, `TV_OS`, and `VISION_OS`. Commands with a `--platform` option accept these values; `catalog pull` defaults to `IOS`.
 
@@ -59,6 +59,46 @@ fastforge appstore build wait <build-id> --timeout 30m
 - `build wait` polls every 30 seconds until the processing state is `VALID`, and fails on `FAILED`, `INVALID`, or timeout. `--timeout` defaults to `30m` and accepts `m` or `s` suffixes; a bare number means seconds.
 - `build upload --wait` uses a fixed 30-minute timeout and waits for the most recently uploaded build of the app. If the new build is not listed yet, it may pick an older build; when that matters, use `build list` and then `build wait <build-id>`.
 - For TestFlight workflows (latest build number lookup, distribution, beta groups, testers, and beta app review), see [TestFlight](#testflight).
+
+## Certificates
+
+```bash
+fastforge appstore cert list --type DISTRIBUTION
+fastforge appstore cert view <cert-id>
+fastforge appstore cert download <cert-id> --output dist/cert.cer
+fastforge appstore cert create \
+  --type DISTRIBUTION \
+  --csr dist/signing.csr \
+  --output dist/distribution.cer
+fastforge appstore cert revoke <cert-id>
+```
+
+- `cert` also accepts the aliases `certificate`, `certificates`, and `certs`; `revoke` accepts `delete`.
+- `list` supports filtering by `--type`, `--display-name`, and `--serial`, as well as `--limit` and `--paginate`.
+- `download` and `create --output` decode the base64 `certificateContent` returned by App Store Connect into a binary DER `.cer` file. If `--output` points to an existing directory (or is omitted on `download`), the file is named `<cert-id>.cer`.
+
+## Provisioning Profiles
+
+```bash
+fastforge appstore profile list --bundle-id com.example.myapp --type IOS_APP_STORE --state ACTIVE
+fastforge appstore profile view <profile-id-or-name>
+fastforge appstore profile download \
+  --bundle-id com.example.myapp \
+  --type IOS_APP_STORE \
+  --install
+fastforge appstore profile create \
+  --name "MyApp AppStore" \
+  --bundle-id com.example.myapp \
+  --type IOS_APP_STORE \
+  --certificate <cert-id> \
+  --install
+fastforge appstore profile delete <profile-id-or-name>
+```
+
+- `profile` also accepts the alias `profiles`.
+- `--bundle-id` accepts either a bundle identifier (for example `com.example.myapp`) or an App Store Connect bundle ID resource ID.
+- `profile download` accepts either a single profile ID/name or `--bundle-id` (defaulting to `ACTIVE` profiles when `--state` is omitted). Use `--output` to save to a file or directory and/or `--install` to copy `<UUID>.mobileprovision` (or `<UUID>.provisionprofile` for macOS) into Xcode's Provisioning Profiles directories (`~/Library/MobileDevice/Provisioning Profiles` and `~/Library/Developer/Xcode/UserData/Provisioning Profiles`).
+- `profile create` requires at least one `--certificate <cert-id>`. For development (`*_DEVELOPMENT`) and ad-hoc (`*_ADHOC`) profile types, pass one or more `--device <device-id>` values or `--all-devices` to include all enabled devices for that platform.
 
 ## TestFlight
 
