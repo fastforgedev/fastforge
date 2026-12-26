@@ -4,14 +4,15 @@ use std::time::Duration;
 
 use fastforge_studio::db::StudioDb;
 use fastforge_studio::dto::{
-    Artifact, ArtifactListResponse, CreateProjectRequest, CreateRunRequest, HealthResponse,
-    MetaResponse, PackagingConfigItem, PackagingConfigListResponse, Project,
-    ProjectAnalysisResponse, ProjectConfigResponse, ProjectDiagnosticsResponse,
-    ProjectListResponse, ProjectSigningResponse, RunDetail, RunKind, RunListResponse,
-    RunLogsResponse, RunStatus, RunSummary, SigningStatus, StepStatus, StoreAppListResponse,
-    StoreCredentialStatus, StoreDetail, StoreListResponse, StoreVerificationResponse,
-    StoreVerificationStatus, UpdatePackagingConfigRequest, UpdateProjectConfigRequest,
-    UpdateProjectRequest, UpdateRunRequest, WorkflowDetail, WorkflowListResponse,
+    Artifact, ArtifactListResponse, CreateProjectRequest, CreateRunRequest,
+    EnvironmentDoctorResponse, ExpiryStatus, HealthResponse, MetaResponse, PackagingConfigItem,
+    PackagingConfigListResponse, Project, ProjectAnalysisResponse, ProjectConfigResponse,
+    ProjectDiagnosticsResponse, ProjectListResponse, ProjectSigningResponse, RunDetail, RunKind,
+    RunListResponse, RunLogsResponse, RunStatus, RunSummary, SigningAssetKind, SigningStatus,
+    StepStatus, StoreAppListResponse, StoreCredentialStatus, StoreDetail, StoreListResponse,
+    StoreVerificationResponse, StoreVerificationStatus, UpdatePackagingConfigRequest,
+    UpdateProjectConfigRequest, UpdateProjectRequest, UpdateRunRequest, WorkflowDetail,
+    WorkflowListResponse,
 };
 use fastforge_studio::openapi::{openapi_spec, openapi_yaml};
 use fastforge_studio::{
@@ -1304,4 +1305,122 @@ async fn stores_list_detail_apps_verifications_and_redaction() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(verify.status, StoreVerificationStatus::Unconfigured);
+}
+
+#[tokio::test]
+async fn environment_doctor_and_signing_expiry_endpoints_redact_secrets() {
+    let (_home, _state, router) = setup_test_app();
+    let project_dir = create_sample_project_dir();
+
+    // Create a provisioning profile expiring in 10 days (< 30d threshold)
+    let signing_dir = project_dir.path().join(".fastforge").join("signing");
+    std::fs::create_dir_all(&signing_dir).unwrap();
+    let soon_date = (chrono::Utc::now() + chrono::Duration::days(10))
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
+    let profile_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Name</key><string>Studio Expiring Profile</string>
+  <key>UUID</key><string>studio-test-uuid-expiring-soon</string>
+  <key>TeamName</key><string>Studio Test Team</string>
+  <key>TeamIdentifier</key><array><string>TEAM999999</string></array>
+  <key>ExpirationDate</key><date>{soon_date}</date>
+  <key>Platform</key><array><string>iOS</string></array>
+</dict>
+</plist>"#
+    );
+    std::fs::write(signing_dir.join("expiring.mobileprovision"), profile_xml).unwrap();
+
+    // Create an Android key.properties containing a sentinel secret password
+    let android_dir = project_dir.path().join("android");
+    std::fs::create_dir_all(&android_dir).unwrap();
+    let sentinel_secret = "SUPER_SECRET_ANDROID_STORE_PASSWORD_DO_NOT_LEAK_432";
+    std::fs::write(
+        android_dir.join("key.properties"),
+        format!(
+            "storeFile=missing-upload.jks\nstorePassword={sentinel_secret}\nkeyAlias=upload\nkeyPassword={sentinel_secret}\n"
+        ),
+    )
+    .unwrap();
+
+    // Register project
+    let (status, project): (StatusCode, Project) = send_json(
+        &router,
+        authed_request(Method::POST, "/projects")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::to_vec(&CreateProjectRequest {
+                    path: project_dir.path().display().to_string(),
+                    name: Some("Health Project".to_string()),
+                })
+                .unwrap(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // 1. GET /environment/doctor
+    let (status, env_doctor): (StatusCode, EnvironmentDoctorResponse) = send_json(
+        &router,
+        authed_request(Method::GET, "/environment/doctor")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!env_doctor.groups.is_empty());
+    assert!(!env_doctor.os.is_empty());
+
+    // 2. GET /projects/{id}/signing/status -> returns expiry scan and NEVER leaks secret password
+    let resp = router
+        .clone()
+        .oneshot(
+            authed_request(
+                Method::GET,
+                &format!("/projects/{}/signing/status", project.id),
+            )
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let raw = String::from_utf8_lossy(&bytes);
+    assert!(
+        !raw.contains(sentinel_secret),
+        "Signing status endpoint MUST NEVER leak key.properties passwords!"
+    );
+
+    let signing: ProjectSigningResponse = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(signing.project_id, project.id);
+    assert_eq!(signing.expiry_summary.warning_threshold_days, 30);
+    assert!(signing.expiry_summary.expiring_soon >= 1);
+
+    let profile_asset = signing
+        .assets
+        .iter()
+        .find(|a| a.identifier.as_deref() == Some("studio-test-uuid-expiring-soon"))
+        .expect("expected project-local provisioning profile to be scanned");
+    assert_eq!(
+        profile_asset.kind,
+        SigningAssetKind::AppleProvisioningProfile
+    );
+    assert_eq!(profile_asset.status, ExpiryStatus::ExpiringSoon);
+    assert!(
+        profile_asset
+            .days_remaining
+            .is_some_and(|d| (0..30).contains(&d))
+    );
+
+    let android_asset = signing
+        .assets
+        .iter()
+        .find(|a| a.kind == SigningAssetKind::AndroidKeystore)
+        .expect("expected android/key.properties keystore entry to be reported");
+    assert_eq!(android_asset.source, "android/key.properties");
 }

@@ -8,6 +8,7 @@ pub mod logs;
 pub mod openapi;
 pub mod routes;
 pub mod runner;
+pub mod signing_expiry;
 pub mod state;
 
 use std::net::SocketAddr;

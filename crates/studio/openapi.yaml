@@ -74,6 +74,26 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - bearer_auth: []
+  /environment/doctor:
+    get:
+      tags:
+      - System
+      operationId: get_environment_doctor
+      responses:
+        '200':
+          description: Host-wide environment and toolchain diagnostics with install commands
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentDoctorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
   /health:
     get:
       tags:
@@ -633,6 +653,39 @@ paths:
       responses:
         '200':
           description: Redacted signing and store secret readiness status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectSigningResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/signing/status:
+    get:
+      tags:
+      - Settings
+      operationId: get_project_signing_status
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Redacted signing readiness and local certificate/profile/keystore expiry status
           content:
             application/json:
               schema:
@@ -1213,6 +1266,10 @@ components:
           type:
           - string
           - 'null'
+        installCommand:
+          type:
+          - string
+          - 'null'
         name:
           type: string
         path:
@@ -1249,6 +1306,27 @@ components:
         warnings:
           type: integer
           minimum: 0
+    EnvironmentDoctorResponse:
+      type: object
+      required:
+      - fastforgeVersion
+      - os
+      - arch
+      - groups
+      - summary
+      properties:
+        arch:
+          type: string
+        fastforgeVersion:
+          type: string
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiagnosticGroup'
+        os:
+          type: string
+        summary:
+          $ref: '#/components/schemas/DiagnosticSummary'
     ErrorResponse:
       type: object
       required:
@@ -1259,6 +1337,13 @@ components:
           type: string
         message:
           type: string
+    ExpiryStatus:
+      type: string
+      enum:
+      - valid
+      - expiring_soon
+      - expired
+      - unknown
     HealthResponse:
       type: object
       required:
@@ -1481,6 +1566,12 @@ components:
       - projectId
       - groups
       properties:
+        assets:
+          type: array
+          items:
+            $ref: '#/components/schemas/SigningAssetExpiry'
+        expirySummary:
+          $ref: '#/components/schemas/SigningExpirySummary'
         groups:
           type: array
           items:
@@ -1672,6 +1763,59 @@ components:
           $ref: '#/components/schemas/RunStatus'
         title:
           type: string
+    SigningAssetExpiry:
+      type: object
+      required:
+      - id
+      - kind
+      - platform
+      - name
+      - source
+      - status
+      - warningThresholdDays
+      properties:
+        daysRemaining:
+          type:
+          - integer
+          - 'null'
+          format: int64
+        details:
+          type: array
+          items:
+            type: string
+        expiresAt:
+          type:
+          - string
+          - 'null'
+        id:
+          type: string
+        identifier:
+          type:
+          - string
+          - 'null'
+        issuer:
+          type:
+          - string
+          - 'null'
+        kind:
+          $ref: '#/components/schemas/SigningAssetKind'
+        name:
+          type: string
+        platform:
+          type: string
+        source:
+          type: string
+        status:
+          $ref: '#/components/schemas/ExpiryStatus'
+        warningThresholdDays:
+          type: integer
+          format: int64
+    SigningAssetKind:
+      type: string
+      enum:
+      - apple_certificate
+      - apple_provisioning_profile
+      - android_keystore
     SigningCheckItem:
       type: object
       required:
@@ -1693,6 +1837,30 @@ components:
           - 'null'
         status:
           $ref: '#/components/schemas/SigningStatus'
+    SigningExpirySummary:
+      type: object
+      required:
+      - total
+      - valid
+      - expiringSoon
+      - expired
+      - warningThresholdDays
+      properties:
+        expired:
+          type: integer
+          minimum: 0
+        expiringSoon:
+          type: integer
+          minimum: 0
+        total:
+          type: integer
+          minimum: 0
+        valid:
+          type: integer
+          minimum: 0
+        warningThresholdDays:
+          type: integer
+          format: int64
     SigningPlatformGroup:
       type: object
       required:

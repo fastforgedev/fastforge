@@ -198,6 +198,8 @@ pub struct DiagnosticItem {
     pub version: Option<String>,
     pub path: Option<String>,
     pub hint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_command: Option<String>,
     pub details: Vec<String>,
 }
 
@@ -222,6 +224,16 @@ pub struct DiagnosticSummary {
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDiagnosticsResponse {
     pub project_id: String,
+    pub fastforge_version: String,
+    pub os: String,
+    pub arch: String,
+    pub groups: Vec<DiagnosticGroup>,
+    pub summary: DiagnosticSummary,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentDoctorResponse {
     pub fastforge_version: String,
     pub os: String,
     pub arch: String,
@@ -457,11 +469,60 @@ pub struct SigningPlatformGroup {
     pub items: Vec<SigningCheckItem>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SigningAssetKind {
+    AppleCertificate,
+    AppleProvisioningProfile,
+    AndroidKeystore,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpiryStatus {
+    Valid,
+    ExpiringSoon,
+    Expired,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SigningAssetExpiry {
+    pub id: String,
+    pub kind: SigningAssetKind,
+    pub platform: String,
+    pub name: String,
+    pub identifier: Option<String>,
+    pub issuer: Option<String>,
+    pub source: String,
+    pub expires_at: Option<String>,
+    pub days_remaining: Option<i64>,
+    pub status: ExpiryStatus,
+    pub warning_threshold_days: i64,
+    #[serde(default)]
+    pub details: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SigningExpirySummary {
+    pub total: usize,
+    pub valid: usize,
+    pub expiring_soon: usize,
+    pub expired: usize,
+    pub warning_threshold_days: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSigningResponse {
     pub project_id: String,
     pub groups: Vec<SigningPlatformGroup>,
+    #[serde(default)]
+    pub assets: Vec<SigningAssetExpiry>,
+    #[serde(default)]
+    pub expiry_summary: SigningExpirySummary,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

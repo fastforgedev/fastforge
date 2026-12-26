@@ -7,6 +7,7 @@ pub fn routes(route: &mut Router) {
     // System metadata & OpenAPI
     route.get("/health", system::get_health);
     route.get("/meta", system::get_meta);
+    route.get("/environment/doctor", system::get_environment_doctor);
     route.get("/openapi.json", system::get_openapi_json);
     route.get("/openapi.yaml", system::get_openapi_yaml);
 
@@ -45,6 +46,10 @@ pub fn routes(route: &mut Router) {
     route.get(
         "/projects/{project_id}/signing",
         settings::get_project_signing,
+    );
+    route.get(
+        "/projects/{project_id}/signing/status",
+        settings::get_project_signing_status,
     );
 
     // Distribution Stores
