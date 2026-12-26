@@ -138,7 +138,12 @@ impl RawPackaging {
 pub struct AzureTrustedSigningYaml {
     #[serde(default)]
     pub endpoint: Option<String>,
-    #[serde(default, alias = "account_name", alias = "account-name")]
+    #[serde(
+        default,
+        alias = "account_name",
+        alias = "account-name",
+        alias = "code-signing-account-name"
+    )]
     pub code_signing_account_name: Option<String>,
     #[serde(
         default,

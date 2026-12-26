@@ -86,6 +86,36 @@ pub trait CommandRunner {
         args: &[OsString],
         env: &HashMap<String, String>,
     ) -> Result<CommandOutput, SignToolError>;
+
+    /// Executes a shell command string (`cmd.exe /S /C "<command>"` via
+    /// `raw_arg` on Windows so inner quotes are preserved verbatim, or
+    /// `sh -c <command>` on Unix).
+    fn run_shell(
+        &self,
+        command: &str,
+        env: &HashMap<String, String>,
+    ) -> Result<CommandOutput, SignToolError> {
+        #[cfg(windows)]
+        {
+            self.run(
+                OsStr::new("cmd.exe"),
+                &[
+                    OsString::from("/S"),
+                    OsString::from("/C"),
+                    OsString::from(command),
+                ],
+                env,
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            self.run(
+                OsStr::new("sh"),
+                &[OsString::from("-c"), OsString::from(command)],
+                env,
+            )
+        }
+    }
 }
 
 /// Production [`CommandRunner`] executing child processes directly.
@@ -110,6 +140,42 @@ impl CommandRunner for SystemCommandRunner {
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         })
+    }
+
+    fn run_shell(
+        &self,
+        command: &str,
+        env: &HashMap<String, String>,
+    ) -> Result<CommandOutput, SignToolError> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+
+            // Use `raw_arg` with `/S /C "<command>"` so Rust's CRT argument
+            // quoting does not escape inner `"` into `\"` (which `cmd.exe` does
+            // not unescape).
+            let mut cmd = Command::new("cmd.exe");
+            cmd.args(["/S", "/C"])
+                .raw_arg(format!("\"{command}\""))
+                .envs(env);
+            let output = cmd
+                .output()
+                .map_err(|err| SignToolError::MissingTool(format!("cmd.exe: {err}")))?;
+            Ok(CommandOutput {
+                success: output.status.success(),
+                stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            })
+        }
+
+        #[cfg(not(windows))]
+        {
+            self.run(
+                OsStr::new("sh"),
+                &[OsString::from("-c"), OsString::from(command)],
+                env,
+            )
+        }
     }
 }
 
@@ -622,19 +688,15 @@ impl<R: CommandRunner> WindowsSigner<R> {
             target_file.display().to_string(),
         );
 
-        #[cfg(windows)]
-        let (shell, shell_args) = (
-            OsStr::new("cmd.exe"),
-            vec![OsString::from("/C"), OsString::from(&rendered)],
-        );
-
-        #[cfg(not(windows))]
-        let (shell, shell_args) = (
-            OsStr::new("sh"),
-            vec![OsString::from("-c"), OsString::from(&rendered)],
-        );
-
-        self.run_checked(shell, &shell_args, &command_env, &[])
+        let output = self.runner.run_shell(&rendered, &command_env)?;
+        if output.success {
+            return Ok(());
+        }
+        let shell_name = if cfg!(windows) { "cmd.exe" } else { "sh" };
+        Err(SignToolError::CommandFailed {
+            command: shell_name.to_string(),
+            stderr: format!("{}{}", output.stdout, output.stderr),
+        })
     }
 
     fn run_checked(
@@ -1395,8 +1457,68 @@ mod tests {
             calls[0].env.get("KEYLOCKER_TOKEN").map(String::as_str),
             Some("tok")
         );
-        let cmd_str = &calls[0].args[1];
+        let cmd_str = calls[0].args.last().unwrap();
         assert!(cmd_str.contains(&format!("\"{}\"", target.display())));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_custom_sign_command_preserves_quotes_and_spaces_end_to_end() {
+        let tmp = tempfile::tempdir().unwrap();
+        let spaced_dir = tmp.path().join("my dist dir");
+        std::fs::create_dir_all(&spaced_dir).unwrap();
+        let target = spaced_dir.join("my demo app.exe");
+        let log_file = spaced_dir.join("recorded arg.txt");
+        let script = spaced_dir.join("fake signer.cmd");
+        std::fs::write(&target, b"exe").unwrap();
+        std::fs::write(
+            &script,
+            "@echo off\r\n>\"%~1\" echo %~2^|%FASTFORGE_SIGN_FILE%\r\n",
+        )
+        .unwrap();
+
+        let signer = WindowsSigner::new();
+        let expected_line = format!("{}|{}", target.display(), target.display());
+
+        // Test quoted `"{file}"` template with spaces in script, output, and target paths.
+        let quoted_cmd = format!(
+            "\"{}\" \"{}\" \"{{file}}\"",
+            script.display(),
+            log_file.display()
+        );
+        signer
+            .sign(
+                &target,
+                &WindowsSignBackend::CustomCommand {
+                    command: quoted_cmd,
+                },
+                &HashMap::new(),
+            )
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log_file).unwrap().trim(),
+            expected_line
+        );
+
+        // Test unquoted `{file}` template with spaces in target path.
+        let unquoted_cmd = format!(
+            "\"{}\" \"{}\" {{file}}",
+            script.display(),
+            log_file.display()
+        );
+        signer
+            .sign(
+                &target,
+                &WindowsSignBackend::CustomCommand {
+                    command: unquoted_cmd,
+                },
+                &HashMap::new(),
+            )
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log_file).unwrap().trim(),
+            expected_line
+        );
     }
 
     #[test]
