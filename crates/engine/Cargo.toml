@@ -34,6 +34,9 @@ sha2.workspace = true
 tar = "0.4"
 tempfile.workspace = true
 zip.workspace = true
+aes-gcm = "0.10"
+pbkdf2 = "0.12"
+getrandom = "0.2"
 
 [dev-dependencies]
 serial_test.workspace = true
