@@ -133,9 +133,9 @@ fastforge workflow run .fastforge/workflows/release.yml
 | 分类 | 目标平台 |
 | --- | --- |
 | **应用商店** | [App Store](docs/zh-Hans/publishers/appstore.md)、[Play Store](docs/zh-Hans/publishers/playstore.md)、[AppGallery](docs/zh-Hans/publishers/appgallery.md) |
-| **内测与托管** | [Firebase](docs/zh-Hans/publishers/firebase.md)、[Firebase Hosting](docs/zh-Hans/publishers/firebase.md#firebase-hosting)、[FIR](docs/zh-Hans/publishers/fir.md)、[蒲公英](docs/zh-Hans/publishers/pgyer.md)、[Vercel](docs/zh-Hans/publishers/vercel.md) |
-| **Git 与 Linux 软件源** | [GitHub Releases](docs/zh-Hans/publishers/github.md)、[Gitea / Forgejo](docs/zh-Hans/publishers/gitea.md)、[APT 与 Pacman 软件源](docs/zh-Hans/publishers/repositories.md)、[AUR](docs/zh-Hans/publishers/aur.md) |
-| **对象存储** | [S3 / MinIO](docs/zh-Hans/publishers/s3.md#s3--minio)、[七牛云](docs/zh-Hans/publishers/s3.md#七牛云)、[阿里云 OSS](docs/zh-Hans/publishers/s3.md#阿里云-oss)、[腾讯云 COS](docs/zh-Hans/publishers/s3.md#腾讯云-cos) |
+| **内测与托管** | [Firebase](docs/zh-Hans/publishers/firebase.md)、[Firebase Hosting](docs/zh-Hans/publishers/firebase.md#firebase-hosting)、[FIR](docs/zh-Hans/publishers/fir.md)、[蒲公英](docs/zh-Hans/publishers/pgyer.md)、[Vercel](docs/zh-Hans/publishers/vercel.md)、[Cloudflare Pages](docs/zh-Hans/publishers/cloudflare-pages.md)、[Netlify](docs/zh-Hans/publishers/netlify.md) |
+| **Git 与 Linux 软件源** | [GitHub Releases](docs/zh-Hans/publishers/github.md)、[Gitea / Forgejo](docs/zh-Hans/publishers/gitea.md)、[GitLab Releases](docs/zh-Hans/publishers/gitlab.md)、[APT 与 Pacman 软件源](docs/zh-Hans/publishers/repositories.md)、[AUR](docs/zh-Hans/publishers/aur.md) |
+| **对象存储** | [S3 / MinIO](docs/zh-Hans/publishers/s3.md#s3--minio)、[Cloudflare R2](docs/zh-Hans/publishers/s3.md#cloudflare-r2)、[七牛云](docs/zh-Hans/publishers/s3.md#七牛云)、[阿里云 OSS](docs/zh-Hans/publishers/s3.md#阿里云-oss)、[腾讯云 COS](docs/zh-Hans/publishers/s3.md#腾讯云-cos) |
 | **自定义** | [自定义 shell 命令](docs/zh-Hans/publishers/custom.md) |
 
 ## CI/CD 集成

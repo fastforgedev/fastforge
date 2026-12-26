@@ -15,10 +15,12 @@ use std::path::Path;
 mod cos;
 mod oss;
 mod qiniu;
+mod r2;
 
 pub use cos::CosPublisher;
 pub use oss::OssPublisher;
 pub use qiniu::QiniuPublisher;
+pub use r2::R2Publisher;
 
 pub struct S3Publisher;
 
