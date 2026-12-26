@@ -1073,6 +1073,7 @@ name = "fastforge_core"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "getrandom 0.3.4",
  "semver",
  "serde",
  "serde_json",

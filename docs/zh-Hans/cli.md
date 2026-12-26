@@ -29,6 +29,7 @@ fastforge [OPTIONS] <COMMAND>
 | `package`       | 构建并打包项目                |
 | `publish`       | 发布现有产物                  |
 | `release`       | 兼容旧版发布流程              |
+| `signing`       | 管理代码签名 Keychain、证书与凭证 |
 | `store`         | 管理聚合商店配置与 catalog    |
 | `studio`        | 启动本地 Fastforge Studio API 服务并打开 Web UI |
 | `workflow`      | 运行本地工作流                |
@@ -245,6 +246,87 @@ fastforge release [--name <NAME>] [--jobs <JOB,...>] [--skip-jobs <JOB,...>] [--
 > 随 `distribute_options.yaml` 一同废弃：保留以兼容旧用法，不再增加新功能。请改用[本地工作流](workflows.md)。
 
 执行 `distribute_options.yaml` 中定义的 release：省略 `--name` 时执行全部 release，否则只执行指定的那个。`--jobs` 选择要执行的 job，优先于 `--skip-jobs`。每个 job 打包其 target，配置了 `publish`/`publish_to` 时发布第一个产物。变量合并顺序为：环境变量 < 全局 `variables` < release `variables` < job `variables`。每个 release 最多执行一次 `flutter clean`。结束时输出 `RELEASE SUCCESSFUL in Ns` 或 `RELEASE FAILED in Ns`。新的自动化流程建议使用 `fastforge workflow`。
+
+## `signing`
+
+```text
+fastforge signing <COMMAND>
+```
+
+管理无头 CI 与本机构建所需的代码签名 Keychain、证书和凭证。
+
+### `signing keychain`
+
+通过 `/usr/bin/security` 管理 macOS 临时 Keychain，避免在无头 CI 环境中因遗漏配置导致 `codesign` 弹窗卡死或污染 `login.keychain-db`。密码绝不会落盘或出现在日志和报错中；Base64 证书会解码到权限为 `0600` 的临时文件，并在导入后立即覆零删除。
+
+| 子命令                             | 说明                                                                 |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| `init`                             | 创建、配置、解锁临时 Keychain，加入搜索列表并可选直接导入证书        |
+| `import`（别名 `add-certificate`） | 向已有 Keychain 导入 `.p12`/`.cer` 证书并配置 Key Partition List     |
+| `list`（别名 `identities`）        | 查看默认 Keychain、搜索列表、受管临时 Keychain 及可用代码签名身份    |
+| `delete`（别名 `cleanup`）         | 从搜索列表移除临时 Keychain、恢复原默认 Keychain 并删除文件及元数据  |
+
+#### `signing keychain init`
+
+```text
+fastforge signing keychain init [OPTIONS]
+```
+
+| 参数                           | 默认值                        | 说明                                                                                   |
+| ------------------------------ | ----------------------------- | -------------------------------------------------------------------------------------- |
+| `--name <NAME>`                | `fastforge-build.keychain-db` | 位于 `~/Library/Keychains/` 下的 Keychain 名称（无后缀时自动补全 `.keychain-db`）      |
+| `--path <PATH>`                | —                             | 显式指定临时 Keychain 文件路径（与 `--name` 互斥）                                     |
+| `--password <PASSWORD>`        | 自动随机生成                  | Keychain 密码（依次回退 `FASTFORGE_KEYCHAIN_PASSWORD`；未提供时在内存中生成 256-bit 随机密码） |
+| `--certificate <FILE>`         | —                             | 创建后立即导入的本地 `.p12`/`.cer` 文件；可重复                                        |
+| `--certificate-base64 <B64>`   | —                             | 创建后立即导入的 Base64 编码 `.p12` 内容；可重复                                       |
+| `--certificate-password <PW>`  | —                             | `.p12` 证书密码；可重复（依次回退 `FASTFORGE_CERTIFICATE_PASSWORD`、`APPLE_CERTIFICATE_PASSWORD`、`P12_PASSWORD`） |
+| `--format <auto\|pkcs12\|x509>` | `auto`                       | 证书格式                                                                               |
+| `--timeout <SECONDS>`          | 不自动锁定                    | 自动锁定超时秒数（省略时禁用自动锁定，避免长时间 CI 构建中途弹窗）                     |
+| `--lock-on-sleep`              | `false`                       | 系统休眠时锁定 Keychain                                                                |
+| `--no-default`                 | `false`                       | 保持原有默认 Keychain，不切换为当前临时 Keychain                                       |
+| `--force`（别名 `--recreate`） | `false`                       | 若目标临时 Keychain 已存在，先删除再重新创建                                           |
+| `--partition-list <LIST>`      | `apple-tool:,apple:,codesign:` | 传给 `security set-key-partition-list` 的逗号分隔分区列表                             |
+| `--trusted-app <APP_PATH>`     | codesign/security/pkg 工具    | 通过 `-T` 传给 `security import` 的受信任应用路径；可重复                              |
+| `--no-allow-any-application`   | `false`                       | 不向 `security import` 传递 `-A`（仅允许 `--trusted-app` 访问私钥）                    |
+| `--json`                       | `false`                       | 仅向 stdout 输出结果 JSON                                                              |
+
+#### `signing keychain import`
+
+```text
+fastforge signing keychain import [OPTIONS]
+```
+
+支持 `--name` / `--path`、`--password`（对 `.p12` 私钥执行 `set-key-partition-list` 时必需；回退 `FASTFORGE_KEYCHAIN_PASSWORD`）、`--certificate`、`--certificate-base64`、`--certificate-password`、`--format`、`--partition-list`、`--trusted-app`、`--no-allow-any-application`、`--skip-partition-list` 和 `--json`。
+
+#### `signing keychain list`
+
+```text
+fastforge signing keychain list [--name <NAME> | --path <PATH>] [--json]
+```
+
+显示当前默认 Keychain、用户搜索列表、记录在 `~/.fastforge/signing/keychains`（可通过 `FASTFORGE_KEYCHAIN_STATE_DIR` 覆盖）中的 Fastforge 受管临时 Keychain，以及有效的代码签名身份（`security find-identity -v -p codesigning`）。
+
+#### `signing keychain delete`
+
+```text
+fastforge signing keychain delete [--name <NAME> | --path <PATH> | --all] [--ignore-missing] [--json]
+```
+
+从用户搜索列表中移除临时 Keychain，必要时恢复先前的默认 Keychain，删除 Keychain 文件并清理本地元数据。拒绝删除受保护的系统或登录 Keychain（如 `login.keychain-db`、`System.keychain`）。建议在 CI 的 `if: always()` 清理步骤中搭配 `--ignore-missing` 使用。
+
+```bash
+# 无头 CI 一键初始化
+fastforge signing keychain init \
+  --force \
+  --certificate-base64 "$BUILD_CERTIFICATE_BASE64" \
+  --certificate-password "$P12_PASSWORD"
+
+# 查看已就绪的签名身份
+fastforge signing keychain list
+
+# 在 CI 的 `if: always()` 步骤中清理
+fastforge signing keychain delete --ignore-missing
+```
 
 ## `store`
 
