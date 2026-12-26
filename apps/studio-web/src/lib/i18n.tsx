@@ -265,6 +265,112 @@ const messages: Record<string, Entry | undefined> = {
   Platform: { 'zh-CN': '平台' },
   'Latest version': { 'zh-CN': '最新版本' },
   'Edit configuration': { 'zh-CN': '编辑配置' },
+
+  // Store Catalog Editor
+  'Catalog Editor': { 'zh-CN': '商店资料编辑器' },
+  Pull: { 'zh-CN': '拉取' },
+  'Dry-run Push': { 'zh-CN': '预演推送' },
+  Push: { 'zh-CN': '推送' },
+  'All limits passed': { 'zh-CN': '全部字数校验通过' },
+  'App identifier': { 'zh-CN': '应用标识' },
+  'Open app ID': { 'zh-CN': '打开应用 ID' },
+  Load: { 'zh-CN': '加载' },
+  'Locale Editor': { 'zh-CN': '多语言编辑' },
+  'Matrix & Translate': { 'zh-CN': '多语言矩阵与翻译' },
+  'Screenshots & Framer': { 'zh-CN': '截图与设备边框' },
+  Locales: { 'zh-CN': '语言列表' },
+  Locale: { 'zh-CN': '语言' },
+  'No locales yet.': { 'zh-CN': '暂无语言配置。' },
+  'Select or add a locale to start editing.': {
+    'zh-CN': '选择或添加一个语言开始编辑。',
+  },
+  'Add a locale such as en-US or zh-Hans from the left panel.': {
+    'zh-CN': '请在左侧添加例如 en-US 或 zh-Hans 语言。',
+  },
+  'Editing locale': { 'zh-CN': '正在编辑语言' },
+  'Real-time character limits match official store submission requirements.': {
+    'zh-CN': '实时字数校验遵循官方应用商店提交规范。',
+  },
+  'Catalog locales saved to disk.': { 'zh-CN': '商店多语言资料已保存到磁盘。' },
+  'Multi-Locale Comparison Matrix': { 'zh-CN': '多语言横向对比矩阵' },
+  'Compare field completion and character compliance side by side. Click any locale cell to jump directly to editing it.':
+    {
+      'zh-CN': '横向对比各语言字段完成度与字数合规状态，点击任意单元格即可跳转编辑。',
+    },
+  'Add at least one locale to compare.': { 'zh-CN': '请至少添加一个语言进行对比。' },
+  Field: { 'zh-CN': '字段' },
+  Limit: { 'zh-CN': '字数上限' },
+  'Batch Translation Assist': { 'zh-CN': '批量翻译辅助' },
+  'Translate missing fields from a source locale using an OpenAI-compatible endpoint with automatic character-limit rules, or export a ready-to-use LLM prompt without an API key.':
+    {
+      'zh-CN':
+        '使用 OpenAI 兼容接口将基准语言批量翻译至目标语言（自动附带字数上限约束），未配置 API Key 时可直接导出结构化 Prompt。',
+    },
+  'Translating…': { 'zh-CN': '正在翻译…' },
+  'Translate / Generate Prompt': { 'zh-CN': '批量翻译 / 生成 Prompt' },
+  'Source locale': { 'zh-CN': '源语言' },
+  'Target locales': { 'zh-CN': '目标语言' },
+  'API Base URL (OpenAI-compatible)': { 'zh-CN': 'API 地址（OpenAI 兼容）' },
+  Model: { 'zh-CN': '模型' },
+  'API Key (optional, never stored)': { 'zh-CN': 'API Key（可选，不持久化存储）' },
+  'Leave blank to use server env var or generate a copyable LLM prompt.': {
+    'zh-CN': '留空将使用服务端环境变量，或生成可直接复制的翻译 Prompt。',
+  },
+  'Overwrite non-empty target fields': { 'zh-CN': '覆盖目标语言中已填写的字段' },
+  'Select at least one target locale to translate.': {
+    'zh-CN': '请至少选择一个目标语言。',
+  },
+  'Translation preview': { 'zh-CN': '翻译结果预览' },
+  'Apply to draft': { 'zh-CN': '应用到编辑草稿' },
+  'Translations applied to editor draft. Review character counts and click Save.': {
+    'zh-CN': '翻译结果已应用到草稿，请复核字数后点击保存。',
+  },
+  'Character-limit-aware prompt': { 'zh-CN': '带字数约束的翻译 Prompt' },
+  'Copy prompt': { 'zh-CN': '复制 Prompt' },
+  'Screenshot Gallery': { 'zh-CN': '截图画廊' },
+  'Drag cards or use arrows to reorder screenshots. Filenames are prefixed 001_, 002_, … automatically for store push.':
+    {
+      'zh-CN': '拖拽卡片或使用箭头调整截图顺序，文件名将自动按 001_、002_ 编号以便商店推送。',
+    },
+  'Save order': { 'zh-CN': '保存排序' },
+  'Upload screenshot': { 'zh-CN': '上传截图' },
+  'Device display type': { 'zh-CN': '设备截图类型' },
+  'No screenshots for this locale and device type.': {
+    'zh-CN': '当前语言与设备类型下暂无截图。',
+  },
+  'Upload a raw screenshot or generate one with the Device Frame Composer below.': {
+    'zh-CN': '请上传原始截图，或使用下方的设备边框合成器生成合规截图。',
+  },
+  'Screenshot uploaded to catalog.': { 'zh-CN': '截图已上传至商店目录。' },
+  'Screenshot order saved.': { 'zh-CN': '截图排序已保存。' },
+  'Screenshot deleted.': { 'zh-CN': '截图已删除。' },
+  'Framed PNG saved to catalog screenshots.': {
+    'zh-CN': '带边框 PNG 截图已保存到商店目录。',
+  },
+  'Use in Device Framer': { 'zh-CN': '加载到设备边框合成器' },
+  'Device Frame Screenshot Composer': { 'zh-CN': '设备边框截图合成器' },
+  'Wrap raw app screenshots in compliant store resolutions with device bezels, gradient backgrounds, and marketing headlines.':
+    {
+      'zh-CN': '为原始应用截图套上设备边框、渐变背景和营销标题，直接导出符合商店尺寸规范的 PNG。',
+    },
+  'Export PNG': { 'zh-CN': '导出 PNG' },
+  'Save to Catalog': { 'zh-CN': '保存到商店目录' },
+  'Target resolution preset': { 'zh-CN': '目标分辨率预设' },
+  'Source screenshot image': { 'zh-CN': '原始截图素材' },
+  'Choose image…': { 'zh-CN': '选择图片…' },
+  'Or click ✨ on any gallery screenshot above': {
+    'zh-CN': '或点击上方画廊中的 ✨ 按钮载入现有截图',
+  },
+  Headline: { 'zh-CN': '主标题' },
+  Subtitle: { 'zh-CN': '副标题' },
+  'Output filename slug': { 'zh-CN': '输出文件名前缀' },
+  'Background gradient': { 'zh-CN': '背景渐变' },
+  Start: { 'zh-CN': '起始色' },
+  End: { 'zh-CN': '结束色' },
+  Text: { 'zh-CN': '文字色' },
+  Bezel: { 'zh-CN': '边框色' },
+  'Live preview': { 'zh-CN': '实时预览' },
+  'Unable to load store catalog.': { 'zh-CN': '无法加载商店资料目录。' },
 }
 
 type I18nContextValue = {

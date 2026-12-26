@@ -4,14 +4,18 @@ use std::time::Duration;
 
 use fastforge_studio::db::StudioDb;
 use fastforge_studio::dto::{
-    Artifact, ArtifactListResponse, CreateProjectRequest, CreateRunRequest, HealthResponse,
-    MetaResponse, PackagingConfigItem, PackagingConfigListResponse, Project,
-    ProjectAnalysisResponse, ProjectConfigResponse, ProjectDiagnosticsResponse,
-    ProjectListResponse, ProjectSigningResponse, RunDetail, RunKind, RunListResponse,
-    RunLogsResponse, RunStatus, RunSummary, SigningStatus, StepStatus, StoreAppListResponse,
-    StoreCredentialStatus, StoreDetail, StoreListResponse, StoreVerificationResponse,
-    StoreVerificationStatus, UpdatePackagingConfigRequest, UpdateProjectConfigRequest,
-    UpdateProjectRequest, UpdateRunRequest, WorkflowDetail, WorkflowListResponse,
+    Artifact, ArtifactListResponse, CatalogScreenshotItem, CatalogSyncAction, CatalogSyncRequest,
+    CatalogSyncResponse, CatalogTranslateMode, CatalogValidationSeverity, CreateProjectRequest,
+    CreateRunRequest, HealthResponse, MetaResponse, PackagingConfigItem,
+    PackagingConfigListResponse, Project, ProjectAnalysisResponse, ProjectConfigResponse,
+    ProjectDiagnosticsResponse, ProjectListResponse, ProjectSigningResponse,
+    ReorderCatalogScreenshotsRequest, ReorderCatalogScreenshotsResponse, RunDetail, RunKind,
+    RunListResponse, RunLogsResponse, RunStatus, RunSummary, SigningStatus, StepStatus,
+    StoreAppListResponse, StoreCatalogResponse, StoreCredentialStatus, StoreDetail,
+    StoreListResponse, StoreVerificationResponse, StoreVerificationStatus, TranslateCatalogRequest,
+    TranslateCatalogResponse, UpdateCatalogLocalesRequest, UpdatePackagingConfigRequest,
+    UpdateProjectConfigRequest, UpdateProjectRequest, UpdateRunRequest,
+    UploadCatalogScreenshotRequest, WorkflowDetail, WorkflowListResponse,
 };
 use fastforge_studio::openapi::{openapi_spec, openapi_yaml};
 use fastforge_studio::{
@@ -1304,4 +1308,394 @@ async fn stores_list_detail_apps_verifications_and_redaction() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(verify.status, StoreVerificationStatus::Unconfigured);
+}
+
+#[tokio::test]
+async fn store_catalog_editor_validation_translation_and_screenshots() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let (_home, _state, router) = setup_test_app();
+    let project_dir = create_sample_project_dir();
+
+    // Register project
+    let (status, project): (StatusCode, Project) = send_json(
+        &router,
+        authed_request(Method::POST, "/projects")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::to_vec(&CreateProjectRequest {
+                    path: project_dir.path().display().to_string(),
+                    name: Some("Catalog Test".to_string()),
+                })
+                .unwrap(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // Pre-populate an existing App Store YAML with an unknown field to verify preservation
+    let info_dir = project_dir
+        .path()
+        .join(".fastforge/stores/appstore/com.demo.catalog/info");
+    std::fs::create_dir_all(&info_dir).unwrap();
+    std::fs::write(
+        info_dir.join("en-US.yaml"),
+        "_id: existing-info-id\nprivacyPolicyUrl: https://demo.dev/privacy\nname: Demo\n",
+    )
+    .unwrap();
+
+    // 1. Save locales with an over-limit subtitle (>30 chars) and verify validation errors
+    let mut locales = BTreeMap::new();
+    let mut en = BTreeMap::new();
+    en.insert("name".to_string(), "Fastforge Demo".to_string());
+    en.insert(
+        "subtitle".to_string(),
+        "This subtitle is definitely longer than thirty characters".to_string(),
+    );
+    en.insert(
+        "description".to_string(),
+        "Build, package, and ship apps fast.".to_string(),
+    );
+    en.insert("keywords".to_string(), "build,deploy,ci".to_string());
+    locales.insert("en-US".to_string(), en);
+
+    let (status, catalog): (StatusCode, StoreCatalogResponse) = send_json(
+        &router,
+        authed_request(
+            Method::PUT,
+            &format!("/projects/{}/stores/appstore/catalog/locales", project.id),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&UpdateCatalogLocalesRequest {
+                app_id: "com.demo.catalog".to_string(),
+                platform: Some("IOS".to_string()),
+                version: Some("1.0.0".to_string()),
+                locales,
+            })
+            .unwrap(),
+        ))
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!catalog.validation.valid);
+    assert_eq!(catalog.validation.error_count, 1);
+    assert!(catalog.validation.issues.iter().any(|i| {
+        i.locale == "en-US"
+            && i.field == "subtitle"
+            && i.severity == CatalogValidationSeverity::Error
+    }));
+
+    // Verify unknown YAML keys were preserved
+    let raw_info = std::fs::read_to_string(info_dir.join("en-US.yaml")).unwrap();
+    assert!(raw_info.contains("_id: existing-info-id"));
+    assert!(raw_info.contains("privacyPolicyUrl: https://demo.dev/privacy"));
+
+    // 2. GET /catalog returns saved state
+    let (status, fetched): (StatusCode, StoreCatalogResponse) = send_json(
+        &router,
+        authed_request(
+            Method::GET,
+            &format!(
+                "/projects/{}/stores/appstore/catalog?app=com.demo.catalog",
+                project.id
+            ),
+        )
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(fetched.app_id, "com.demo.catalog");
+    assert_eq!(fetched.locales.len(), 1);
+
+    // 3. Path traversal rejection -> 400
+    let resp = router
+        .clone()
+        .oneshot(
+            authed_request(
+                Method::GET,
+                &format!(
+                    "/projects/{}/stores/appstore/catalog?app=..%2Fescape",
+                    project.id
+                ),
+            )
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // 4. Translation prompt-only fallback (no API key in request, ensure env does not break test)
+    let (status, prompt_resp): (StatusCode, TranslateCatalogResponse) = send_json(
+        &router,
+        authed_request(
+            Method::POST,
+            &format!("/projects/{}/stores/appstore/catalog/translate", project.id),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&TranslateCatalogRequest {
+                app_id: "com.demo.catalog".to_string(),
+                platform: Some("IOS".to_string()),
+                version: Some("1.0.0".to_string()),
+                source_locale: "en-US".to_string(),
+                target_locales: vec!["zh-Hans".to_string()],
+                fields: vec!["name".to_string(), "description".to_string()],
+                source_fields: None,
+                overwrite_existing: false,
+                apply: false,
+                api_base_url: None,
+                model: None,
+                api_key: None,
+            })
+            .unwrap(),
+        ))
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(prompt_resp.mode, CatalogTranslateMode::PromptOnly);
+    assert!(prompt_resp.prompt.contains("MAXIMUM 30 characters"));
+    assert!(prompt_resp.prompt.contains("zh-Hans"));
+
+    // 5. Translation with mock OpenAI-compatible server + secret redaction check
+    let mock_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mock_addr = mock_listener.local_addr().unwrap();
+    let mock_server = tokio::spawn(async move {
+        let (mut socket, _) = mock_listener.accept().await.unwrap();
+        let mut buf = vec![0u8; 4096];
+        let _ = socket.read(&mut buf).await;
+        let json_body = serde_json::json!({
+            "choices": [{
+                "message": {
+                    "content": r#"{"zh-Hans":{"name":"快锻演示","description":"快速构建、打包和发布应用。"}}"#
+                }
+            }]
+        })
+        .to_string();
+        let http_resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            json_body.len(),
+            json_body
+        );
+        socket.write_all(http_resp.as_bytes()).await.unwrap();
+    });
+
+    let sentinel_api_key = "sk-SENTINEL-TRANSLATE-KEY-NEVER-LEAK";
+    let resp = router
+        .clone()
+        .oneshot(
+            authed_request(
+                Method::POST,
+                &format!("/projects/{}/stores/appstore/catalog/translate", project.id),
+            )
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::to_vec(&TranslateCatalogRequest {
+                    app_id: "com.demo.catalog".to_string(),
+                    platform: Some("IOS".to_string()),
+                    version: Some("1.0.0".to_string()),
+                    source_locale: "en-US".to_string(),
+                    target_locales: vec!["zh-Hans".to_string()],
+                    fields: vec!["name".to_string(), "description".to_string()],
+                    source_fields: None,
+                    overwrite_existing: true,
+                    apply: true,
+                    api_base_url: Some(format!("http://{mock_addr}/v1")),
+                    model: Some("mock-gpt".to_string()),
+                    api_key: Some(sentinel_api_key.to_string()),
+                })
+                .unwrap(),
+            ))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let resp_bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let resp_text = String::from_utf8_lossy(&resp_bytes);
+    assert!(
+        !resp_text.contains(sentinel_api_key),
+        "Translate response must NEVER echo api_key"
+    );
+    let llm_resp: TranslateCatalogResponse = serde_json::from_slice(&resp_bytes).unwrap();
+    assert_eq!(llm_resp.mode, CatalogTranslateMode::Llm);
+    assert!(llm_resp.applied);
+    assert_eq!(
+        llm_resp
+            .translations
+            .get("zh-Hans")
+            .and_then(|m| m.get("name"))
+            .map(String::as_str),
+        Some("快锻演示")
+    );
+    mock_server.await.unwrap();
+
+    // 6. Upload, fetch bytes, reorder, and delete screenshots
+    let mut png_bytes = Vec::new();
+    png_bytes.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    png_bytes.extend_from_slice(&13u32.to_be_bytes());
+    png_bytes.extend_from_slice(b"IHDR");
+    png_bytes.extend_from_slice(&1320u32.to_be_bytes());
+    png_bytes.extend_from_slice(&2868u32.to_be_bytes());
+    png_bytes.extend_from_slice(&[8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    let png_b64 = BASE64_STANDARD.encode(&png_bytes);
+
+    let (status, ss1): (StatusCode, CatalogScreenshotItem) = send_json(
+        &router,
+        authed_request(
+            Method::POST,
+            &format!(
+                "/projects/{}/stores/appstore/catalog/screenshots",
+                project.id
+            ),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&UploadCatalogScreenshotRequest {
+                app_id: "com.demo.catalog".to_string(),
+                platform: Some("IOS".to_string()),
+                version: Some("1.0.0".to_string()),
+                locale: "en-US".to_string(),
+                device_type: "APP_IPHONE_67".to_string(),
+                file_name: Some("first_screen.png".to_string()),
+                image_base64: format!("data:image/png;base64,{png_b64}"),
+            })
+            .unwrap(),
+        ))
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ss1.file_name, "001_first_screen.png");
+    assert_eq!(ss1.width, Some(1320));
+    assert_eq!(ss1.height, Some(2868));
+
+    let (status, ss2): (StatusCode, CatalogScreenshotItem) = send_json(
+        &router,
+        authed_request(
+            Method::POST,
+            &format!(
+                "/projects/{}/stores/appstore/catalog/screenshots",
+                project.id
+            ),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&UploadCatalogScreenshotRequest {
+                app_id: "com.demo.catalog".to_string(),
+                platform: Some("IOS".to_string()),
+                version: Some("1.0.0".to_string()),
+                locale: "en-US".to_string(),
+                device_type: "APP_IPHONE_67".to_string(),
+                file_name: Some("second_screen.png".to_string()),
+                image_base64: png_b64,
+            })
+            .unwrap(),
+        ))
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ss2.file_name, "002_second_screen.png");
+
+    // Fetch raw screenshot image content
+    let img_resp = router
+        .clone()
+        .oneshot(
+            authed_request(
+                Method::GET,
+                &format!(
+                    "/projects/{}/stores/appstore/catalog/screenshots/content?app=com.demo.catalog&platform=IOS&version=1.0.0&locale=en-US&deviceType=APP_IPHONE_67&fileName={}",
+                    project.id, ss1.file_name
+                ),
+            )
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(img_resp.status(), StatusCode::OK);
+    assert_eq!(
+        img_resp.headers().get(header::CONTENT_TYPE).unwrap(),
+        "image/png"
+    );
+    let fetched_bytes = img_resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(fetched_bytes.as_ref(), png_bytes.as_slice());
+
+    // Reorder screenshots: swap ss2 before ss1
+    let (status, reordered): (StatusCode, ReorderCatalogScreenshotsResponse) = send_json(
+        &router,
+        authed_request(
+            Method::PUT,
+            &format!(
+                "/projects/{}/stores/appstore/catalog/screenshots/order",
+                project.id
+            ),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&ReorderCatalogScreenshotsRequest {
+                app_id: "com.demo.catalog".to_string(),
+                platform: Some("IOS".to_string()),
+                version: Some("1.0.0".to_string()),
+                locale: "en-US".to_string(),
+                device_type: "APP_IPHONE_67".to_string(),
+                ordered_file_names: vec![ss2.file_name.clone(), ss1.file_name.clone()],
+            })
+            .unwrap(),
+        ))
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(reordered.items.len(), 2);
+    assert_eq!(reordered.items[0].file_name, "001_second_screen.png");
+    assert_eq!(reordered.items[1].file_name, "002_first_screen.png");
+
+    // Delete first screenshot -> 204
+    let del_resp = router
+        .clone()
+        .oneshot(
+            authed_request(
+                Method::DELETE,
+                &format!(
+                    "/projects/{}/stores/appstore/catalog/screenshots?app=com.demo.catalog&platform=IOS&version=1.0.0&locale=en-US&deviceType=APP_IPHONE_67&fileName=001_second_screen.png",
+                    project.id
+                ),
+            )
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
+
+    // 7. Sync endpoint on appgallery returns graceful structured notice
+    let (status, sync_resp): (StatusCode, CatalogSyncResponse) = send_json(
+        &router,
+        authed_request(
+            Method::POST,
+            &format!("/projects/{}/stores/appgallery/catalog/sync", project.id),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&CatalogSyncRequest {
+                app_id: "com.demo.ag".to_string(),
+                action: CatalogSyncAction::PushDryRun,
+            })
+            .unwrap(),
+        ))
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!sync_resp.success);
+    assert!(sync_resp.message.contains("AppGallery"));
 }

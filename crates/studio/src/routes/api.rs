@@ -1,6 +1,8 @@
 use laravel::routing::Router;
 
-use crate::http::handlers::{artifacts, projects, runs, settings, stores, system, workflows};
+use crate::http::handlers::{
+    artifacts, catalog, projects, runs, settings, stores, system, workflows,
+};
 
 /// Registers all strictly RESTful Studio API routes (no `/v1` or `/api` prefix).
 pub fn routes(route: &mut Router) {
@@ -60,6 +62,40 @@ pub fn routes(route: &mut Router) {
     route.post(
         "/projects/{project_id}/stores/{store_id}/verifications",
         stores::create_project_store_verification,
+    );
+
+    // Store Catalog Editor
+    route.get(
+        "/projects/{project_id}/stores/{store_id}/catalog",
+        catalog::get_store_catalog,
+    );
+    route.put(
+        "/projects/{project_id}/stores/{store_id}/catalog/locales",
+        catalog::put_store_catalog_locales,
+    );
+    route.post(
+        "/projects/{project_id}/stores/{store_id}/catalog/translate",
+        catalog::translate_store_catalog_locales,
+    );
+    route.post(
+        "/projects/{project_id}/stores/{store_id}/catalog/screenshots",
+        catalog::upload_store_catalog_screenshot,
+    );
+    route.put(
+        "/projects/{project_id}/stores/{store_id}/catalog/screenshots/order",
+        catalog::reorder_store_catalog_screenshots,
+    );
+    route.delete(
+        "/projects/{project_id}/stores/{store_id}/catalog/screenshots",
+        catalog::delete_store_catalog_screenshot,
+    );
+    route.get(
+        "/projects/{project_id}/stores/{store_id}/catalog/screenshots/content",
+        catalog::get_store_catalog_screenshot_content,
+    );
+    route.post(
+        "/projects/{project_id}/stores/{store_id}/catalog/sync",
+        catalog::sync_store_catalog_action,
     );
 
     // Workflows

@@ -1170,6 +1170,7 @@ dependencies = [
  "laravel-rust",
  "mime_guess",
  "minact-core",
+ "reqwest",
  "rusqlite",
  "serde",
  "serde_json",

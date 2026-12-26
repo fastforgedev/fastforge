@@ -21,6 +21,7 @@ import { Route as PProjectIdStoresIndexRouteImport } from './routes/p/$projectId
 import { Route as PProjectIdStoresStoreIdRouteImport } from './routes/p/$projectId/stores/$storeId'
 import { Route as PProjectIdWorkflowsIndexRouteImport } from './routes/p/$projectId/workflows/index'
 import { Route as PProjectIdWorkflowsWorkflowIdRouteImport } from './routes/p/$projectId/workflows/$workflowId'
+import { Route as PProjectIdStoresStoreIdCatalogRouteImport } from './routes/p/$projectId/stores/$storeId_.catalog'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -87,6 +88,12 @@ const PProjectIdWorkflowsWorkflowIdRoute =
     path: '/workflows/$workflowId',
     getParentRoute: () => PProjectIdRouteRoute,
   } as any)
+const PProjectIdStoresStoreIdCatalogRoute =
+  PProjectIdStoresStoreIdCatalogRouteImport.update({
+    id: '/stores/$storeId_/catalog',
+    path: '/stores/$storeId/catalog',
+    getParentRoute: () => PProjectIdRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -101,6 +108,7 @@ export interface FileRoutesByFullPath {
   '/p/$projectId/runs/': typeof PProjectIdRunsIndexRoute
   '/p/$projectId/stores/': typeof PProjectIdStoresIndexRoute
   '/p/$projectId/workflows/': typeof PProjectIdWorkflowsIndexRoute
+  '/p/$projectId/stores/$storeId/catalog': typeof PProjectIdStoresStoreIdCatalogRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -114,6 +122,7 @@ export interface FileRoutesByTo {
   '/p/$projectId/runs': typeof PProjectIdRunsIndexRoute
   '/p/$projectId/stores': typeof PProjectIdStoresIndexRoute
   '/p/$projectId/workflows': typeof PProjectIdWorkflowsIndexRoute
+  '/p/$projectId/stores/$storeId/catalog': typeof PProjectIdStoresStoreIdCatalogRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -129,6 +138,7 @@ export interface FileRoutesById {
   '/p/$projectId/runs/': typeof PProjectIdRunsIndexRoute
   '/p/$projectId/stores/': typeof PProjectIdStoresIndexRoute
   '/p/$projectId/workflows/': typeof PProjectIdWorkflowsIndexRoute
+  '/p/$projectId/stores/$storeId_/catalog': typeof PProjectIdStoresStoreIdCatalogRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -145,6 +155,7 @@ export interface FileRouteTypes {
     | '/p/$projectId/runs/'
     | '/p/$projectId/stores/'
     | '/p/$projectId/workflows/'
+    | '/p/$projectId/stores/$storeId/catalog'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -158,6 +169,7 @@ export interface FileRouteTypes {
     | '/p/$projectId/runs'
     | '/p/$projectId/stores'
     | '/p/$projectId/workflows'
+    | '/p/$projectId/stores/$storeId/catalog'
   id:
     | '__root__'
     | '/'
@@ -172,6 +184,7 @@ export interface FileRouteTypes {
     | '/p/$projectId/runs/'
     | '/p/$projectId/stores/'
     | '/p/$projectId/workflows/'
+    | '/p/$projectId/stores/$storeId_/catalog'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -265,6 +278,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PProjectIdWorkflowsWorkflowIdRouteImport
       parentRoute: typeof PProjectIdRouteRoute
     }
+    '/p/$projectId/stores/$storeId_/catalog': {
+      id: '/p/$projectId/stores/$storeId_/catalog'
+      path: '/stores/$storeId/catalog'
+      fullPath: '/p/$projectId/stores/$storeId/catalog'
+      preLoaderRoute: typeof PProjectIdStoresStoreIdCatalogRouteImport
+      parentRoute: typeof PProjectIdRouteRoute
+    }
   }
 }
 
@@ -279,6 +299,7 @@ interface PProjectIdRouteRouteChildren {
   PProjectIdRunsIndexRoute: typeof PProjectIdRunsIndexRoute
   PProjectIdStoresIndexRoute: typeof PProjectIdStoresIndexRoute
   PProjectIdWorkflowsIndexRoute: typeof PProjectIdWorkflowsIndexRoute
+  PProjectIdStoresStoreIdCatalogRoute: typeof PProjectIdStoresStoreIdCatalogRoute
 }
 
 const PProjectIdRouteRouteChildren: PProjectIdRouteRouteChildren = {
@@ -292,6 +313,7 @@ const PProjectIdRouteRouteChildren: PProjectIdRouteRouteChildren = {
   PProjectIdRunsIndexRoute: PProjectIdRunsIndexRoute,
   PProjectIdStoresIndexRoute: PProjectIdStoresIndexRoute,
   PProjectIdWorkflowsIndexRoute: PProjectIdWorkflowsIndexRoute,
+  PProjectIdStoresStoreIdCatalogRoute: PProjectIdStoresStoreIdCatalogRoute,
 }
 
 const PProjectIdRouteRouteWithChildren = PProjectIdRouteRoute._addFileChildren(

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
   ActionBar,
   Badge,
@@ -18,6 +18,7 @@ import {
 } from '@dazzlabs/dazzui'
 import {
   AlertCircleIcon,
+  BookOpenIcon,
   CheckCircle2Icon,
   RefreshCwIcon,
   ShieldCheckIcon,
@@ -56,6 +57,7 @@ function StoreDetailPage() {
   const project = useCurrentProject()
   const { client } = useConnection()
   const { t } = useI18n()
+  const navigate = useNavigate()
 
   const [store, setStore] = React.useState<StoreDetail | null>(null)
   const [apps, setApps] = React.useState<StoreAppSummary[]>([])
@@ -131,6 +133,19 @@ function StoreDetailPage() {
             <Button
               size="small"
               variant="filled"
+              onClick={() =>
+                void navigate({
+                  to: '/p/$projectId/stores/$storeId/catalog',
+                  params: { projectId: project.id, storeId },
+                })
+              }
+            >
+              <BookOpenIcon size={14} />
+              {t('Catalog Editor')}
+            </Button>
+            <Button
+              size="small"
+              variant="normal"
               disabled={verifying || loading}
               onClick={() => void handleVerify()}
             >
