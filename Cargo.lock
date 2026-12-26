@@ -1023,18 +1023,23 @@ dependencies = [
  "bytes",
  "chrono",
  "clap",
+ "flate2",
  "futures-core",
  "jsonwebtoken",
  "md-5 0.10.6",
+ "plist",
  "progenitor-client",
+ "quick-xml",
  "reqwest",
  "serde",
  "serde_json",
  "serde_urlencoded",
  "serde_yaml",
+ "tempfile",
  "tokio",
  "unicode-width",
  "uuid",
+ "zip",
 ]
 
 [[package]]
