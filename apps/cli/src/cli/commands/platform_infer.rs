@@ -10,7 +10,9 @@
 //!    when several candidates remain.
 
 use anyhow::{Result, anyhow};
-use fastforge_engine::builder::{Platform, is_electron_project, is_react_native_project};
+use fastforge_engine::builder::{
+    KmpProject, Platform, is_electron_project, is_kmp_project, is_react_native_project,
+};
 use std::path::Path;
 
 /// Platforms a package/build target can belong to, mirroring the
@@ -68,6 +70,23 @@ fn project_candidates(root: &Path) -> Vec<Platform> {
         || root.join("app/build.gradle.kts").is_file()
     {
         candidates.push(Platform::Android);
+    }
+    if is_kmp_project(root)
+        && let Ok(kmp) = KmpProject::detect(root)
+    {
+        if kmp.has_android && !candidates.contains(&Platform::Android) {
+            candidates.push(Platform::Android);
+        }
+        if kmp.has_desktop {
+            for platform in [Platform::MacOS, Platform::Windows, Platform::Linux] {
+                if !candidates.contains(&platform) {
+                    candidates.push(platform);
+                }
+            }
+        }
+        if kmp.has_ios && !candidates.contains(&Platform::IOS) {
+            candidates.push(Platform::IOS);
+        }
     }
     let extensions: Vec<String> = std::fs::read_dir(root)
         .into_iter()
@@ -375,6 +394,51 @@ mod tests {
         assert_eq!(
             infer_platform_in(&["zip"], dir.path(), Some(Platform::Linux)).unwrap(),
             Platform::Linux
+        );
+    }
+
+    #[test]
+    fn kmp_project_infers_android_ios_and_host_desktop_platforms() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join("settings.gradle.kts"),
+            "rootProject.name = \"demo\"\ninclude(\":composeApp\")\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join("composeApp")).unwrap();
+        std::fs::write(
+            dir.path().join("composeApp/build.gradle.kts"),
+            "plugins {\n  kotlin(\"multiplatform\")\n  id(\"org.jetbrains.compose\")\n  id(\"com.android.application\")\n}\nkotlin {\n  androidTarget()\n  jvm(\"desktop\")\n  iosArm64()\n}\ncompose.desktop {}\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            infer_platform_in(&["zip"], dir.path(), Some(Platform::MacOS)).unwrap(),
+            Platform::MacOS
+        );
+        assert_eq!(
+            infer_platform_in(&["zip"], dir.path(), Some(Platform::Windows)).unwrap(),
+            Platform::Windows
+        );
+        assert_eq!(
+            infer_platform_in(&["zip"], dir.path(), Some(Platform::Linux)).unwrap(),
+            Platform::Linux
+        );
+        assert_eq!(
+            infer_platform_in(&["dmg"], dir.path(), Some(Platform::MacOS)).unwrap(),
+            Platform::MacOS
+        );
+        assert_eq!(
+            infer_platform_in(&["deb"], dir.path(), Some(Platform::Linux)).unwrap(),
+            Platform::Linux
+        );
+        assert_eq!(
+            infer_platform_in(&["exe"], dir.path(), Some(Platform::Windows)).unwrap(),
+            Platform::Windows
+        );
+        assert_eq!(
+            infer_platform_in(&["aab"], dir.path(), Some(Platform::Linux)).unwrap(),
+            Platform::Android
         );
     }
 

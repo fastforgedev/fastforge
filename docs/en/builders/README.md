@@ -9,7 +9,7 @@ Builders select a project's build tool, run the build command, and locate genera
 | Builder              | Platforms or targets                                  | Entry point                                                | Documentation                             |
 | -------------------- | ----------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------- |
 | Gradle Android       | Android APK, AAB                                      | `package` and `fastforgedev/actions/package` action                   | [Gradle](gradle.md)                       |
-| Gradle Multiplatform | Android, desktop, iOS framework                       | Library API (use workflow `run` steps from the CLI)        | [Gradle](gradle.md#multiplatform-builder) |
+| Gradle Multiplatform | Android APK/AAB, desktop (macOS/Windows/Linux), iOS framework/IPA | `package` and `fastforgedev/actions/package` action | [Gradle](gradle.md#multiplatform-builder) |
 | Xcode                | iOS IPA, macOS `.app`, plus Windows/Linux/Web/Android/HarmonyOS via CrossXcodeBuild | `package` and `fastforgedev/actions/package` action | [Xcode](xcode.md) |
 | .NET                 | Windows `dotnet publish` directory                    | `package` and `fastforgedev/actions/package` action                   | [.NET](dotnet.md)                         |
 | Cargo                | macOS `.app`, Windows/Linux staged desktop directory  | `package` and `fastforgedev/actions/package` action                   | [Cargo](cargo.md)                         |
@@ -28,11 +28,12 @@ Builders select a project's build tool, run the build command, and locate genera
 3. Go project (`go.mod` in project root or `mod-file` argument, without explicit Xcode/`.NET` `project`/`workspace` arguments) targeting `macos`, `windows`, or `linux`: select Go Builder.
 4. Electron project (`package.json` with an `electron` dependency, without explicit Xcode/`.NET` `project`/`workspace` arguments) targeting `macos`, `windows`, or `linux`: select Electron Builder.
 5. React Native project (`package.json` with a `react-native` dependency) targeting `android` or `ios`: select React Native Builder.
-6. Native `macos` or `ios` project: select Xcode Builder (Apple `xcodebuild`).
-7. Native Xcode project (`.xcodeproj` / `.xcworkspace` or Xcode build arguments) targeting `windows`, `linux`, `web`, `android`, or `ohos`: select Xcode Builder via CrossXcodeBuild (`crossswift/crossswift`).
-8. Native `android` project: select Gradle Builder.
-9. Native `windows` project: select .NET Builder.
-10. Any other unsupported platform/project combination: fail with an explicit error.
+6. Kotlin Multiplatform project (`kotlin("multiplatform")` / `org.jetbrains.compose` / `composeApp` module) targeting `android`, `macos`, `windows`, `linux`, or `ios`: select Gradle Multiplatform Builder.
+7. Native `macos` or `ios` project: select Xcode Builder (Apple `xcodebuild`).
+8. Native Xcode project (`.xcodeproj` / `.xcworkspace` or Xcode build arguments) targeting `windows`, `linux`, `web`, `android`, or `ohos`: select Xcode Builder via CrossXcodeBuild (`crossswift/crossswift`).
+9. Native `android` project: select Gradle Builder.
+10. Native `windows` project: select .NET Builder.
+11. Any other unsupported platform/project combination: fail with an explicit error.
 
 `fastforge build` does not route; it always uses Flutter Builder.
 
@@ -41,7 +42,7 @@ The current detection rules are intentionally simple. Run commands from the actu
 ## Choosing an Entry Point
 
 - Flutter projects: use `fastforge package` for distributable formats on every platform, or `fastforge build` for raw artifacts.
-- Native Android Gradle projects: use `fastforge package` or the workflow package action.
+- Native Android Gradle & Kotlin Multiplatform (Compose Multiplatform) projects: use `fastforge package --targets ...` directly or the workflow package action; see [Gradle Builder](gradle.md).
 - Native iOS / macOS Xcode projects: use the workflow package action and pass project arguments through `build-args`.
 - Native Windows .NET projects: use the workflow package action, or `fastforge package` with `--flutter-build-args project=...`; see [.NET Builder](dotnet.md).
 - Rust / Cargo desktop projects (Rune, GPUI, Iced, egui, Slint, Dioxus, etc.): use `fastforge package --targets ...` directly or the workflow package action; see [Cargo Builder](cargo.md).

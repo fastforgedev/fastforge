@@ -31,6 +31,8 @@ pub use crate::builder::go::{GoAppBuilder, GoProject};
 pub use crate::builder::gradle::{
     GradleAndroidAabBuilder, GradleAndroidApkBuilder, GradleAppBuilder, GradleKmpAndroidAabBuilder,
     GradleKmpAndroidApkBuilder, GradleKmpDesktopBuilder, GradleKmpIosFrameworkBuilder,
+    KmpAndroidMetadata, KmpAppBuilder, KmpProject, is_kmp_project, locate_and_stage_desktop_output,
+    resolve_gradle_task,
 };
 pub use crate::builder::react_native::{
     AndroidGradleMetadata, ReactNativeAppBuilder, ReactNativeProject, XcodeContainer,

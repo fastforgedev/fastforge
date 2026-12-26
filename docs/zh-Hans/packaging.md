@@ -29,7 +29,12 @@ fastforge package --platform macos --targets dmg,zip
 
 | 构建系统        | 适用项目          | 平台        | 格式                                                          |
 | --------------- | ----------------- | ----------- | ------------------------------------------------------------- |
-| Gradle          | 原生 Android      | Android     | `apk`、`aab`                                                  |
+| Gradle          | 原生 Android            | Android     | `apk`、`aab`                                            |
+| Gradle (KMP)    | Kotlin Multiplatform    | Android     | `apk`、`aab`                                            |
+| Gradle (KMP)    | Kotlin Multiplatform    | iOS         | `ipa`、`custom`                                         |
+| Gradle (KMP)    | Kotlin Multiplatform    | macOS       | `dmg`、`pkg`、`zip`、`tar.gz`、`custom`                 |
+| Gradle (KMP)    | Kotlin Multiplatform    | Windows     | `exe`、`msix`、`zip`、`tar.gz`、`direct`、`custom`      |
+| Gradle (KMP)    | Kotlin Multiplatform    | Linux       | `appimage`、`deb`、`rpm`、`pacman`、`flatpak`、`nix`、`zip`、`tar.gz`、`direct`、`custom` |
 | Xcode           | 原生 iOS          | iOS         | `ipa`                                                         |
 | Xcode           | 原生 macOS        | macOS       | `dmg`、`pkg`、`zip`、`tar.gz`、`custom`                                 |
 | .NET            | 原生 Windows      | Windows     | `exe`、`msix`、`zip`、`tar.gz`、`direct`、`custom`                      |

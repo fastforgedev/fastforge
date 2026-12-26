@@ -1,0 +1,8 @@
+project:
+  display_name: KmpApp
+  description: Fastforge Kotlin Multiplatform (Compose Multiplatform) packaging fixture
+  homepage: https://fastforge.dev
+  app_id: dev.fastforge.kmp-app
+  package_name: kmp-app
+  license: MIT
+  maintainer: Fastforge <ci@fastforge.dev>

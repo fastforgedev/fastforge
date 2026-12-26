@@ -7,8 +7,8 @@ use fastforge_engine::builder::{
     AppBuilder, BuildConfig, BuildError, BuildResult, CargoAppBuilder, CrossXcodeAppBuilder,
     CrossXcodeBuilder, CrossXcodeProjectMetadata, DesktopAppMeta, DotnetAppBuilder, DotnetProject,
     ElectronAppBuilder, FlutterAppBuilder, GoAppBuilder, GradleAppBuilder, IOSXcodeAppBuilder,
-    MacOSXcodeAppBuilder, Platform, ReactNativeAppBuilder, is_electron_project,
-    is_react_native_project,
+    KmpAppBuilder, MacOSXcodeAppBuilder, Platform, ReactNativeAppBuilder, is_electron_project,
+    is_kmp_project, is_react_native_project,
 };
 use fastforge_engine::packager::{
     AndroidAabPackager, AndroidApkPackager, AppPackager, AppxManifest, CustomPackager,
@@ -476,11 +476,11 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
     if !is_flutter_project() {
         let mut base_build_args = request.build_arguments.clone();
         if request.skip_build {
-            if is_electron_project_args(&base_build_args) {
+            if is_electron_project_args(&base_build_args) || is_kmp_project_args(&base_build_args) {
                 base_build_args.insert("skip-build".to_string(), Value::Bool(true));
             } else {
                 return Err(anyhow!(
-                    "--skip-build is only supported for Flutter and Electron projects"
+                    "--skip-build is only supported for Flutter, Electron, and Kotlin Multiplatform projects"
                 ));
             }
         }
@@ -1778,6 +1778,17 @@ fn package_native_artifact_with_cache(
                     artifact_name,
                     hooks,
                 )
+            } else if is_kmp_desktop_project_args(&build_args) {
+                log::info!("Detected Kotlin Multiplatform project for macOS");
+                package_kmp_desktop_artifact(
+                    "macos",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
             } else {
                 log::info!("Detected native macOS Xcode project");
                 package_native_macos_artifact(
@@ -1794,6 +1805,16 @@ fn package_native_artifact_with_cache(
             if is_react_native_project_args(&build_args) {
                 log::info!("Detected React Native project for iOS");
                 package_react_native_ios_artifact(
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else if is_kmp_project_args(&build_args) {
+                log::info!("Detected Kotlin Multiplatform project for iOS");
+                package_kmp_ios_artifact(
                     target,
                     build_args,
                     environment,
@@ -1829,6 +1850,16 @@ fn package_native_artifact_with_cache(
             } else if is_react_native_project_args(&build_args) {
                 log::info!("Detected React Native project for Android");
                 package_react_native_android_artifact(
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else if is_kmp_project_args(&build_args) {
+                log::info!("Detected Kotlin Multiplatform project for Android");
+                package_kmp_android_artifact(
                     target,
                     build_args,
                     environment,
@@ -1886,6 +1917,17 @@ fn package_native_artifact_with_cache(
             } else if is_electron_project_args(&build_args) {
                 log::info!("Detected Electron project for Windows");
                 package_electron_artifact(
+                    "windows",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
+            } else if is_kmp_desktop_project_args(&build_args) {
+                log::info!("Detected Kotlin Multiplatform project for Windows");
+                package_kmp_desktop_artifact(
                     "windows",
                     target,
                     build_args,
@@ -1957,9 +1999,20 @@ fn package_native_artifact_with_cache(
                     artifact_name,
                     hooks,
                 )
+            } else if parsed == Platform::Linux && is_kmp_desktop_project_args(&build_args) {
+                log::info!("Detected Kotlin Multiplatform project for Linux");
+                package_kmp_desktop_artifact(
+                    "linux",
+                    target,
+                    build_args,
+                    environment,
+                    output,
+                    artifact_name,
+                    hooks,
+                )
             } else {
                 Err(anyhow!(
-                    "No supported project found for `{}`: expected a Flutter, Cargo/Go/Electron (desktop), or Xcode (CrossXcodeBuild) project.",
+                    "No supported project found for `{}`: expected a Flutter, Kotlin Multiplatform (Gradle), Cargo/Go/Electron (desktop), or Xcode (CrossXcodeBuild) project.",
                     platform_str
                 ))
             }
@@ -2016,6 +2069,24 @@ pub fn is_electron_project_args(build_args: &Map<String, Value>) -> bool {
         })
         .unwrap_or_else(|| PathBuf::from("."));
     is_electron_project(&dir)
+}
+
+/// Whether the current directory is a Kotlin Multiplatform (Gradle) project.
+pub fn is_kmp_project_args(_build_args: &Map<String, Value>) -> bool {
+    is_kmp_project(Path::new("."))
+}
+
+/// Whether the current directory is a Kotlin Multiplatform desktop project and
+/// the caller did not explicitly pass an Xcode or .NET `project`/`workspace`
+/// argument (without KMP `module`/`task`).
+fn is_kmp_desktop_project_args(build_args: &Map<String, Value>) -> bool {
+    if (build_args.contains_key("project") || build_args.contains_key("workspace"))
+        && !build_args.contains_key("module")
+        && !build_args.contains_key("task")
+    {
+        return false;
+    }
+    is_kmp_project(Path::new("."))
 }
 
 /// Whether the current project (or explicit `package-json` argument) is a
@@ -2171,6 +2242,210 @@ pub fn package_electron_artifact(
             Ok((build, project.desktop_meta()))
         },
     )
+}
+
+/// Package a Kotlin Multiplatform (Compose Multiplatform) desktop application
+/// into the specified format for macOS, Windows, or Linux.
+#[allow(clippy::too_many_arguments)]
+pub fn package_kmp_desktop_artifact(
+    platform_str: &str,
+    target: &str,
+    build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+) -> Result<Vec<PathBuf>> {
+    package_staged_desktop_artifact(
+        platform_str,
+        target,
+        environment,
+        output,
+        artifact_name,
+        hooks,
+        |platform, env| {
+            KmpAppBuilder
+                .build_desktop(platform, build_args, Some(env))
+                .map_err(|e| anyhow!("KMP desktop build failed: {}", e))
+        },
+    )
+}
+
+/// Package a Kotlin Multiplatform Android application (`apk` or `aab`).
+#[allow(clippy::too_many_arguments)]
+pub fn package_kmp_android_artifact(
+    target: &str,
+    build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+) -> Result<Vec<PathBuf>> {
+    if target != "aab" && target != "apk" {
+        return Err(anyhow!(
+            "Kotlin Multiplatform Android packaging only supports 'aab' and 'apk' targets, got '{}'",
+            target
+        ));
+    }
+
+    let packager = android_packager(target)?;
+    if !packager.is_supported_on_current_platform() {
+        return Err(anyhow!(
+            "Packager '{}' is not supported on the current platform",
+            target
+        ));
+    }
+
+    let flavor = build_args
+        .get("flavor")
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
+    let build_mode = BuildConfig::new(build_args.clone())
+        .mode()
+        .as_str()
+        .to_string();
+
+    let (build, _project, metadata) = KmpAppBuilder
+        .build_android(target, build_args, Some(environment.clone()))
+        .map_err(|e| anyhow!("KMP Android build failed: {}", e))?;
+    print_build_result(&build)?;
+
+    let app_version = format!("{}+{}", metadata.version_name, metadata.version_code);
+    let package_config = PackageConfig {
+        app_name: metadata.application_id.clone(),
+        app_binary_name: metadata.application_id,
+        app_version,
+        build_mode,
+        platform: Platform::Android,
+        flavor,
+        channel: None,
+        artifact_name,
+        package_format: target.to_string(),
+        is_installer: false,
+        build_output_dir: build.output_directory,
+        build_output_files: build.output_files,
+        output_dir: PathBuf::from(output),
+        packaging_root: None,
+        environment: environment.clone(),
+    };
+
+    package_with_hooks(packager.as_ref(), &package_config, hooks, environment)
+}
+
+/// Package a Kotlin Multiplatform iOS application (`ipa` or `custom`).
+///
+/// Assembles the KMP iOS XCFramework via `GradleKmpIosFrameworkBuilder`
+/// (unless `skip-framework` is set), then archives and exports the iOS Xcode
+/// host project (`iosApp/*.xcworkspace` / `*.xcodeproj` or explicit
+/// `workspace`/`project` build args) into an IPA.
+#[allow(clippy::too_many_arguments)]
+pub fn package_kmp_ios_artifact(
+    target: &str,
+    mut build_args: Map<String, Value>,
+    environment: HashMap<String, String>,
+    output: &str,
+    artifact_name: Option<String>,
+    hooks: Option<&HashMap<String, serde_yaml::Value>>,
+) -> Result<Vec<PathBuf>> {
+    let packager = resolve_packager(
+        Platform::IOS,
+        target,
+        &default_packaging_root(Platform::IOS),
+    )?;
+    if !packager.is_supported_on_current_platform() {
+        return Err(anyhow!(
+            "Packager '{}' is not supported on the current platform",
+            target
+        ));
+    }
+
+    let skip_framework = build_args.get("skip-framework").is_some_and(|v| match v {
+        Value::Bool(b) => *b,
+        Value::String(s) => s.eq_ignore_ascii_case("true"),
+        _ => false,
+    });
+
+    let mut detected_project = None;
+    if !skip_framework || target == "custom" {
+        let (framework_build, project) = KmpAppBuilder
+            .build_ios_framework(build_args.clone(), Some(environment.clone()))
+            .map_err(|e| anyhow!("KMP iOS framework build failed: {}", e))?;
+        print_build_result(&framework_build)?;
+        if target == "custom" {
+            let package_config = PackageConfig {
+                app_name: project.root_name.clone(),
+                app_binary_name: project.root_name,
+                app_version: "1.0.0+1".to_string(),
+                build_mode: framework_build.config.mode().as_str().to_string(),
+                platform: Platform::IOS,
+                flavor: None,
+                channel: None,
+                artifact_name,
+                package_format: target.to_string(),
+                is_installer: false,
+                build_output_dir: framework_build.output_directory,
+                build_output_files: framework_build.output_files,
+                output_dir: PathBuf::from(output),
+                packaging_root: None,
+                environment: environment.clone(),
+            };
+            return package_with_hooks(packager.as_ref(), &package_config, hooks, environment);
+        }
+        detected_project = Some(project);
+    }
+
+    // If caller did not specify `workspace` or `project`, auto-discover the
+    // KMP iOS Xcode project under `iosApp/` (or `ios/`).
+    if !build_args.contains_key("workspace") && !build_args.contains_key("project") {
+        let ios_dir = detected_project
+            .and_then(|p| p.ios_app_dir)
+            .or_else(|| {
+                fastforge_engine::builder::KmpProject::detect(Path::new("."))
+                    .ok()
+                    .and_then(|p| p.ios_app_dir)
+            })
+            .ok_or_else(|| {
+                anyhow!(
+                    "KMP iOS `ipa` packaging requires an Xcode host project in `iosApp/` (or explicit `workspace`/`project` in build-args)."
+                )
+            })?;
+        if let Some((key, container)) = discover_xcode_container_in(&ios_dir) {
+            build_args.insert(
+                key.to_string(),
+                Value::String(container.to_string_lossy().into_owned()),
+            );
+        }
+    }
+
+    package_native_ios_artifact(
+        target,
+        build_args,
+        environment,
+        output,
+        artifact_name,
+        hooks,
+    )
+}
+
+fn discover_xcode_container_in(dir: &Path) -> Option<(&'static str, PathBuf)> {
+    let mut workspaces = Vec::new();
+    let mut projects = Vec::new();
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            if ext.eq_ignore_ascii_case("xcworkspace") {
+                workspaces.push(path);
+            } else if ext.eq_ignore_ascii_case("xcodeproj") {
+                projects.push(path);
+            }
+        }
+    }
+    workspaces.sort();
+    projects.sort();
+    if let Some(ws) = workspaces.into_iter().next() {
+        return Some(("workspace", ws));
+    }
+    projects.into_iter().next().map(|p| ("project", p))
 }
 
 /// Package a React Native Android application (`apk` or `aab`).
@@ -2856,5 +3131,25 @@ mod tests {
             Platform::Android,
             gradle_dir.path()
         ));
+    }
+
+    #[test]
+    fn discovers_kmp_ios_xcode_container_preferring_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(discover_xcode_container_in(dir.path()).is_none());
+
+        let proj = dir.path().join("iosApp.xcodeproj");
+        std::fs::create_dir(&proj).unwrap();
+        assert_eq!(
+            discover_xcode_container_in(dir.path()),
+            Some(("project", proj))
+        );
+
+        let ws = dir.path().join("iosApp.xcworkspace");
+        std::fs::create_dir(&ws).unwrap();
+        assert_eq!(
+            discover_xcode_container_in(dir.path()),
+            Some(("workspace", ws))
+        );
     }
 }

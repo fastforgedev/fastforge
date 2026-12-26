@@ -1,0 +1,57 @@
+name: Kotlin Multiplatform Package
+
+on:
+  workflow_dispatch:
+
+jobs:
+  android:
+    name: Android APK & AAB
+    steps:
+      - name: Package Android APK
+        uses: fastforgedev/actions/package
+        with:
+          platform: android
+          target: apk
+          output: dist/
+          build-args: '{"module":"composeApp"}'
+
+      - name: Package Android AAB
+        uses: fastforgedev/actions/package
+        with:
+          platform: android
+          target: aab
+          output: dist/
+          build-args: '{"module":"composeApp"}'
+
+  macos:
+    name: macOS DMG
+    steps:
+      - name: Package macOS DMG
+        uses: fastforgedev/actions/package
+        with:
+          platform: macos
+          target: dmg
+          output: dist/
+          build-args: '{"module":"composeApp","task":"createDistributable"}'
+
+  windows:
+    name: Windows EXE
+    steps:
+      - name: Package Windows EXE
+        uses: fastforgedev/actions/package
+        with:
+          platform: windows
+          target: exe
+          output: dist/
+          build-args: '{"module":"composeApp","task":"createDistributable"}'
+
+  linux:
+    name: Linux DEB
+    steps:
+      - name: Package Linux DEB
+        uses: fastforgedev/actions/package
+        with:
+          platform: linux
+          target: deb
+          output: dist/
+          build-args: '{"module":"composeApp","task":"createDistributable"}'
