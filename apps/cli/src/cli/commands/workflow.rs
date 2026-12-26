@@ -636,6 +636,17 @@ impl Action for FastforgePackageAction {
         if let Some(bt) = &build_target {
             build_args.insert("target".to_string(), Value::String(bt.clone()));
         }
+        for key in ["module", "task"] {
+            if let Some(val) = ctx
+                .inputs
+                .get(key)
+                .map(String::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                build_args.insert(key.to_string(), Value::String(val.to_string()));
+            }
+        }
 
         // Resolve hooks from inputs
         let hooks: Option<HashMap<String, serde_yaml::Value>> = {

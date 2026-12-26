@@ -30,6 +30,11 @@ Routing depends on `pubspec.yaml` in the project root and the platform:
 | Build system    | Project type            | Platform    | Formats                                                 |
 | --------------- | ----------------------- | ----------- | ------------------------------------------------------- |
 | Gradle          | Native Android          | Android     | `apk`, `aab`                                            |
+| Gradle (KMP)    | Kotlin Multiplatform    | Android     | `apk`, `aab`                                            |
+| Gradle (KMP)    | Kotlin Multiplatform    | iOS         | `ipa`, `custom`                                         |
+| Gradle (KMP)    | Kotlin Multiplatform    | macOS       | `dmg`, `pkg`, `zip`, `tar.gz`, `custom`                 |
+| Gradle (KMP)    | Kotlin Multiplatform    | Windows     | `exe`, `msix`, `zip`, `tar.gz`, `direct`, `custom`      |
+| Gradle (KMP)    | Kotlin Multiplatform    | Linux       | `appimage`, `deb`, `rpm`, `pacman`, `flatpak`, `nix`, `zip`, `tar.gz`, `direct`, `custom` |
 | Xcode           | Native iOS              | iOS         | `ipa`                                                   |
 | Xcode           | Native macOS            | macOS       | `dmg`, `pkg`, `zip`, `tar.gz`, `custom`                           |
 | .NET            | Native Windows          | Windows     | `exe`, `msix`, `zip`, `tar.gz`, `direct`, `custom`                |

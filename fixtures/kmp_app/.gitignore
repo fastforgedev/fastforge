@@ -1,0 +1,5 @@
+.gradle/
+build/
+composeApp/build/
+dist/
+local.properties

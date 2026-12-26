@@ -1,7 +1,13 @@
+pub mod kmp;
+
 use fastforge_core::{AppBuilder, BuildConfig, BuildError, BuildResult, Platform};
 use glob::glob;
 use std::collections::HashMap;
 use std::path::PathBuf;
+
+pub use kmp::{
+    KmpAndroidMetadata, KmpAppBuilder, KmpProject, is_kmp_project, locate_and_stage_desktop_output,
+};
 
 // ─── Builder structs ────────────────────────────────────────────────────────
 
@@ -58,6 +64,99 @@ fn capitalise(s: &str) -> String {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
         None => String::new(),
     }
+}
+
+/// Normalizes a Gradle module specifier into Gradle colon notation without a
+/// leading colon (e.g. `":composeApp"` -> `"composeApp"`,
+/// `":apps:composeApp"` / `"apps/composeApp"` -> `"apps:composeApp"`).
+pub(crate) fn module_gradle_path(raw: &str) -> Option<String> {
+    let trimmed = raw
+        .trim()
+        .trim_matches(|c| matches!(c, ':' | '/' | '\\'))
+        .replace(['/', '\\'], ":");
+    let normalized: Vec<&str> = trimmed.split(':').filter(|s| !s.is_empty()).collect();
+    (!normalized.is_empty()).then(|| normalized.join(":"))
+}
+
+/// Normalizes a Gradle module specifier into a relative filesystem path
+/// (e.g. `":composeApp"` -> `"composeApp"`,
+/// `":apps:composeApp"` -> `"apps/composeApp"`).
+pub(crate) fn module_fs_path(raw: &str) -> Option<String> {
+    let trimmed = raw
+        .trim()
+        .trim_matches(|c| matches!(c, ':' | '/' | '\\'))
+        .replace([':', '\\'], "/");
+    let normalized: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
+    (!normalized.is_empty()).then(|| normalized.join("/"))
+}
+
+fn config_module_fs_path<'a>(config: &'a BuildConfig, default: &'a str) -> String {
+    config
+        .arguments
+        .get("module")
+        .and_then(|v| v.as_str())
+        .and_then(module_fs_path)
+        .unwrap_or_else(|| default.to_string())
+}
+
+/// Resolves the Gradle task to invoke for `(platform, target, config)`.
+///
+/// An explicit `task` argument always takes precedence (prefixed with `:<module>:`
+/// when `module` is set and `task` does not already start with `:`).
+pub fn resolve_gradle_task(
+    platform: &str,
+    target: Option<&str>,
+    config: &BuildConfig,
+    default_subcommand: &str,
+) -> String {
+    let module = config
+        .arguments
+        .get("module")
+        .and_then(|v| v.as_str())
+        .and_then(module_gradle_path);
+
+    if let Some(custom_task) = config
+        .arguments
+        .get("task")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if custom_task.starts_with(':') {
+            return custom_task.to_string();
+        }
+        return match module.as_deref() {
+            Some(m) => format!(":{m}:{custom_task}"),
+            None => custom_task.to_string(),
+        };
+    }
+
+    if platform.contains("android") || target.is_some_and(|t| t.contains("android")) {
+        let assemble = target.is_none_or(|t| t.contains("apk"));
+        android_gradle_task(config, assemble, module.as_deref())
+    } else {
+        match module.as_deref() {
+            Some(m) => format!(":{m}:{default_subcommand}"),
+            None => default_subcommand.to_string(),
+        }
+    }
+}
+
+/// Collects `-P` (`gradle-property`) and `-D` (`system-property`) flags from
+/// `config.arguments`.
+pub fn collect_gradle_extra_args(config: &BuildConfig) -> Vec<String> {
+    let mut extra_args: Vec<String> = Vec::new();
+    if let Some(serde_json::Value::Object(props)) = config.arguments.get("gradle-property") {
+        for (k, v) in props {
+            extra_args.push(format!("-P{}={}", k, v.as_str().unwrap_or(&v.to_string())));
+        }
+    }
+    if let Some(serde_json::Value::Object(props)) = config.arguments.get("system-property") {
+        for (k, v) in props {
+            extra_args.push(format!("-D{}={}", k, v.as_str().unwrap_or(&v.to_string())));
+        }
+    }
+    extra_args
 }
 
 /// Builds the Gradle task name for assembling / bundling an Android variant.
@@ -251,13 +350,7 @@ impl AppBuilder for GradleKmpAndroidApkBuilder {
         config: &BuildConfig,
         _environment: Option<&HashMap<String, String>>,
     ) -> Result<(PathBuf, Vec<PathBuf>), BuildError> {
-        // KMP Android module typically outputs to composeApp/build/outputs/apk/
-        // or androidApp/build/outputs/apk/ – we search both.
-        let module = config
-            .arguments
-            .get("module")
-            .and_then(|v| v.as_str())
-            .unwrap_or("composeApp");
+        let module = config_module_fs_path(config, "composeApp");
 
         let output_directory = PathBuf::from(format!("{}/build/outputs/apk", module));
         let pattern = if let Some(flavor) = config.flavor() {
@@ -333,11 +426,7 @@ impl AppBuilder for GradleKmpAndroidAabBuilder {
         config: &BuildConfig,
         _environment: Option<&HashMap<String, String>>,
     ) -> Result<(PathBuf, Vec<PathBuf>), BuildError> {
-        let module = config
-            .arguments
-            .get("module")
-            .and_then(|v| v.as_str())
-            .unwrap_or("composeApp");
+        let module = config_module_fs_path(config, "composeApp");
 
         let output_directory = if let Some(flavor) = config.flavor() {
             PathBuf::from(format!(
@@ -420,11 +509,7 @@ impl AppBuilder for GradleKmpDesktopBuilder {
         config: &BuildConfig,
         _environment: Option<&HashMap<String, String>>,
     ) -> Result<(PathBuf, Vec<PathBuf>), BuildError> {
-        let module = config
-            .arguments
-            .get("module")
-            .and_then(|v| v.as_str())
-            .unwrap_or("composeApp");
+        let module = config_module_fs_path(config, "composeApp");
 
         // Compose Desktop distributes to <module>/build/compose/binaries/main/
         // with sub-directories per package type (dmg, msi, deb, rpm, …).
@@ -509,11 +594,7 @@ impl AppBuilder for GradleKmpIosFrameworkBuilder {
         config: &BuildConfig,
         _environment: Option<&HashMap<String, String>>,
     ) -> Result<(PathBuf, Vec<PathBuf>), BuildError> {
-        let module = config
-            .arguments
-            .get("module")
-            .and_then(|v| v.as_str())
-            .unwrap_or("shared");
+        let module = config_module_fs_path(config, "shared");
 
         let build_type = gradle_build_type(config);
 
@@ -665,43 +746,8 @@ impl GradleAppBuilder {
         let config = BuildConfig::new(arguments);
         builder.validate_arguments(&config)?;
 
-        // Derive the Gradle task from the module + build type stored in config.
-        let module = config
-            .arguments
-            .get("module")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string());
-
-        // Use android_gradle_task only for Android targets; other targets use
-        // the fixed `build_subcommand`.
-        let task = if platform.contains("android")
-            || target.map(|t| t.contains("android")).unwrap_or(false)
-        {
-            let assemble = target.map(|t| t.contains("apk")).unwrap_or(true);
-            android_gradle_task(&config, assemble, module.as_deref())
-        } else {
-            // For desktop / iOS-framework targets, prefix with the module path
-            // when specified.
-            match module.as_deref() {
-                Some(m) => format!(":{}:{}", m, builder.build_subcommand()),
-                None => builder.build_subcommand().to_string(),
-            }
-        };
-
-        // Collect any extra Gradle properties passed as `--gradle-property`
-        // arguments (stored as a JSON object in the `gradle-property` key).
-        let mut extra_args: Vec<String> = Vec::new();
-        if let Some(serde_json::Value::Object(props)) = config.arguments.get("gradle-property") {
-            for (k, v) in props {
-                extra_args.push(format!("-P{}={}", k, v.as_str().unwrap_or(&v.to_string())));
-            }
-        }
-        // Support passing arbitrary Gradle system-property overrides.
-        if let Some(serde_json::Value::Object(props)) = config.arguments.get("system-property") {
-            for (k, v) in props {
-                extra_args.push(format!("-D{}={}", k, v.as_str().unwrap_or(&v.to_string())));
-            }
-        }
+        let task = resolve_gradle_task(platform, target, &config, builder.build_subcommand());
+        let extra_args = collect_gradle_extra_args(&config);
 
         let start = std::time::Instant::now();
         let exit_code = GradleAppBuilder::run_gradle(&task, &extra_args, environment.as_ref())?;
@@ -944,5 +990,99 @@ mod tests {
     #[test]
     fn ios_framework_not_supported_off_macos() {
         assert!(!GradleKmpIosFrameworkBuilder.is_supported_on_current_platform());
+    }
+
+    #[test]
+    fn resolve_gradle_task_supports_module_and_custom_task() {
+        let cfg = make_config(&[("module", Value::String("composeApp".into()))]);
+        assert_eq!(
+            resolve_gradle_task("gradle-kmp", Some("android-aab"), &cfg, "bundleRelease"),
+            ":composeApp:bundleRelease"
+        );
+        assert_eq!(
+            resolve_gradle_task("gradle-kmp", Some("desktop"), &cfg, "createDistributable"),
+            ":composeApp:createDistributable"
+        );
+
+        let custom = make_config(&[
+            ("module", Value::String(":composeApp".into())),
+            ("task", Value::String("createReleaseDistributable".into())),
+        ]);
+        assert_eq!(
+            resolve_gradle_task(
+                "gradle-kmp",
+                Some("desktop"),
+                &custom,
+                "createDistributable"
+            ),
+            ":composeApp:createReleaseDistributable"
+        );
+
+        let qualified = make_config(&[
+            ("module", Value::String("ignored".into())),
+            (
+                "task",
+                Value::String(":desktopApp:packageDistributionForCurrentOS".into()),
+            ),
+        ]);
+        assert_eq!(
+            resolve_gradle_task(
+                "gradle-kmp",
+                Some("desktop"),
+                &qualified,
+                "createDistributable"
+            ),
+            ":desktopApp:packageDistributionForCurrentOS"
+        );
+
+        // Nested module paths work in both Gradle task notation (`:`) and
+        // filesystem artifact discovery (`/`).
+        let nested_colon = make_config(&[("module", Value::String(":apps:composeApp".into()))]);
+        assert_eq!(
+            resolve_gradle_task(
+                "gradle-kmp",
+                Some("android-apk"),
+                &nested_colon,
+                "assembleRelease"
+            ),
+            ":apps:composeApp:assembleRelease"
+        );
+        let (apk_dir, _) = GradleKmpAndroidApkBuilder
+            .resolve_output_files(&nested_colon, None)
+            .unwrap();
+        assert_eq!(
+            apk_dir.to_string_lossy(),
+            "apps/composeApp/build/outputs/apk"
+        );
+        let (aab_dir, _) = GradleKmpAndroidAabBuilder
+            .resolve_output_files(&nested_colon, None)
+            .unwrap();
+        assert_eq!(
+            aab_dir.to_string_lossy(),
+            "apps/composeApp/build/outputs/bundle/release"
+        );
+        let (ios_dir, _) = GradleKmpIosFrameworkBuilder
+            .resolve_output_files(&nested_colon, None)
+            .unwrap();
+        assert_eq!(
+            ios_dir.to_string_lossy(),
+            "apps/composeApp/build/XCFrameworks/Release"
+        );
+
+        let nested_slash = make_config(&[("module", Value::String("apps/composeApp".into()))]);
+        assert_eq!(
+            resolve_gradle_task(
+                "gradle-kmp",
+                Some("desktop"),
+                &nested_slash,
+                "createDistributable"
+            ),
+            ":apps:composeApp:createDistributable"
+        );
+        let leading_colon = make_config(&[("module", Value::String(":composeApp".into()))]);
+        let (apk_dir, _) = GradleKmpAndroidApkBuilder
+            .resolve_output_files(&leading_colon, None)
+            .unwrap();
+        assert_eq!(apk_dir.to_string_lossy(), "composeApp/build/outputs/apk");
     }
 }
