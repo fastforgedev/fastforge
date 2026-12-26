@@ -18,6 +18,7 @@ import {
 } from '@dazzlabs/dazzui'
 import {
   AlertCircleIcon,
+  BookOpenIcon,
   CheckCircle2Icon,
   RefreshCwIcon,
   Settings2Icon,
@@ -175,19 +176,34 @@ function StoresWorkbenchPage() {
         actions={
           <ActionBar>
             {detail ? (
-              <Button
-                size="small"
-                variant="filled"
-                disabled={verifying || loadingDetail}
-                onClick={() => void handleVerify()}
-              >
-                {verifying ? (
-                  <Spinner size="small" />
-                ) : (
-                  <CheckCircle2Icon size={13} />
-                )}
-                {verifying ? t('Verifying…') : t('Verify connection')}
-              </Button>
+              <>
+                <Button
+                  size="small"
+                  variant="filled"
+                  onClick={() =>
+                    void navigate({
+                      to: '/p/$projectId/stores/$storeId/catalog',
+                      params: { projectId: project.id, storeId: detail.id },
+                    })
+                  }
+                >
+                  <BookOpenIcon size={13} />
+                  {t('Catalog Editor')}
+                </Button>
+                <Button
+                  size="small"
+                  variant="normal"
+                  disabled={verifying || loadingDetail}
+                  onClick={() => void handleVerify()}
+                >
+                  {verifying ? (
+                    <Spinner size="small" />
+                  ) : (
+                    <CheckCircle2Icon size={13} />
+                  )}
+                  {verifying ? t('Verifying…') : t('Verify connection')}
+                </Button>
+              </>
             ) : null}
             <Button
               size="small"
