@@ -3,9 +3,9 @@ use clap::Args;
 use fastforge_engine::publisher::{
     AppGalleryPublisher, AppPublisher, AppStorePublisher, AptRepoPublisher, AurPublisher,
     CosPublisher, CustomPublisher, FirPublisher, FirebaseHostingPublisher, FirebasePublisher,
-    GitHubPublisher, GiteaPublisher, MicrosoftStorePublisher, MinioPublisher, OssPublisher,
-    PacmanRepoPublisher, PgyerPublisher, PlayStorePublisher, PublishConfig,
-    PublishProgressCallback, QiniuPublisher, S3Publisher, VercelPublisher,
+    GitHubPublisher, GiteaPublisher, HomebrewCaskPublisher, MicrosoftStorePublisher,
+    MinioPublisher, OssPublisher, PacmanRepoPublisher, PgyerPublisher, PlayStorePublisher,
+    PublishConfig, PublishProgressCallback, QiniuPublisher, S3Publisher, VercelPublisher,
 };
 use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
@@ -28,7 +28,7 @@ pub struct PublishArgs {
         short,
         long = "targets",
         alias = "target",
-        value_name = "appgallery,appstore,fir,firebase,gitea,github,msstore,playstore,pgyer,qiniu,vercel"
+        value_name = "appgallery,appstore,fir,firebase,gitea,github,homebrew-cask,msstore,playstore,pgyer,qiniu,vercel"
     )]
     pub targets: Option<String>,
     /// The version of the app
@@ -112,6 +112,54 @@ pub struct ProviderArgs {
         help_heading = "github"
     )]
     pub github_release_prerelease: String,
+
+    /// Target Homebrew Tap GitHub repository, format: <owner>/<repo> (e.g., owner/homebrew-tap)
+    #[arg(long = "homebrew-cask-tap", help_heading = "homebrew-cask")]
+    pub homebrew_cask_tap: Option<String>,
+    /// Cask token (e.g., my-app -> Casks/my-app.rb)
+    #[arg(long = "homebrew-cask-token", help_heading = "homebrew-cask")]
+    pub homebrew_cask_token: Option<String>,
+    /// Public download URL of the macOS artifact (.dmg, .zip, .pkg, .tar.gz)
+    #[arg(long = "homebrew-cask-download-url", help_heading = "homebrew-cask")]
+    pub homebrew_cask_download_url: Option<String>,
+    /// Display name for the Cask `name` stanza
+    #[arg(long = "homebrew-cask-name", help_heading = "homebrew-cask")]
+    pub homebrew_cask_name: Option<String>,
+    /// Short one-line description for the Cask `desc` stanza
+    #[arg(long = "homebrew-cask-desc", help_heading = "homebrew-cask")]
+    pub homebrew_cask_desc: Option<String>,
+    /// Application homepage URL for the Cask `homepage` stanza
+    #[arg(long = "homebrew-cask-homepage", help_heading = "homebrew-cask")]
+    pub homebrew_cask_homepage: Option<String>,
+    /// Application bundle name for the `app` stanza (e.g., MyApp.app)
+    #[arg(long = "homebrew-cask-app", help_heading = "homebrew-cask")]
+    pub homebrew_cask_app: Option<String>,
+    /// Installer package name for the `pkg` stanza (e.g., MyApp.pkg)
+    #[arg(long = "homebrew-cask-pkg", help_heading = "homebrew-cask")]
+    pub homebrew_cask_pkg: Option<String>,
+    /// Target branch in the Tap repository
+    #[arg(long = "homebrew-cask-branch", help_heading = "homebrew-cask")]
+    pub homebrew_cask_branch: Option<String>,
+    /// Directory inside the Tap repository for cask files (default: Casks)
+    #[arg(long = "homebrew-cask-directory", help_heading = "homebrew-cask")]
+    pub homebrew_cask_directory: Option<String>,
+    /// Open a pull request instead of committing directly to the Tap branch
+    #[arg(
+        long = "homebrew-cask-create-pr",
+        value_name = "true|false",
+        help_heading = "homebrew-cask"
+    )]
+    pub homebrew_cask_create_pr: Option<String>,
+    /// Git remote URL of the Tap repository (uses git CLI instead of GitHub API)
+    #[arg(long = "homebrew-cask-git-url", help_heading = "homebrew-cask")]
+    pub homebrew_cask_git_url: Option<String>,
+    /// Set to false to write/commit locally without pushing
+    #[arg(
+        long = "homebrew-cask-push",
+        value_name = "true|false",
+        help_heading = "homebrew-cask"
+    )]
+    pub homebrew_cask_push: Option<String>,
 
     #[arg(long = "minio-endpoint", help_heading = "minio")]
     pub minio_endpoint: Option<String>,
@@ -261,6 +309,31 @@ impl ProviderArgs {
                 "github-release-prerelease",
                 Some(&self.github_release_prerelease),
             ),
+            ("homebrew-cask-tap", self.homebrew_cask_tap.as_ref()),
+            ("homebrew-cask-token", self.homebrew_cask_token.as_ref()),
+            (
+                "homebrew-cask-download-url",
+                self.homebrew_cask_download_url.as_ref(),
+            ),
+            ("homebrew-cask-name", self.homebrew_cask_name.as_ref()),
+            ("homebrew-cask-desc", self.homebrew_cask_desc.as_ref()),
+            (
+                "homebrew-cask-homepage",
+                self.homebrew_cask_homepage.as_ref(),
+            ),
+            ("homebrew-cask-app", self.homebrew_cask_app.as_ref()),
+            ("homebrew-cask-pkg", self.homebrew_cask_pkg.as_ref()),
+            ("homebrew-cask-branch", self.homebrew_cask_branch.as_ref()),
+            (
+                "homebrew-cask-directory",
+                self.homebrew_cask_directory.as_ref(),
+            ),
+            (
+                "homebrew-cask-create-pr",
+                self.homebrew_cask_create_pr.as_ref(),
+            ),
+            ("homebrew-cask-git-url", self.homebrew_cask_git_url.as_ref()),
+            ("homebrew-cask-push", self.homebrew_cask_push.as_ref()),
             ("minio-endpoint", self.minio_endpoint.as_ref()),
             ("minio-access-key", self.minio_access_key.as_ref()),
             ("minio-secret-key", self.minio_secret_key.as_ref()),
@@ -472,6 +545,7 @@ pub fn publish_artifact_with_env(
         "firebase-hosting" => FirebaseHostingPublisher::new().publish(publish_config, progress),
         "github" => GitHubPublisher::new().publish(publish_config, progress),
         "gitea" => GiteaPublisher::new().publish(publish_config, progress),
+        "homebrew-cask" => HomebrewCaskPublisher::new().publish(publish_config, progress),
         "appstore" => AppStorePublisher::new().publish(publish_config, progress),
         "appgallery" => AppGalleryPublisher::new().publish(publish_config, progress),
         "msstore" => MicrosoftStorePublisher::new().publish(publish_config, progress),
@@ -483,7 +557,7 @@ pub fn publish_artifact_with_env(
         "aur" => AurPublisher::new().publish(publish_config, progress),
         "custom" => CustomPublisher::new().publish(publish_config, progress),
         _ => Err(fastforge_engine::publisher::PublishError::General(format!(
-            "Unsupported publish target: `{}`. Currently supported: s3, minio, qiniu, oss, cos, fir, firebase, firebase-hosting, github, gitea, appstore, appgallery, msstore, playstore, pgyer, vercel, apt-repo, pacman-repo, aur, custom",
+            "Unsupported publish target: `{}`. Currently supported: s3, minio, qiniu, oss, cos, fir, firebase, firebase-hosting, github, gitea, homebrew-cask, appstore, appgallery, msstore, playstore, pgyer, vercel, apt-repo, pacman-repo, aur, custom",
             target
         ))),
     };
@@ -565,5 +639,26 @@ mod tests {
         assert_eq!(resolved["flight-id"], "flt-1");
         assert_eq!(resolved["commit"], "false");
         assert_eq!(resolved["replace-pending"], "true");
+    }
+
+    #[test]
+    fn homebrew_cask_provider_flags_resolve_to_unprefixed_arguments() {
+        let provider = ProviderArgs {
+            homebrew_cask_tap: Some("owner/homebrew-tap".to_string()),
+            homebrew_cask_token: Some("my-app".to_string()),
+            homebrew_cask_download_url: Some(
+                "https://github.com/owner/my-app/releases/download/v1.0.0/MyApp.dmg".to_string(),
+            ),
+            homebrew_cask_create_pr: Some("true".to_string()),
+            ..Default::default()
+        };
+        let resolved = resolve_target_arguments("homebrew-cask", provider.to_arguments());
+        assert_eq!(resolved["tap"], "owner/homebrew-tap");
+        assert_eq!(resolved["token"], "my-app");
+        assert_eq!(
+            resolved["download-url"],
+            "https://github.com/owner/my-app/releases/download/v1.0.0/MyApp.dmg"
+        );
+        assert_eq!(resolved["create-pr"], "true");
     }
 }
