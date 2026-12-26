@@ -145,22 +145,44 @@ fastforge appstore testflight group remove-build "External Beta" \
 ## 版本
 
 ```bash
-fastforge appstore version list --app com.example.myapp
+fastforge appstore version list --app com.example.myapp --platform IOS
 fastforge appstore version view 1.0.0 --app com.example.myapp
-fastforge appstore version submit 1.0.0 \
+fastforge appstore version create 1.1.0 \
+  --app com.example.myapp \
+  --platform IOS \
+  --release-type AFTER_APPROVAL \
+  --copyright "© 2026 Acme Inc." \
+  --build latest \
+  --phased-release
+fastforge appstore version submit 1.1.0 \
   --app com.example.myapp \
   --build <build-id> \
-  --wait
+  --wait \
+  --timeout 30m
+
+# 管理版本的 7 天分阶段灰度发布
+fastforge appstore version phased-release view 1.1.0 --app com.example.myapp
+fastforge appstore version phased-release enable 1.1.0 --app com.example.myapp
+fastforge appstore version phased-release pause 1.1.0 --app com.example.myapp
+fastforge appstore version phased-release resume 1.1.0 --app com.example.myapp
+fastforge appstore version phased-release complete 1.1.0 --app com.example.myapp
+fastforge appstore version phased-release delete 1.1.0 --app com.example.myapp
 ```
 
-`version view` 与 `version submit` 接受版本号或数字 App Store version ID。
+`version view`、`version submit` 与 `version phased-release` 接受版本号或 App Store version ID（若同一版本号存在多个平台记录，可通过 `--platform` 指定）。
+
+`version create` 用于在 App Store Connect 创建新版本（`POST /v1/appStoreVersions`）：
+
+- `--platform` 默认为 `IOS`，支持 `IOS`、`MAC_OS`、`TV_OS`、`VISION_OS`。
+- `--release-type` 支持 `MANUAL`、`AFTER_APPROVAL` 或 `SCHEDULED`。选择 `SCHEDULED` 时必须传入 `--earliest-release-date <RFC3339>`（仅传 `--earliest-release-date` 会自动设为 `SCHEDULED`）。
+- `--build` 可在创建版本时直接关联构建（`latest` 会选择该版本号下最新的构建）。
+- `--phased-release` 会在创建版本后自动开启 7 天分阶段发布（`INACTIVE`），后续可通过 `version phased-release <view|enable|pause|resume|complete|delete>` 查看或控制灰度进度。
 
 `version submit` 会关联构建、按版本所属平台创建审核 submission、添加版本 item 并提交审核。
 
-- 版本必须已在 App Store Connect 中存在；Fastforge 没有创建版本的命令。
 - `--build latest` 会选择该版本号下最新的构建。
 - 命令不会检查构建处理状态，请先等待构建处理完成。
-- `--wait` 使用固定的 30 分钟超时，submission 进入 `WAITING_FOR_REVIEW`、`IN_REVIEW`、`COMPLETING` 或 `COMPLETE` 后即返回，不会等待 App Review 审核通过。
+- `--wait` 会持续轮询直至 submission 进入 `WAITING_FOR_REVIEW`、`IN_REVIEW`、`COMPLETING` 或 `COMPLETE`（支持 `--timeout`，默认 `30m`），不会等待 App Review 审核通过。
 
 ## 审核 submission
 
