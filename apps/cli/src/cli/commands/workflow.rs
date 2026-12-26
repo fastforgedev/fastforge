@@ -1,10 +1,12 @@
 use std::collections::HashMap;
 use std::io::IsTerminal;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Instant;
 
 use async_trait::async_trait;
 use clap::{Args, Subcommand};
+use fastforge_core::{CliArtifact, CliJsonResponse, CliPublished};
 use minact_core::actions::{Action, ActionContext, ActionOutput};
 use minact_core::{
     ActionRegistry, CommandStream, Engine, EngineResult, LogEvent, LogLevel, Reporter, SearchPath,
@@ -13,8 +15,14 @@ use minact_core::{
 use serde_json::{Map, Value};
 use tokio::sync::Mutex;
 
+use crate::utils::emit_human_line;
+
 #[derive(Args)]
 pub struct WorkflowArgs {
+    /// Emit structured JSON output to stdout (shorthand for `--output-format json`).
+    #[arg(long = "json", default_value_t = false, global = true)]
+    pub json: bool,
+
     #[command(subcommand)]
     pub command: WorkflowCommands,
 }
@@ -84,16 +92,16 @@ fn search_paths() -> Vec<SearchPath> {
     paths
 }
 
-pub async fn execute(args: &WorkflowArgs) -> anyhow::Result<()> {
+pub async fn execute(args: &WorkflowArgs, json_mode: bool) -> anyhow::Result<()> {
     match &args.command {
         WorkflowCommands::Run {
             file,
             event,
             workspace,
             input,
-        } => cmd_run(file, event, workspace, input).await,
-        WorkflowCommands::List { dir, verbose } => cmd_list(dir, *verbose),
-        WorkflowCommands::Validate { file } => cmd_validate(file),
+        } => cmd_run(file, event, workspace, input, json_mode).await,
+        WorkflowCommands::List { dir, verbose } => cmd_list(dir, *verbose, json_mode),
+        WorkflowCommands::Validate { file } => cmd_validate(file, json_mode),
     }
 }
 
@@ -102,7 +110,109 @@ async fn cmd_run(
     event: &str,
     workspace: &Option<PathBuf>,
     input: &[KeyVal],
+    json_mode: bool,
 ) -> anyhow::Result<()> {
+    let started = Instant::now();
+    let collected_artifacts = Arc::new(StdMutex::new(Vec::<PathBuf>::new()));
+    let collected_published = Arc::new(StdMutex::new(Vec::<CliPublished>::new()));
+
+    match cmd_run_inner(
+        file,
+        event,
+        workspace,
+        input,
+        Arc::clone(&collected_artifacts),
+        Arc::clone(&collected_published),
+    )
+    .await
+    {
+        Ok(result) => {
+            if json_mode {
+                print_pretty_summary(&result);
+                let artifacts: Vec<CliArtifact> = collected_artifacts
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .iter()
+                    .map(CliArtifact::from_path_lossy)
+                    .collect();
+                let published: Vec<CliPublished> = collected_published
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let jobs: Vec<Value> = result
+                    .ordered()
+                    .into_iter()
+                    .map(|job| {
+                        serde_json::json!({
+                            "jobId": job.job_id,
+                            "instanceId": job.instance_id,
+                            "jobName": job.job_name,
+                            "success": job.success,
+                            "conclusion": conclusion_label(job.conclusion),
+                            "outputs": job.outputs,
+                            "stepCount": job.step_results.len(),
+                        })
+                    })
+                    .collect();
+                let data = serde_json::json!({
+                    "workflow": result.workflow_name,
+                    "event": event,
+                    "jobs": jobs,
+                });
+                let duration_ms = started.elapsed().as_millis() as u64;
+                let response = if result.success {
+                    CliJsonResponse::success("workflow run", duration_ms)
+                        .with_artifacts(artifacts)
+                        .with_published(published)
+                        .with_data(data)
+                } else {
+                    CliJsonResponse::failure(
+                        "workflow run",
+                        duration_ms,
+                        "workflow_failed",
+                        format!("Workflow '{}' failed", result.workflow_name),
+                    )
+                    .with_artifacts(artifacts)
+                    .with_published(published)
+                    .with_data(data)
+                };
+                println!("{}", response.to_json_pretty()?);
+                if !result.success {
+                    std::process::exit(1);
+                }
+                Ok(())
+            } else {
+                print_pretty_summary(&result);
+                if !result.success {
+                    std::process::exit(1);
+                }
+                Ok(())
+            }
+        }
+        Err(err) => {
+            if json_mode {
+                let response = CliJsonResponse::failure(
+                    "workflow run",
+                    started.elapsed().as_millis() as u64,
+                    "workflow_error",
+                    err.to_string(),
+                );
+                println!("{}", response.to_json_pretty()?);
+                std::process::exit(1);
+            }
+            Err(err)
+        }
+    }
+}
+
+async fn cmd_run_inner(
+    file: &Option<PathBuf>,
+    event: &str,
+    workspace: &Option<PathBuf>,
+    input: &[KeyVal],
+    collected_artifacts: Arc<StdMutex<Vec<PathBuf>>>,
+    collected_published: Arc<StdMutex<Vec<CliPublished>>>,
+) -> anyhow::Result<EngineResult> {
     let workspace = workspace
         .clone()
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
@@ -149,17 +259,22 @@ async fn cmd_run(
     let mut engine =
         Engine::with_actions_and_reporter(workspace.clone(), ActionRegistry::new(), reporter);
     engine.register_action(Box::new(FastforgeSetupAction));
-    engine.register_action(Box::new(FastforgePackageAction));
-    engine.register_action(Box::new(FastforgePublishAction));
-    let result = engine.run_workflow(&workflow, event, inputs).await?;
+    engine.register_action(Box::new(FastforgePackageAction {
+        collected_artifacts: Some(collected_artifacts),
+    }));
+    engine.register_action(Box::new(FastforgePublishAction {
+        collected_published: Some(collected_published),
+    }));
+    Ok(engine.run_workflow(&workflow, event, inputs).await?)
+}
 
-    print_pretty_summary(&result);
-
-    if !result.success {
-        std::process::exit(1);
+fn conclusion_label(conclusion: StepConclusion) -> &'static str {
+    match conclusion {
+        StepConclusion::Success => "success",
+        StepConclusion::Failure => "failure",
+        StepConclusion::Cancelled => "cancelled",
+        StepConclusion::Skipped => "skipped",
     }
-
-    Ok(())
 }
 
 fn sorted_job_results(result: &EngineResult) -> Vec<(&String, &minact_core::engine::JobResult)> {
@@ -169,8 +284,8 @@ fn sorted_job_results(result: &EngineResult) -> Vec<(&String, &minact_core::engi
 }
 
 fn print_pretty_summary(result: &EngineResult) {
-    println!();
-    println!("{}", paint("Summary", Color::Bold));
+    emit_human_line("");
+    emit_human_line(&paint("Summary", Color::Bold));
 
     for (job_id, job_result) in sorted_job_results(result) {
         let status = match job_result.conclusion {
@@ -179,7 +294,10 @@ fn print_pretty_summary(result: &EngineResult) {
             StepConclusion::Cancelled => paint("◯", Color::Yellow),
             StepConclusion::Skipped => paint("−", Color::Yellow),
         };
-        println!("  {} {:<12} {}", status, job_id, job_result.job_name);
+        emit_human_line(&format!(
+            "  {} {:<12} {}",
+            status, job_id, job_result.job_name
+        ));
     }
 }
 
@@ -202,12 +320,12 @@ impl Reporter for PrettyReporter {
                 workflow_name,
                 event_name,
             } => {
-                println!(
+                emit_human_line(&format!(
                     "{} {} {}",
                     paint("●", Color::Cyan),
                     paint(&workflow_name, Color::Bold),
                     paint(&format!("· {}", event_name), Color::Dim)
-                );
+                ));
             }
             LogEvent::ExecutionPlan { layers } => {
                 let plan = layers
@@ -215,84 +333,93 @@ impl Reporter for PrettyReporter {
                     .map(|layer| layer.join(", "))
                     .collect::<Vec<_>>()
                     .join(" → ");
-                println!("  {} {}", paint("plan", Color::Dim), plan);
+                emit_human_line(&format!("  {} {}", paint("plan", Color::Dim), plan));
             }
             LogEvent::JobStarted { job_id, job_name } => {
                 state.current_job = job_id;
-                println!();
-                println!(
+                emit_human_line("");
+                emit_human_line(&format!(
                     "{} {} {}",
                     paint("◆", Color::Blue),
                     paint(&state.current_job, Color::Bold),
                     paint(&job_name, Color::Dim)
-                );
+                ));
             }
             LogEvent::JobSkipped {
                 job_id, condition, ..
             } => {
-                println!(
+                emit_human_line(&format!(
                     "  {} {} {}",
                     paint("−", Color::Yellow),
                     paint(&job_id, Color::Bold),
                     paint(&format!("skipped {}", condition), Color::Dim)
-                );
+                ));
             }
             LogEvent::JobCancelled { job_id, reason, .. } => {
-                println!(
+                emit_human_line(&format!(
                     "  {} {} {}",
                     paint("◯", Color::Yellow),
                     paint(&job_id, Color::Bold),
                     paint(&format!("cancelled {}", reason), Color::Dim)
-                );
+                ));
             }
             LogEvent::JobFinished { success, .. } => {
                 if success {
-                    println!(
+                    emit_human_line(&format!(
                         "  {} {}",
                         paint("✓", Color::Green),
                         paint("job done", Color::Dim)
-                    );
+                    ));
                 } else {
-                    println!(
+                    emit_human_line(&format!(
                         "  {} {}",
                         paint("✗", Color::Red),
                         paint("job failed", Color::Red)
-                    );
+                    ));
                 }
             }
             LogEvent::StepStarted { step_name, .. } => {
-                println!(
+                emit_human_line(&format!(
                     "  {} {}",
                     paint("›", Color::Magenta),
                     paint(&step_name, Color::Bold)
-                );
+                ));
             }
             LogEvent::StepSkipped { condition, .. } => {
-                println!("    {} skipped {}", paint("−", Color::Yellow), condition);
+                emit_human_line(&format!(
+                    "    {} skipped {}",
+                    paint("−", Color::Yellow),
+                    condition
+                ));
             }
             LogEvent::ActionStarted { uses } => {
-                println!("    {} {}", paint("uses", Color::Dim), uses);
+                emit_human_line(&format!("    {} {}", paint("uses", Color::Dim), uses));
             }
             LogEvent::ActionInput { name, value } => {
-                println!("    {} {}={}", paint("with", Color::Dim), name, value);
+                emit_human_line(&format!(
+                    "    {} {}={}",
+                    paint("with", Color::Dim),
+                    name,
+                    value
+                ));
             }
             LogEvent::ActionFinished { success, .. } => {
                 if success {
-                    println!(
+                    emit_human_line(&format!(
                         "    {} {}",
                         paint("✓", Color::Green),
                         paint("done", Color::Dim)
-                    );
+                    ));
                 } else {
-                    println!(
+                    emit_human_line(&format!(
                         "    {} {}",
                         paint("✗", Color::Red),
                         paint("failed", Color::Red)
-                    );
+                    ));
                 }
             }
             LogEvent::ActionError { message } => {
-                println!("    {} {}", paint("error", Color::Red), message);
+                emit_human_line(&format!("    {} {}", paint("error", Color::Red), message));
             }
             LogEvent::CommandStarted { command, shell, .. } => {
                 let mut lines = command.lines();
@@ -302,10 +429,15 @@ impl Reporter for PrettyReporter {
                     } else {
                         format!(" [{}]", shell)
                     };
-                    println!("    {}{} {}", paint("$", Color::Green), shell, first_line);
+                    emit_human_line(&format!(
+                        "    {}{} {}",
+                        paint("$", Color::Green),
+                        shell,
+                        first_line
+                    ));
                 }
                 for line in lines {
-                    println!("      {}", line);
+                    emit_human_line(&format!("      {}", line));
                 }
             }
             LogEvent::CommandOutput { stream, line } => {
@@ -313,21 +445,21 @@ impl Reporter for PrettyReporter {
                     CommandStream::Stdout => paint("│", Color::Dim),
                     CommandStream::Stderr => paint("│", Color::Yellow),
                 };
-                println!("    {} {}", pipe, line);
+                emit_human_line(&format!("    {} {}", pipe, line));
             }
             LogEvent::CommandFinished { success, status } => {
                 if success {
-                    println!(
+                    emit_human_line(&format!(
                         "    {} {}",
                         paint("✓", Color::Green),
                         paint(&short_status(&status), Color::Dim)
-                    );
+                    ));
                 } else {
-                    println!(
+                    emit_human_line(&format!(
                         "    {} {}",
                         paint("✗", Color::Red),
                         paint(&short_status(&status), Color::Red)
-                    );
+                    ));
                 }
             }
             LogEvent::Message { level, message } => {
@@ -336,7 +468,7 @@ impl Reporter for PrettyReporter {
                     LogLevel::Warn => paint("warn", Color::Yellow),
                     LogLevel::Error => paint("error", Color::Red),
                 };
-                println!("    {} {}", label, message);
+                emit_human_line(&format!("    {} {}", label, message));
             }
         }
     }
@@ -354,7 +486,12 @@ enum Color {
 }
 
 fn paint(text: &str, color: Color) -> String {
-    if !std::io::stdout().is_terminal() {
+    let is_tty = if fastforge_core::is_json_output_enabled() {
+        std::io::stderr().is_terminal()
+    } else {
+        std::io::stdout().is_terminal()
+    };
+    if !is_tty {
         return text.to_string();
     }
 
@@ -378,12 +515,78 @@ fn short_status(status: &str) -> String {
         .unwrap_or_else(|| status.to_string())
 }
 
-fn cmd_list(dir: &Option<PathBuf>, verbose: bool) -> anyhow::Result<()> {
+fn cmd_list(dir: &Option<PathBuf>, verbose: bool, json_mode: bool) -> anyhow::Result<()> {
+    let started = Instant::now();
     let dir = dir
         .clone()
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     let search_paths = search_paths();
-    let workflows = WorkflowParser::discover_workflows_in(&dir, &search_paths)?;
+    let workflows = match WorkflowParser::discover_workflows_in(&dir, &search_paths) {
+        Ok(workflows) => workflows,
+        Err(err) => {
+            if json_mode {
+                let response = CliJsonResponse::failure(
+                    "workflow list",
+                    started.elapsed().as_millis() as u64,
+                    "workflow_list_failed",
+                    err.to_string(),
+                );
+                println!("{}", response.to_json_pretty()?);
+                std::process::exit(1);
+            }
+            return Err(err.into());
+        }
+    };
+
+    if json_mode {
+        let items: Vec<Value> = workflows
+            .iter()
+            .map(|wf| {
+                let mut events = Vec::new();
+                if wf.on.push.is_some() {
+                    events.push("push");
+                }
+                if wf.on.pull_request.is_some() {
+                    events.push("pull_request");
+                }
+                if wf.on.release.is_some() {
+                    events.push("release");
+                }
+                if wf.on.workflow_dispatch.is_some() {
+                    events.push("workflow_dispatch");
+                }
+                if wf.on.schedule.is_some() {
+                    events.push("schedule");
+                }
+                let mut jobs: Vec<Value> = wf
+                    .jobs
+                    .iter()
+                    .map(|(job_id, job)| {
+                        serde_json::json!({
+                            "id": job_id,
+                            "name": job.name,
+                            "steps": job.steps.len(),
+                        })
+                    })
+                    .collect();
+                jobs.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+                serde_json::json!({
+                    "name": wf.name,
+                    "file": wf.file_path.as_ref().map(|p| p.display().to_string()),
+                    "events": events,
+                    "jobs": jobs,
+                })
+            })
+            .collect();
+        let response =
+            CliJsonResponse::success("workflow list", started.elapsed().as_millis() as u64)
+                .with_data(serde_json::json!({
+                    "dir": dir.display().to_string(),
+                    "workflows": items,
+                }));
+        println!("{}", response.to_json_pretty()?);
+        return Ok(());
+    }
 
     if workflows.is_empty() {
         println!("No workflows found in {}", dir.display());
@@ -437,13 +640,55 @@ fn cmd_list(dir: &Option<PathBuf>, verbose: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn cmd_validate(file: &std::path::Path) -> anyhow::Result<()> {
+fn cmd_validate(file: &std::path::Path, json_mode: bool) -> anyhow::Result<()> {
+    let started = Instant::now();
     if !file.exists() {
-        anyhow::bail!("File not found: {}", file.display());
+        let message = format!("File not found: {}", file.display());
+        if json_mode {
+            let response = CliJsonResponse::failure(
+                "workflow validate",
+                started.elapsed().as_millis() as u64,
+                "file_not_found",
+                message,
+            )
+            .with_data(serde_json::json!({
+                "file": file.display().to_string(),
+                "valid": false,
+            }));
+            println!("{}", response.to_json_pretty()?);
+            std::process::exit(1);
+        }
+        anyhow::bail!("{message}");
     }
 
     match WorkflowParser::parse_file(file) {
         Ok(workflow) => {
+            if json_mode {
+                let mut jobs: Vec<Value> = workflow
+                    .jobs
+                    .iter()
+                    .map(|(job_id, job)| {
+                        serde_json::json!({
+                            "id": job_id,
+                            "name": job.name,
+                            "steps": job.steps.len(),
+                        })
+                    })
+                    .collect();
+                jobs.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+                let response = CliJsonResponse::success(
+                    "workflow validate",
+                    started.elapsed().as_millis() as u64,
+                )
+                .with_data(serde_json::json!({
+                    "file": file.display().to_string(),
+                    "valid": true,
+                    "name": workflow.name,
+                    "jobs": jobs,
+                }));
+                println!("{}", response.to_json_pretty()?);
+                return Ok(());
+            }
             println!("✓ Valid workflow: {}", workflow.name);
             println!("  Jobs: {}", workflow.jobs.len());
             for (job_id, job) in &workflow.jobs {
@@ -457,6 +702,20 @@ fn cmd_validate(file: &std::path::Path) -> anyhow::Result<()> {
             Ok(())
         }
         Err(e) => {
+            if json_mode {
+                let response = CliJsonResponse::failure(
+                    "workflow validate",
+                    started.elapsed().as_millis() as u64,
+                    "workflow_invalid",
+                    e.to_string(),
+                )
+                .with_data(serde_json::json!({
+                    "file": file.display().to_string(),
+                    "valid": false,
+                }));
+                println!("{}", response.to_json_pretty()?);
+                std::process::exit(1);
+            }
             println!("✗ Invalid workflow: {}", e);
             std::process::exit(1);
         }
@@ -577,7 +836,10 @@ impl Action for FastforgeSetupAction {
 // Built-in action: fastforgedev/actions/package
 // ---------------------------------------------------------------------------
 
-struct FastforgePackageAction;
+#[derive(Default)]
+struct FastforgePackageAction {
+    collected_artifacts: Option<Arc<StdMutex<Vec<PathBuf>>>>,
+}
 
 #[async_trait]
 impl Action for FastforgePackageAction {
@@ -725,6 +987,12 @@ impl Action for FastforgePackageAction {
             .map(|p| p.to_string_lossy().to_string())
             .collect();
 
+        if let Some(sink) = &self.collected_artifacts {
+            sink.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .extend(artifacts.iter().cloned());
+        }
+
         tracing::info!(
             "[fastforgedev/actions/package] Package completed: {} artifact(s)",
             artifacts.len()
@@ -756,7 +1024,10 @@ impl Action for FastforgePackageAction {
 // Built-in action: fastforgedev/actions/publish
 // ---------------------------------------------------------------------------
 
-struct FastforgePublishAction;
+#[derive(Default)]
+struct FastforgePublishAction {
+    collected_published: Option<Arc<StdMutex<Vec<CliPublished>>>>,
+}
 
 #[async_trait]
 impl Action for FastforgePublishAction {
@@ -820,6 +1091,12 @@ impl Action for FastforgePublishAction {
         let message = super::publish::publish_artifact(artifact_path, target, publish_arguments)
             .map_err(|e| WorkflowError::Other(format!("Publish failed: {}", e)))?;
 
+        if let Some(sink) = &self.collected_published {
+            sink.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(CliPublished::new(target.clone(), message.clone()));
+        }
+
         tracing::info!(
             "[fastforgedev/actions/publish] Publish completed: {}",
             message
@@ -843,8 +1120,8 @@ mod tests {
     fn builtin_action_ids_match_github_actions_names() {
         let mut registry = ActionRegistry::new();
         registry.register(Box::new(FastforgeSetupAction));
-        registry.register(Box::new(FastforgePackageAction));
-        registry.register(Box::new(FastforgePublishAction));
+        registry.register(Box::new(FastforgePackageAction::default()));
+        registry.register(Box::new(FastforgePublishAction::default()));
 
         for uses in [
             "fastforgedev/actions/setup",

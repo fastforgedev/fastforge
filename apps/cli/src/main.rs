@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 
 mod cli;
 mod config;
@@ -12,6 +12,12 @@ use fastforge_app_gallery_connect::cli::AppGalleryConnectArgs;
 use fastforge_app_store_connect::cli::AppStoreConnectArgs;
 use fastforge_google_play_console::cli::GooglePlayConsoleArgs;
 use fastforge_microsoft_store::cli::MicrosoftStoreArgs;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum OutputFormatArg {
+    Text,
+    Json,
+}
 
 #[derive(Parser)]
 #[command(name = "fastforge")]
@@ -32,8 +38,26 @@ struct Cli {
         overrides_with = "version_check"
     )]
     no_version_check: bool,
+    /// Output format for commands supporting structured output (`text` or `json`).
+    #[arg(long = "output-format", value_enum, global = true)]
+    output_format: Option<OutputFormatArg>,
     #[command(subcommand)]
     command: Commands,
+}
+
+impl Cli {
+    fn json_mode(&self) -> bool {
+        if self.output_format == Some(OutputFormatArg::Json) {
+            return true;
+        }
+        match &self.command {
+            Commands::Build(args) => args.json,
+            Commands::Package(args) => args.json,
+            Commands::Publish(args) => args.json,
+            Commands::Workflow(args) => args.json,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -140,13 +164,16 @@ async fn main() -> anyhow::Result<()> {
     print_local_build_notice_if_needed();
     let cli = Cli::parse();
 
+    let json_mode = cli.json_mode();
+    fastforge_core::set_json_output_enabled(json_mode);
+
     // Mirrors the Dart CLI's `--[no-]version-check` (default on). The
     // `upgrade` / `version-check` commands perform their own check.
     let checks_itself = matches!(
         cli.command,
         Commands::Upgrade(_) | Commands::VersionCheck(_)
     );
-    if !cli.no_version_check && !checks_itself {
+    if !cli.no_version_check && !checks_itself && !json_mode {
         cli::version_check::run_startup_check().await;
     }
 
@@ -158,7 +185,7 @@ async fn main() -> anyhow::Result<()> {
             cli::artifact::execute(args).await?;
         }
         Commands::Build(args) => {
-            cli::build::execute(args).await?;
+            cli::build::execute(args, json_mode).await?;
         }
         Commands::Doctor(args) => {
             cli::doctor::execute(args).await?;
@@ -167,10 +194,10 @@ async fn main() -> anyhow::Result<()> {
             cli::init::execute(args).await?;
         }
         Commands::Package(args) => {
-            cli::package::execute(args).await?;
+            cli::package::execute(args, json_mode).await?;
         }
         Commands::Publish(args) => {
-            cli::publish::execute(args).await?;
+            cli::publish::execute(args, json_mode).await?;
         }
         Commands::Release(args) => {
             cli::release::execute(args).await?;
@@ -188,7 +215,7 @@ async fn main() -> anyhow::Result<()> {
             cli::version_check::execute(args).await?;
         }
         Commands::Workflow(args) => {
-            cli::workflow::execute(args).await?;
+            cli::workflow::execute(args, json_mode).await?;
         }
         Commands::AppStore(args) => {
             fastforge_app_store_connect::cli::execute(args).await?;
@@ -205,4 +232,58 @@ async fn main() -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn cli_definition_has_no_flag_conflicts() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn unified_json_and_output_format_flags_parse() {
+        let cli = Cli::try_parse_from(["fastforge", "package", "--targets", "zip", "--json"])
+            .expect("package --json should parse");
+        assert!(cli.json_mode());
+
+        let cli = Cli::try_parse_from([
+            "fastforge",
+            "--output-format",
+            "json",
+            "build",
+            "--platform",
+            "linux",
+        ])
+        .expect("--output-format json build should parse");
+        assert!(cli.json_mode());
+
+        let cli = Cli::try_parse_from([
+            "fastforge",
+            "publish",
+            "--path",
+            "app.zip",
+            "--targets",
+            "github",
+            "--output-format",
+            "json",
+        ])
+        .expect("publish --output-format json should parse");
+        assert!(cli.json_mode());
+
+        let cli = Cli::try_parse_from(["fastforge", "workflow", "list", "--json"])
+            .expect("workflow list --json should parse");
+        assert!(cli.json_mode());
+
+        let cli = Cli::try_parse_from(["fastforge", "workflow", "--json", "validate", "ci.yml"])
+            .expect("workflow --json validate should parse");
+        assert!(cli.json_mode());
+
+        let cli = Cli::try_parse_from(["fastforge", "appstore", "--json", "id", "app", "list"])
+            .expect("appstore --json <FIELDS> should continue to parse without conflict");
+        assert!(!cli.json_mode());
+    }
 }
