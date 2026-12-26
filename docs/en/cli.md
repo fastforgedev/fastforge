@@ -26,6 +26,7 @@ Top-level commands:
 | `build`         | Build a project with Flutter Builder               |
 | `doctor`        | Check environment and toolchain readiness          |
 | `init`          | Initialize `.fastforge` config and workflow files  |
+| `notify`        | Send release notification cards to team webhooks   |
 | `package`       | Build and package a project                        |
 | `publish`       | Publish an existing artifact                       |
 | `release`       | Preserve compatibility with legacy releases        |
@@ -184,6 +185,33 @@ fastforge init -y -p android,macos -t apk,dmg --publisher github
 fastforge init --store appstore,googleplay -y --dry-run
 ```
 
+## `notify`
+
+```text
+fastforge notify [OPTIONS]
+```
+
+Send release notification cards (version, platform/target, artifact size, download link, and changelog) to Feishu (Lark), DingTalk, WeCom, Slack, and Discord webhooks.
+
+| Option                          | Description                                                                        |
+| ------------------------------- | ---------------------------------------------------------------------------------- |
+| `-c, --channels <CHANNEL,...>`  | Comma-separated channels (`feishu`, `dingtalk`, `wecom`, `slack`, `discord`); required |
+| `--title <TITLE>`               | Card title (defaults to `<app-name> v<version> Released`)                          |
+| `--app-name <NAME>`             | Application name                                                                   |
+| `--app-version <VERSION>`       | Application version (alias `--version`)                                            |
+| `--target <TARGET>`             | Publish target label                                                               |
+| `--platform <PLATFORM>`         | Platform label                                                                     |
+| `--download-url <URL>`          | Download link attached to the card                                                 |
+| `--path <PATH>`                 | Local artifact path used to auto-populate filename and human-readable file size    |
+| `--changelog <TEXT>`            | Inline changelog text                                                              |
+| `--changelog-file <FILE>`       | Path to a changelog file                                                           |
+| `--webhook-url <URL>`           | Explicit webhook URL (single-channel override; otherwise read from env vars)       |
+| `--secret <SECRET>`             | Explicit signing secret for Feishu or DingTalk (single-channel override)           |
+| `--<channel>-webhook-url <URL>` | Per-channel webhook URL override (`feishu`, `dingtalk`, `wecom`, `slack`, `discord`) |
+| `--<channel>-secret <SECRET>`   | Per-channel signing secret override (`feishu`, `dingtalk`)                         |
+
+See [Release Notifications](publishers/notifications.md) for environment variables and workflow usage (`fastforgedev/actions/notify`).
+
 ## `package`
 
 ```text
@@ -230,6 +258,11 @@ fastforge publish [OPTIONS]
 | `-t, --targets <TARGET,...>`   | Comma-separated publishing targets (alias `--target`); required |
 | `--app-version <VERSION>`      | App version passed to publishers                           |
 | `--publish-arg <KEY=VALUE>`    | Publisher argument; repeatable                             |
+| `--notify <CHANNEL,...>`       | Send release notification cards after publish succeeds (`feishu`, `dingtalk`, `wecom`, `slack`, `discord`) |
+| `--notify-title <TITLE>`       | Custom notification card title when `--notify` is set      |
+| `--notify-app-name <NAME>`     | Application name shown in notification cards               |
+| `--notify-changelog <TEXT>`    | Inline changelog for notification cards                    |
+| `--notify-changelog-file <FILE>` | Path to changelog file for notification cards            |
 
 Provider-specific options are also accepted and forwarded to the matching publisher with their prefix stripped (`--github-repo` becomes `repo` for `github`): `--appgallery-app-id`, `--firebase-app`, `--firebase-release-notes[-file]`, `--firebase-testers[-file]`, `--firebase-groups[-file]`, `--firebase-hosting-project-id`, `--github-repo`, `--github-repo-owner`, `--github-repo-name`, `--github-release-title`, `--github-release-draft`, `--github-release-prerelease`, `--minio-endpoint`, `--minio-access-key`, `--minio-secret-key`, `--minio-region`, `--minio-bucket`, `--minio-savekey-prefix`, `--pgyer-*`, `--playstore-package-name`, `--playstore-track`, `--qiniu-bucket`, `--qiniu-bucket-domain`, `--qiniu-savekey-prefix`, `--vercel-org-id` and `--vercel-project-id`. `--firebase-app` is required for the `firebase` target. Publishers read credentials from the environment plus the `variables` in `distribute_options.yaml`.
 

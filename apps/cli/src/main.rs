@@ -5,8 +5,8 @@ mod config;
 mod utils;
 
 use cli::{
-    AnalyzeArgs, ArtifactArgs, BuildArgs, DoctorArgs, InitArgs, PackageArgs, PublishArgs,
-    ReleaseArgs, StoreArgs, StudioArgs, UpgradeArgs, VersionCheckArgs, WorkflowArgs,
+    AnalyzeArgs, ArtifactArgs, BuildArgs, DoctorArgs, InitArgs, NotifyArgs, PackageArgs,
+    PublishArgs, ReleaseArgs, StoreArgs, StudioArgs, UpgradeArgs, VersionCheckArgs, WorkflowArgs,
 };
 use fastforge_app_gallery_connect::cli::AppGalleryConnectArgs;
 use fastforge_app_store_connect::cli::AppStoreConnectArgs;
@@ -48,6 +48,10 @@ enum Commands {
     Doctor(DoctorArgs),
     #[command(about = "Initialize .fastforge configuration and workflow files")]
     Init(InitArgs),
+    #[command(
+        about = "Send release notification cards to Feishu, DingTalk, WeCom, Slack, or Discord"
+    )]
+    Notify(Box<NotifyArgs>),
     #[command(
         about = "Package an application for distribution",
         long_about = "Package an application for distribution.\n\n\
@@ -165,6 +169,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Commands::Init(args) => {
             cli::init::execute(args).await?;
+        }
+        Commands::Notify(args) => {
+            cli::notify::execute(args).await?;
         }
         Commands::Package(args) => {
             cli::package::execute(args).await?;

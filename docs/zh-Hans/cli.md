@@ -26,6 +26,7 @@ fastforge [OPTIONS] <COMMAND>
 | `build`         | 使用 Flutter Builder 构建项目 |
 | `doctor`        | 一键检查环境与工具链就绪状态  |
 | `init`          | 初始化 `.fastforge` 配置与工作流 |
+| `notify`        | 向团队群聊 Webhook 发送发布通知卡片 |
 | `package`       | 构建并打包项目                |
 | `publish`       | 发布现有产物                  |
 | `release`       | 兼容旧版发布流程              |
@@ -184,6 +185,33 @@ fastforge init -y -p android,macos -t apk,dmg --publisher github
 fastforge init --store appstore,googleplay -y --dry-run
 ```
 
+## `notify`
+
+```text
+fastforge notify [OPTIONS]
+```
+
+向飞书（Lark）、钉钉、企业微信、Slack 和 Discord Webhook 发送包含版本号、平台/目标、产物大小、下载链接与变更日志的发布通知卡片。
+
+| 参数                            | 说明                                                                         |
+| ------------------------------- | ---------------------------------------------------------------------------- |
+| `-c, --channels <CHANNEL,...>`  | 逗号分隔的通知渠道（`feishu`、`dingtalk`、`wecom`、`slack`、`discord`）；必填 |
+| `--title <TITLE>`               | 卡片标题（默认 `<app-name> v<version> Released`）                            |
+| `--app-name <NAME>`             | 应用名称                                                                     |
+| `--app-version <VERSION>`       | 应用版本号（别名 `--version`）                                               |
+| `--target <TARGET>`             | 发布目标名称                                                                 |
+| `--platform <PLATFORM>`         | 目标平台名称                                                                 |
+| `--download-url <URL>`          | 卡片中的下载链接                                                             |
+| `--path <PATH>`                 | 本地产物路径，用于自动提取文件名和人类可读的文件大小                         |
+| `--changelog <TEXT>`            | 内联变更日志文本                                                             |
+| `--changelog-file <FILE>`       | 变更日志文件路径                                                             |
+| `--webhook-url <URL>`           | 单渠道时显式指定的 Webhook URL（否则从环境变量读取）                         |
+| `--secret <SECRET>`             | 单渠道时显式指定的飞书/钉钉加签密钥                                          |
+| `--<channel>-webhook-url <URL>` | 按渠道覆盖 Webhook URL（`feishu`、`dingtalk`、`wecom`、`slack`、`discord`）  |
+| `--<channel>-secret <SECRET>`   | 按渠道覆盖加签密钥（`feishu`、`dingtalk`）                                   |
+
+环境变量和工作流用法（`fastforgedev/actions/notify`）见[多渠道发布通知](publishers/notifications.md)。
+
 ## `package`
 
 ```text
@@ -230,6 +258,11 @@ fastforge publish [OPTIONS]
 | `-t, --targets <TARGET,...>` | 逗号分隔的发布 target（别名 `--target`）；必填 |
 | `--app-version <VERSION>`    | 传给发布器的应用版本                        |
 | `--publish-arg <KEY=VALUE>`  | 发布器参数；可重复                          |
+| `--notify <CHANNEL,...>`     | 发布成功后自动发送通知卡片（`feishu`、`dingtalk`、`wecom`、`slack`、`discord`） |
+| `--notify-title <TITLE>`     | 启用 `--notify` 时的自定义卡片标题          |
+| `--notify-app-name <NAME>`   | 通知卡片中展示的应用名称                    |
+| `--notify-changelog <TEXT>`  | 通知卡片中的内联变更日志                    |
+| `--notify-changelog-file <FILE>` | 通知卡片中的变更日志文件路径            |
 
 同时支持各发布器的专属参数，会去掉前缀后传给对应发布器（例如 `github` 的 `--github-repo` 即 `repo`）：`--appgallery-app-id`、`--firebase-app`、`--firebase-release-notes[-file]`、`--firebase-testers[-file]`、`--firebase-groups[-file]`、`--firebase-hosting-project-id`、`--github-repo`、`--github-repo-owner`、`--github-repo-name`、`--github-release-title`、`--github-release-draft`、`--github-release-prerelease`、`--minio-endpoint`、`--minio-access-key`、`--minio-secret-key`、`--minio-region`、`--minio-bucket`、`--minio-savekey-prefix`、`--pgyer-*`、`--playstore-package-name`、`--playstore-track`、`--qiniu-bucket`、`--qiniu-bucket-domain`、`--qiniu-savekey-prefix`、`--vercel-org-id`、`--vercel-project-id`。发布到 `firebase` 时必须提供 `--firebase-app`。发布器从环境变量以及 `distribute_options.yaml` 的 `variables` 中读取凭证。
 
