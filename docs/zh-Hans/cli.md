@@ -29,6 +29,7 @@ fastforge [OPTIONS] <COMMAND>
 | `package`       | 构建并打包项目                |
 | `publish`       | 发布现有产物                  |
 | `release`       | 兼容旧版发布流程              |
+| `signing`       | 配置签名密钥库、检查证书并对产物签名 |
 | `store`         | 管理聚合商店配置与 catalog    |
 | `studio`        | 启动本地 Fastforge Studio API 服务并打开 Web UI |
 | `workflow`      | 运行本地工作流                |
@@ -245,6 +246,22 @@ fastforge release [--name <NAME>] [--jobs <JOB,...>] [--skip-jobs <JOB,...>] [--
 > 随 `distribute_options.yaml` 一同废弃：保留以兼容旧用法，不再增加新功能。请改用[本地工作流](workflows.md)。
 
 执行 `distribute_options.yaml` 中定义的 release：省略 `--name` 时执行全部 release，否则只执行指定的那个。`--jobs` 选择要执行的 job，优先于 `--skip-jobs`。每个 job 打包其 target，配置了 `publish`/`publish_to` 时发布第一个产物。变量合并顺序为：环境变量 < 全局 `variables` < release `variables` < job `variables`。每个 release 最多执行一次 `flutter clean`。结束时输出 `RELEASE SUCCESSFUL in Ns` 或 `RELEASE FAILED in Ns`。新的自动化流程建议使用 `fastforge workflow`。
+
+## `signing`
+
+```text
+fastforge signing android <COMMAND>
+```
+
+| 子命令            | 说明                                                                         |
+| ----------------- | ---------------------------------------------------------------------------- |
+| `android setup`   | 解码 Base64 Keystore 或引用本地 Keystore 并生成 Gradle `key.properties`      |
+| `android inspect` | 通过 `keytool` 检查 Keystore 别名、SHA-1/SHA-256 指纹与证书有效期阈值        |
+| `android sign`    | 对 `.apk`（`zipalign` + `apksigner`）或 `.aab`（`jarsigner`）签名并验签      |
+| `android verify`  | 校验已签名的 `.apk`（支持可选 `zipalign -c`）或 `.aab`                       |
+| `android clean`   | 覆写清零并删除 CI 中生成的 `key.properties` / Keystore 文件                  |
+
+所有密码均通过环境变量传递给 `keytool`、`apksigner` 和 `jarsigner`，不会出现在命令行参数中。示例与环境变量见 [Android 签名](packagers/android.md#签名)。
 
 ## `store`
 

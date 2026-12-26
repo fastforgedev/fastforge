@@ -19,6 +19,49 @@ The packager copies the built APK or AAB to `dist/<version>/` with the configure
 - A working Gradle and Android toolchain (plus the Flutter SDK for Flutter projects)
 - For APK/AAB analysis, configure `ANDROID_HOME` and `aapt2`
 
+## Signing
+
+Fastforge provides `fastforge signing android` to configure CI keystores, inspect certificate fingerprints/expiry, and sign or verify `.apk` and `.aab` artifacts without hand-written shell scripts:
+
+```bash
+# Decode a Base64 keystore from CI env and generate android/key.properties (0600 on Unix)
+fastforge signing android setup \
+  --keystore-base64 "$ANDROID_KEYSTORE_BASE64" \
+  --store-password "$ANDROID_STORE_PASSWORD" \
+  --key-alias "$ANDROID_KEY_ALIAS" \
+  --key-password "$ANDROID_KEY_PASSWORD" \
+  --verify --min-validity-days 30
+
+# Inspect SHA-1 / SHA-256 fingerprints and remaining certificate validity
+fastforge signing android inspect --properties android/key.properties --json
+
+# Sign an APK (zipalign + apksigner) or AAB (jarsigner) with automatic verification
+fastforge signing android sign dist/app-release-unsigned.apk \
+  --properties android/key.properties \
+  --page-size 16 \
+  --output dist/app-release.apk
+
+fastforge signing android sign dist/app-release.aab \
+  --properties android/key.properties \
+  --in-place
+
+# Verify an existing signed artifact
+fastforge signing android verify dist/app-release.apk --check-alignment --page-size 16
+
+# Securely wipe and remove generated CI signing files
+fastforge signing android clean --also-keystore
+```
+
+Supported environment variables (overridden by explicit CLI flags and `--properties`):
+
+| Variable | Description |
+| --- | --- |
+| `FASTFORGE_ANDROID_KEYSTORE` / `ANDROID_KEYSTORE_PATH` | Local path to `.jks`, `.keystore`, or `.p12` |
+| `FASTFORGE_ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_BASE64` | Base64-encoded keystore payload |
+| `FASTFORGE_ANDROID_STORE_PASSWORD` / `ANDROID_STORE_PASSWORD` / `KEYSTORE_PASSWORD` | Keystore password |
+| `FASTFORGE_ANDROID_KEY_ALIAS` / `ANDROID_KEY_ALIAS` / `KEY_ALIAS` | Signing key alias |
+| `FASTFORGE_ANDROID_KEY_PASSWORD` / `ANDROID_KEY_PASSWORD` / `KEY_PASSWORD` | Key password (defaults to store password) |
+
 ## APK
 
 An APK is an Android application package that can be installed directly:

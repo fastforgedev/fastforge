@@ -19,6 +19,49 @@ Fastforge 构建并整理 Android 应用产物，支持 [APK](#apk) 和 [AAB](#a
 - 可用的 Gradle 和 Android 工具链（Flutter 项目还需要 Flutter SDK）
 - 需要分析 APK/AAB 时，配置 `ANDROID_HOME` 和 `aapt2`
 
+## 签名
+
+Fastforge 提供 `fastforge signing android` 命令用于配置 CI Keystore、检查证书指纹与有效期，以及对 `.apk` 和 `.aab` 产物签名和验签，无需手写解码或调用脚本：
+
+```bash
+# 从 CI 环境变量解码 Base64 Keystore 并生成 android/key.properties（Unix 下为 0600 权限）
+fastforge signing android setup \
+  --keystore-base64 "$ANDROID_KEYSTORE_BASE64" \
+  --store-password "$ANDROID_STORE_PASSWORD" \
+  --key-alias "$ANDROID_KEY_ALIAS" \
+  --key-password "$ANDROID_KEY_PASSWORD" \
+  --verify --min-validity-days 30
+
+# 检查 SHA-1 / SHA-256 指纹与证书剩余有效期
+fastforge signing android inspect --properties android/key.properties --json
+
+# 签名 APK（zipalign + apksigner）或 AAB（jarsigner）并自动验签
+fastforge signing android sign dist/app-release-unsigned.apk \
+  --properties android/key.properties \
+  --page-size 16 \
+  --output dist/app-release.apk
+
+fastforge signing android sign dist/app-release.aab \
+  --properties android/key.properties \
+  --in-place
+
+# 校验已有已签名产物
+fastforge signing android verify dist/app-release.apk --check-alignment --page-size 16
+
+# 安全清零并删除 CI 生成的签名文件
+fastforge signing android clean --also-keystore
+```
+
+支持的环境变量（显式命令行参数和 `--properties` 优先级更高）：
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `FASTFORGE_ANDROID_KEYSTORE` / `ANDROID_KEYSTORE_PATH` | 本地 `.jks`、`.keystore` 或 `.p12` 路径 |
+| `FASTFORGE_ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_BASE64` | Base64 编码的 Keystore 内容 |
+| `FASTFORGE_ANDROID_STORE_PASSWORD` / `ANDROID_STORE_PASSWORD` / `KEYSTORE_PASSWORD` | Keystore 密码 |
+| `FASTFORGE_ANDROID_KEY_ALIAS` / `ANDROID_KEY_ALIAS` / `KEY_ALIAS` | 签名密钥别名 |
+| `FASTFORGE_ANDROID_KEY_PASSWORD` / `ANDROID_KEY_PASSWORD` / `KEY_PASSWORD` | 密钥密码（省略时默认与 Keystore 密码相同） |
+
 ## APK
 
 APK 是 Android 可直接安装的应用包：
