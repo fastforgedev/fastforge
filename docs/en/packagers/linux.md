@@ -2,7 +2,7 @@
 
 English | [简体中文](../../zh-Hans/packagers/linux.md)
 
-Fastforge packages Flutter Linux applications as [AppImage](#appimage), [DEB](#deb), [RPM](#rpm), [Pacman](#pacman), [Flatpak](#flatpak), [Nix](#nix), [ZIP, or a direct copy](#zip-and-direct).
+Fastforge packages Flutter Linux applications as [AppImage](#appimage), [DEB](#deb), [RPM](#rpm), [Pacman](#pacman), [Flatpak](#flatpak), [Snap](#snap), [Nix](#nix), [ZIP, or a direct copy](#zip-and-direct).
 
 Also supports [tar.gz](tar-gz.md) archives without external compression tools.
 
@@ -10,7 +10,7 @@ Also supports [tar.gz](tar-gz.md) archives without external compression tools.
 
 | Build system    | `package` status                                              |
 | --------------- | ------------------------------------------------------------- |
-| Flutter Builder | AppImage, DEB, RPM, Pacman, Flatpak, Nix, ZIP, and direct through CLI/action |
+| Flutter Builder | AppImage, DEB, RPM, Pacman, Flatpak, Snap, Nix, ZIP, and direct through CLI/action |
 
 Linux packaging requires a Flutter project (`pubspec.yaml`). The build runs only on a Linux host; on other hosts `fastforge package` skips the target with a warning. The packagers use the bundle directory `build/linux/<x64|arm64>[/<flavor>]/<mode>/bundle/` (Linux flavors require Flutter 3.47+), and artifacts are written to `dist/<version>/`.
 
@@ -39,6 +39,8 @@ Then it adds the format's metadata: `DEBIAN/control`, the RPM spec, `.PKGINFO`, 
 | `rpm/`     | one `*.spec` file, under any name                                                                           |
 | `pacman/`  | `PKGINFO`, `INSTALL` (`.PKGINFO` and `.INSTALL` work too)                                                    |
 | `appimage/` | `AppRun`                                                                                                   |
+| `flatpak/`  | one `*.yml`, `*.yaml`, or `*.json` manifest                                                                |
+| `snap/`     | `snapcraft.yaml` (or `snapcraft.yml`)                                                                      |
 
 Every format directory may also hold its own `*.desktop` file, `*.metainfo.xml` file, and `files/` overlay, which win over the shared ones.
 
@@ -151,7 +153,53 @@ modules:
         path: ${PACKAGING_DIRECTORY}
 ```
 
-The bundle is built from the prebuilt Flutter output, so it suits distributing the file directly; Flathub itself requires building from source.
+The bundle is built from the prebuilt Flutter output, so it suits distributing the file directly; to automate updating a Flathub manifest repository and opening a pull request, see the [Flathub publisher](../publishers/flathub.md).
+
+## Snap
+
+Requires `snapcraft` (`sudo snap install snapcraft --classic`). The artifact is a `.snap` package built from the staged application tree (`usr/lib/<binary>`, `usr/bin/<binary>`, and desktop metadata in `usr/share/`).
+
+```bash
+fastforge package --targets snap,flatpak
+```
+
+The default package name is the binary name converted to lowercase with non-alphanumeric characters replaced by `-` (Snap names must be 1–40 lowercase ASCII letters, digits, or single hyphens); override it with `project.package_name` in `.fastforge/config.yaml`.
+
+By default Fastforge generates `snap/snapcraft.yaml` using the `dump` plugin on `core22` with `strict` confinement, `stable` grade, the `gnome` extension, and `network`/`opengl` plugs. You can tune defaults via `.fastforge/config.yaml` `env:` or environment variables:
+
+- `SNAP_BASE` (default `core22`, e.g. `core24`)
+- `SNAP_CONFINEMENT` (`strict`, `classic`, or `devmode`; `classic` automatically omits extensions and plugs)
+- `SNAP_GRADE` (`stable` or `devel`)
+- `SNAP_EXTENSIONS` (comma-separated, default `gnome`; set to `none` to omit)
+- `SNAP_PLUGS` (comma-separated, default `network,opengl`; set to `none` to omit)
+- `SNAP_DESTRUCTIVE_MODE=true` (passes `--destructive-mode` for CI/container hosts without LXD/Multipass)
+- `SNAP_USE_LXD=true` (passes `--use-lxd`)
+- `SNAPCRAFT_ARGS` (extra arguments forwarded to `snapcraft`)
+
+To replace the generated manifest completely, place `snapcraft.yaml` (or `snapcraft.yml`) in `.fastforge/packaging/linux/snap/`; Fastforge renders it with all [packaging variables](../packaging.md#packaging-variables):
+
+```yaml
+name: ${PACKAGE_NAME}
+base: core22
+version: '${PACKAGE_VERSION}'
+summary: '${APP_DISPLAY_NAME}'
+description: |
+  ${APP_DESCRIPTION}
+grade: stable
+confinement: strict
+apps:
+  ${APP_BINARY_NAME}:
+    command: bin/${APP_BINARY_NAME}
+    desktop: share/applications/${APP_ID}.desktop
+    extensions: [gnome]
+    plugs: [network, opengl]
+parts:
+  ${APP_BINARY_NAME}:
+    plugin: dump
+    source: usr
+```
+
+To upload and release the built `.snap` to the Snap Store, see the [Snapcraft publisher](../publishers/snapcraft.md).
 
 ## Nix
 

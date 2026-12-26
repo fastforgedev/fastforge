@@ -6,5 +6,6 @@ pub mod flatpak;
 pub mod nix;
 pub mod pacman;
 pub mod rpm;
+pub mod snap;
 pub(crate) mod staging;
 pub mod zip;

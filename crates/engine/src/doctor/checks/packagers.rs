@@ -120,7 +120,7 @@ fn target_platforms(target: &str) -> &'static [Platform] {
     match target {
         "aab" | "apk" => &[Platform::Android],
         "ipa" => &[Platform::IOS],
-        "appimage" | "deb" | "flatpak" | "nix" | "pacman" | "rpm" => &[Platform::Linux],
+        "appimage" | "deb" | "flatpak" | "nix" | "pacman" | "rpm" | "snap" => &[Platform::Linux],
         "dmg" | "pkg" => &[Platform::MacOS],
         "app" | "hap" => &[Platform::Ohos],
         "exe" | "msix" => &[Platform::Windows],
@@ -151,6 +151,7 @@ fn targets_for_platform(platform: Platform, explicit_targets: &[String]) -> Vec<
             "rpm".into(),
             "appimage".into(),
             "flatpak".into(),
+            "snap".into(),
             "pacman".into(),
             "nix".into(),
         ],
@@ -265,6 +266,13 @@ fn check_target(
             &["flatpak", "flatpak-builder"],
             &[],
             "Install flatpak and flatpak-builder (`sudo apt-get install flatpak flatpak-builder`)",
+            required,
+        ),
+        (Platform::Linux, "snap") => check_tool_set(
+            "snap",
+            &["snapcraft"],
+            &[],
+            "Install snapcraft (`sudo snap install snapcraft --classic`)",
             required,
         ),
         (Platform::Linux, "pacman") => check_tool_set(

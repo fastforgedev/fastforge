@@ -9,6 +9,8 @@ const ALL_CLI_PUBLISHERS: &[&str] = &[
     "firebase_hosting",
     "vercel",
     "aur",
+    "snapcraft",
+    "flathub",
     "apt",
     "pacman",
 ];
@@ -46,6 +48,20 @@ pub fn check(
                 "aur",
                 &["git", "bsdtar"],
                 "Install `git` and `bsdtar` (libarchive) to publish AUR packages",
+                explicit,
+            )),
+            "snapcraft" => items.push(check_cli_publisher(
+                "snapcraft",
+                "snapcraft",
+                &["--version"],
+                "Install Snapcraft (`sudo snap install snapcraft --classic`) and set SNAPCRAFT_STORE_CREDENTIALS or run `snapcraft login`",
+                explicit,
+            )),
+            "flathub" => items.push(check_cli_publisher(
+                "flathub",
+                "git",
+                &["--version"],
+                "Install `git` and set GITHUB_TOKEN (or FLATHUB_GITHUB_TOKEN) to open Flathub PRs",
                 explicit,
             )),
             "apt" => items.push(check_tool_pair(
@@ -103,7 +119,7 @@ pub fn check(
             other => {
                 items.push(
                     CheckItem::error(other, format!("Unknown publisher `{}`", other)).with_hint(
-                        "Supported publishers: appstore, appgallery, msstore, playstore, firebase, firebase_hosting, vercel, github, gitea, aur, apt, pacman, pgyer, fir",
+                        "Supported publishers: appstore, appgallery, msstore, playstore, firebase, firebase_hosting, vercel, github, gitea, aur, snapcraft, flathub, apt, pacman, pgyer, fir",
                     ),
                 );
             }

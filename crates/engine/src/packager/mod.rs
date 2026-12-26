@@ -24,6 +24,7 @@ pub use linux::flatpak::LinuxFlatpakPackager;
 pub use linux::nix::LinuxNixPackager;
 pub use linux::pacman::LinuxPacmanPackager;
 pub use linux::rpm::LinuxRpmPackager;
+pub use linux::snap::LinuxSnapPackager;
 pub use linux::zip::LinuxZipPackager;
 pub use macos::dmg::MacOSDmgPackager;
 pub use macos::notarize::NOTARIZE_ENV;

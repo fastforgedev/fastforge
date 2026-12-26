@@ -2,7 +2,7 @@
 
 [English](../../en/packagers/linux.md) | 简体中文
 
-Fastforge 支持把 Flutter Linux 应用打包为 [AppImage](#appimage)、[DEB](#deb)、[RPM](#rpm)、[Pacman](#pacman)、[Flatpak](#flatpak)、[Nix](#nix)、[ZIP 或直接复制](#zip-和-direct)。
+Fastforge 支持把 Flutter Linux 应用打包为 [AppImage](#appimage)、[DEB](#deb)、[RPM](#rpm)、[Pacman](#pacman)、[Flatpak](#flatpak)、[Snap](#snap)、[Nix](#nix)、[ZIP 或直接复制](#zip-和-direct)。
 
 也支持 [tar.gz](tar-gz.md) 归档，无需安装外部压缩工具。
 
@@ -10,7 +10,7 @@ Fastforge 支持把 Flutter Linux 应用打包为 [AppImage](#appimage)、[DEB](
 
 | 构建系统        | `package` 状态                                          |
 | --------------- | ------------------------------------------------------- |
-| Flutter Builder | AppImage、DEB、RPM、Pacman、Flatpak、Nix、ZIP、direct 已通过 CLI/action 接入 |
+| Flutter Builder | AppImage、DEB、RPM、Pacman、Flatpak、Snap、Nix、ZIP、direct 已通过 CLI/action 接入 |
 
 Linux 打包需要 Flutter 项目（含 `pubspec.yaml`）。构建只能在 Linux 宿主上执行；在其他宿主上，`fastforge package` 会输出警告并跳过该 target。打包器使用 bundle 目录 `build/linux/<x64|arm64>[/<flavor>]/<mode>/bundle/`（Linux flavor 需要 Flutter 3.47+），产物写入 `dist/<version>/`。
 
@@ -39,6 +39,8 @@ Fastforge 分两步构建每个 Linux 包。第一步按安装后的路径搭好
 | `rpm/`      | 一个 `*.spec` 文件，文件名不限                                                                              |
 | `pacman/`   | `PKGINFO`、`INSTALL`（也可以使用 `.PKGINFO`、`.INSTALL`）                                                    |
 | `appimage/` | `AppRun`                                                                                                    |
+| `flatpak/`  | 一个 `*.yml`、`*.yaml` 或 `*.json` 清单                                                                      |
+| `snap/`     | `snapcraft.yaml`（或 `snapcraft.yml`）                                                                       |
 
 每个格式目录也可以有自己的 `*.desktop` 文件、`*.metainfo.xml` 文件和 `files/` 覆盖树，优先于共用的版本。
 
@@ -151,7 +153,53 @@ modules:
         path: ${PACKAGING_DIRECTORY}
 ```
 
-bundle 由预先构建的 Flutter 输出生成，适合直接分发文件；上架 Flathub 本身要求从源码构建。
+bundle 由预先构建的 Flutter 输出生成，适合直接分发文件；如需自动更新 Flathub manifest 仓库并提交 PR，见 [Flathub 发布器](../publishers/flathub.md)。
+
+## Snap
+
+需要 `snapcraft`（`sudo snap install snapcraft --classic`）。产物是 `.snap` 包，由暂存目录树（`usr/lib/<binary>`、`usr/bin/<binary>` 以及 `usr/share/` 下的桌面元数据）构建而成。
+
+```bash
+fastforge package --targets snap,flatpak
+```
+
+默认包名为可执行文件名转为小写并把非字母数字字符替换为 `-`（Snap 包名必须为 1–40 个小写 ASCII 字母、数字或单个连字符）；可在 `.fastforge/config.yaml` 中通过 `project.package_name` 覆盖。
+
+默认情况下 Fastforge 会生成使用 `dump` 插件、`core22` base、`strict` 隔离级别、`stable` grade、`gnome` 扩展以及 `network`/`opengl` plugs 的 `snap/snapcraft.yaml`。可通过 `.fastforge/config.yaml` 的 `env:` 或环境变量调整默认值：
+
+- `SNAP_BASE`（默认 `core22`，如 `core24`）
+- `SNAP_CONFINEMENT`（`strict`、`classic` 或 `devmode`；`classic` 会自动省略 extensions 与 plugs）
+- `SNAP_GRADE`（`stable` 或 `devel`）
+- `SNAP_EXTENSIONS`（逗号分隔，默认 `gnome`；设为 `none` 可省略）
+- `SNAP_PLUGS`（逗号分隔，默认 `network,opengl`；设为 `none` 可省略）
+- `SNAP_DESTRUCTIVE_MODE=true`（传入 `--destructive-mode`，适用于无 LXD/Multipass 的 CI/容器环境）
+- `SNAP_USE_LXD=true`（传入 `--use-lxd`）
+- `SNAPCRAFT_ARGS`（透传给 `snapcraft` 的额外参数）
+
+如需完全自定义清单，可在 `.fastforge/packaging/linux/snap/` 下放置 `snapcraft.yaml`（或 `snapcraft.yml`），Fastforge 会用全部[打包变量](../packaging.md#打包变量)进行渲染：
+
+```yaml
+name: ${PACKAGE_NAME}
+base: core22
+version: '${PACKAGE_VERSION}'
+summary: '${APP_DISPLAY_NAME}'
+description: |
+  ${APP_DESCRIPTION}
+grade: stable
+confinement: strict
+apps:
+  ${APP_BINARY_NAME}:
+    command: bin/${APP_BINARY_NAME}
+    desktop: share/applications/${APP_ID}.desktop
+    extensions: [gnome]
+    plugs: [network, opengl]
+parts:
+  ${APP_BINARY_NAME}:
+    plugin: dump
+    source: usr
+```
+
+将构建出的 `.snap` 上传并发布到 Snap Store，见 [Snapcraft 发布器](../publishers/snapcraft.md)。
 
 ## Nix
 
