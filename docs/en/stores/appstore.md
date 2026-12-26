@@ -145,22 +145,44 @@ fastforge appstore testflight group remove-build "External Beta" \
 ## Versions
 
 ```bash
-fastforge appstore version list --app com.example.myapp
+fastforge appstore version list --app com.example.myapp --platform IOS
 fastforge appstore version view 1.0.0 --app com.example.myapp
-fastforge appstore version submit 1.0.0 \
+fastforge appstore version create 1.1.0 \
+  --app com.example.myapp \
+  --platform IOS \
+  --release-type AFTER_APPROVAL \
+  --copyright "© 2026 Acme Inc." \
+  --build latest \
+  --phased-release
+fastforge appstore version submit 1.1.0 \
   --app com.example.myapp \
   --build <build-id> \
-  --wait
+  --wait \
+  --timeout 30m
+
+# Manage 7-day phased release for an App Store version
+fastforge appstore version phased-release view 1.1.0 --app com.example.myapp
+fastforge appstore version phased-release enable 1.1.0 --app com.example.myapp
+fastforge appstore version phased-release pause 1.1.0 --app com.example.myapp
+fastforge appstore version phased-release resume 1.1.0 --app com.example.myapp
+fastforge appstore version phased-release complete 1.1.0 --app com.example.myapp
+fastforge appstore version phased-release delete 1.1.0 --app com.example.myapp
 ```
 
-`version view` and `version submit` accept a version string or a numeric App Store version ID.
+`version view`, `version submit`, and `version phased-release` accept a version string or an App Store version ID (pass `--platform` if the same version string exists on multiple platforms).
+
+`version create` creates a new App Store version (`POST /v1/appStoreVersions`):
+
+- `--platform` defaults to `IOS` and accepts `IOS`, `MAC_OS`, `TV_OS`, or `VISION_OS`.
+- `--release-type` accepts `MANUAL`, `AFTER_APPROVAL`, or `SCHEDULED`. When `--release-type SCHEDULED` is used, pass `--earliest-release-date <RFC3339>` (passing `--earliest-release-date` without `--release-type` implies `SCHEDULED`).
+- `--build` optionally attaches a build on creation (`latest` selects the newest build for that version string).
+- `--phased-release` enables 7-day phased release (`INACTIVE`) on the created version. Use `version phased-release <view|enable|pause|resume|complete|delete>` to inspect or control rollout later.
 
 `version submit` associates the build, creates a review submission for the version's platform, adds the version item, and submits it for review.
 
-- The version must already exist in App Store Connect; no Fastforge command creates versions.
 - `--build latest` selects the newest build for that version string.
 - The command does not check build processing, so wait for the build first.
-- `--wait` uses a fixed 30-minute timeout and returns once the submission reaches `WAITING_FOR_REVIEW`, `IN_REVIEW`, `COMPLETING`, or `COMPLETE`. It does not wait for App Review approval.
+- `--wait` polls until the submission reaches `WAITING_FOR_REVIEW`, `IN_REVIEW`, `COMPLETING`, or `COMPLETE` (using `--timeout`, default `30m`). It does not wait for App Review approval.
 
 ## Review Submissions
 

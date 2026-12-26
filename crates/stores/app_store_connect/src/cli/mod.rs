@@ -26,7 +26,7 @@ pub enum AppStoreConnectCommand {
     App(AppArgs),
     #[command(about = "Query, upload, and wait for builds")]
     Build(BuildArgs),
-    #[command(about = "Query and submit App Store versions")]
+    #[command(about = "Query, create, submit, and manage App Store versions")]
     Version(VersionArgs),
     #[command(about = "Manage App Store review submissions")]
     Submission(SubmissionArgs),
