@@ -22,18 +22,26 @@ pub struct PushArgs {
     pub app: String,
     #[arg(long = "input")]
     pub input: Option<String>,
+    /// Optional platform filter (e.g. "IOS", "MAC_OS"). If omitted, pushes all local platforms.
+    #[arg(long = "platform")]
+    pub platform: Option<String>,
     #[arg(long = "dry-run", default_value_t = false)]
     pub dry_run: bool,
 }
 
-#[derive(Debug)]
-#[allow(dead_code)]
+#[derive(Debug, Clone, Eq, PartialEq)]
 struct PushAction {
     resource_type: String,
-    resource_id: Option<String>,
     locale: Option<String>,
     action: &'static str,
     details: String,
+    fields: Vec<&'static str>,
+}
+
+impl PushAction {
+    fn is_mutation(&self) -> bool {
+        !matches!(self.action, "unchanged" | "skip")
+    }
 }
 
 pub async fn execute(args: &PushArgs, _global: &GlobalArgs) -> Result<()> {
@@ -41,9 +49,18 @@ pub async fn execute(args: &PushArgs, _global: &GlobalArgs) -> Result<()> {
     execute_with_context(args, &ctx).await
 }
 
+fn validate_platform_filter(platform: Option<&str>) -> Result<()> {
+    if let Some(platform) = platform
+        && !matches!(platform, "IOS" | "MAC_OS" | "TV_OS" | "VISION_OS")
+    {
+        anyhow::bail!("unsupported App Store platform `{platform}`");
+    }
+    Ok(())
+}
+
 /// Push catalog data using an existing App Store Connect context.
 pub async fn execute_with_context(args: &PushArgs, ctx: &AppStoreConnectContext) -> Result<()> {
-    let mut actions: Vec<PushAction> = Vec::new();
+    validate_platform_filter(args.platform.as_deref())?;
 
     eprintln!("🔍 Resolving app '{}'...", args.app);
     let app_row = resolve_app(ctx, &args.app).await?;
@@ -56,108 +73,19 @@ pub async fn execute_with_context(args: &PushArgs, ctx: &AppStoreConnectContext)
         .join(bundle_id);
     eprintln!("📂 Reading sync directory: {}", base_dir.display());
 
-    // Scan phase
-    let app_info_path = base_dir.join("app_info.yaml");
-    if app_info_path.exists() {
-        let categories: AppInfoCategories = read_yaml(&app_info_path)?;
-        if !categories.is_empty() {
-            actions.push(PushAction {
-                resource_type: "appInfos".into(),
-                resource_id: None,
-                locale: None,
-                action: "update",
-                details: "app_info.yaml".into(),
-            });
-        }
-    }
-
-    let loc_dir = base_dir.join("info");
-    if loc_dir.exists() {
-        for entry in std::fs::read_dir(&loc_dir).context("reading info localizations")? {
-            let entry = entry?;
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("yaml") {
-                let loc: AppInfoLocalizationAttributes = read_yaml(&path)?;
-                let locale = loc.locale.clone().unwrap_or_default();
-                actions.push(PushAction {
-                    resource_type: "appInfoLocalizations".into(),
-                    resource_id: None,
-                    locale: Some(locale.clone()),
-                    action: "create",
-                    details: format!("info/{locale}.yaml"),
-                });
-            }
-        }
-    }
-
-    let versions_dir = base_dir.join("versions");
-    for version_path in version_dirs(&versions_dir)? {
-        let (platform_dir, version_dir) = version_path_segments(&version_path);
-        let version_yaml_path = version_path.join("version.yaml");
-        if version_yaml_path.exists() {
-            let metadata: VersionMetadata = read_yaml(&version_yaml_path)?;
-            if metadata.copyright.is_some() {
-                actions.push(PushAction {
-                    resource_type: "appStoreVersions".into(),
-                    resource_id: None,
-                    locale: None,
-                    action: "update",
-                    details: format!("versions/{platform_dir}/{version_dir}/version.yaml"),
-                });
-            }
-        }
-
-        for vloc_path in version_localization_dirs(&version_path)? {
-            let locale = vloc_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_string();
-            if let Some(vloc_yaml_path) = version_localization_file(&vloc_path)? {
-                let _v: AppStoreVersionLocalizationAttributes = read_yaml(&vloc_yaml_path)?;
-                let file_name = vloc_yaml_path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or("localization.yaml");
-                actions.push(PushAction {
-                    resource_type: "appStoreVersionLocalizations".into(),
-                    resource_id: None,
-                    locale: Some(locale.clone()),
-                    action: "create",
-                    details: format!("versions/{platform_dir}/{version_dir}/{locale}/{file_name}"),
-                });
-            }
-
-            for (display_type, file_count) in screenshots::discover_screenshot_sets(&vloc_path)? {
-                actions.push(PushAction {
-                    resource_type: "appScreenshots".into(),
-                    resource_id: None,
-                    locale: Some(locale.clone()),
-                    action: "sync",
-                    details: format!(
-                        "versions/{platform_dir}/{version_dir}/{locale}/screenshots/{display_type}/ ({file_count} files)"
-                    ),
-                });
-            }
-        }
-    }
-
     if args.dry_run {
-        eprintln!("\n📋 Dry run — would push {} actions:", actions.len());
-        for a in &actions {
-            eprintln!(
-                "  [{:>8}] {} {} {}",
-                a.action,
-                a.resource_type,
-                a.locale.as_deref().unwrap_or(""),
-                a.details
-            );
-        }
+        let actions =
+            build_dry_run_plan(ctx, &app_row.id, &base_dir, args.platform.as_deref()).await?;
+        print_dry_run_plan(&actions);
         return Ok(());
     }
 
     eprintln!("\n🚀 Executing push...");
     let app_id = app_row.id.clone();
+
+    let app_info_path = base_dir.join("app_info.yaml");
+    let loc_dir = base_dir.join("info");
+    let versions_dir = base_dir.join("versions");
 
     // Execute: app info localizations
     let current_app_info = fetch_current_app_info(ctx, &app_id).await?;
@@ -166,35 +94,35 @@ pub async fn execute_with_context(args: &PushArgs, ctx: &AppStoreConnectContext)
     }
     let existing_locales = fetch_current_app_info_localizations(ctx, &current_app_info.id).await?;
     if loc_dir.exists() {
-        for entry in std::fs::read_dir(&loc_dir).context("reading info localizations")? {
-            let entry = entry?;
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("yaml") {
-                let loc: AppInfoLocalizationAttributes = read_yaml(&path)?;
-                let locale = loc.locale.clone().unwrap_or_default();
-                if let Some(existing) = existing_locales.iter().find(|e| e.locale == locale) {
-                    let updated = push_update_app_info_localization(
-                        ctx,
-                        &existing.id,
-                        &loc,
-                        &existing.attributes,
-                    )
-                    .await?;
-                    if updated {
-                        eprintln!("  ✓ info/{locale}.yaml (id: {})", existing.id);
-                    } else {
-                        eprintln!("  - info/{locale}.yaml (unchanged, id: {})", existing.id);
-                    }
+        for path in sorted_yaml_files(&loc_dir, "reading info localizations")? {
+            let loc: AppInfoLocalizationAttributes = read_yaml(&path)?;
+            let locale = loc
+                .locale
+                .clone()
+                .or_else(|| path.file_stem().and_then(|s| s.to_str()).map(str::to_owned))
+                .unwrap_or_default();
+            if let Some(existing) = existing_locales.iter().find(|e| e.locale == locale) {
+                let updated = push_update_app_info_localization(
+                    ctx,
+                    &existing.id,
+                    &loc,
+                    &existing.attributes,
+                )
+                .await?;
+                if updated {
+                    eprintln!("  ✓ info/{locale}.yaml (id: {})", existing.id);
                 } else {
-                    push_create_app_info_localization(ctx, &current_app_info.id, &loc).await?;
-                    eprintln!("  ✓ info/{locale}.yaml (new)");
+                    eprintln!("  - info/{locale}.yaml (unchanged, id: {})", existing.id);
                 }
+            } else {
+                push_create_app_info_localization(ctx, &current_app_info.id, &loc).await?;
+                eprintln!("  ✓ info/{locale}.yaml (new)");
             }
         }
     }
 
     // Execute: versions
-    for version_path in version_dirs(&versions_dir)? {
+    for version_path in filtered_version_dirs(&versions_dir, args.platform.as_deref())? {
         let (platform_dir, version_dir) = version_path_segments(&version_path);
         let (platform, version_str) =
             resolve_version_identity(&version_path, &platform_dir, &version_dir)?;
@@ -311,6 +239,285 @@ pub async fn execute_with_context(args: &PushArgs, ctx: &AppStoreConnectContext)
 
     eprintln!("\n✅ Push complete.");
     Ok(())
+}
+
+async fn build_dry_run_plan(
+    ctx: &AppStoreConnectContext,
+    app_id: &str,
+    base_dir: &Path,
+    platform_filter: Option<&str>,
+) -> Result<Vec<PushAction>> {
+    let mut actions = Vec::new();
+
+    let current_app_info = fetch_current_app_info(ctx, app_id).await?;
+    let app_info_path = base_dir.join("app_info.yaml");
+    if app_info_path.exists() {
+        let categories: AppInfoCategories = read_yaml(&app_info_path)?;
+        if categories.is_empty() {
+            return Err(anyhow!("app_info.yaml does not contain any category IDs"));
+        }
+        let changed = changed_app_info_category_fields(&categories, &current_app_info.categories);
+        actions.push(PushAction {
+            resource_type: "appInfos".into(),
+            locale: None,
+            action: if changed.is_empty() {
+                "unchanged"
+            } else {
+                "update"
+            },
+            details: "app_info.yaml".into(),
+            fields: changed,
+        });
+    }
+
+    let existing_locales = fetch_current_app_info_localizations(ctx, &current_app_info.id).await?;
+    let loc_dir = base_dir.join("info");
+    if loc_dir.exists() {
+        for path in sorted_yaml_files(&loc_dir, "reading info localizations")? {
+            let loc: AppInfoLocalizationAttributes = read_yaml(&path)?;
+            let locale = loc
+                .locale
+                .clone()
+                .or_else(|| path.file_stem().and_then(|s| s.to_str()).map(str::to_owned))
+                .unwrap_or_default();
+            if let Some(existing) = existing_locales.iter().find(|e| e.locale == locale) {
+                let changed = changed_app_info_localization_fields(&loc, &existing.attributes);
+                actions.push(PushAction {
+                    resource_type: "appInfoLocalizations".into(),
+                    locale: Some(locale.clone()),
+                    action: if changed.is_empty() {
+                        "unchanged"
+                    } else {
+                        "update"
+                    },
+                    details: format!("info/{locale}.yaml"),
+                    fields: changed,
+                });
+            } else {
+                actions.push(PushAction {
+                    resource_type: "appInfoLocalizations".into(),
+                    locale: Some(locale.clone()),
+                    action: "create",
+                    details: format!("info/{locale}.yaml"),
+                    fields: present_app_info_localization_fields(&loc),
+                });
+            }
+        }
+    }
+
+    let versions_dir = base_dir.join("versions");
+    for version_path in filtered_version_dirs(&versions_dir, platform_filter)? {
+        let (platform_dir, version_dir) = version_path_segments(&version_path);
+        let (platform, version_str) =
+            resolve_version_identity(&version_path, &platform_dir, &version_dir)?;
+        let existing_versions =
+            fetch_all_versions_simple(ctx, app_id, &platform, &version_str).await?;
+        let Some(existing_version) = existing_versions.first() else {
+            actions.push(PushAction {
+                resource_type: "appStoreVersions".into(),
+                locale: None,
+                action: "skip",
+                details: format!(
+                    "versions/{platform_dir}/{version_dir} (remote version not found)"
+                ),
+                fields: Vec::new(),
+            });
+            continue;
+        };
+        let version_id = &existing_version.id;
+
+        let version_yaml_path = version_path.join("version.yaml");
+        if version_yaml_path.exists() {
+            let metadata: VersionMetadata = read_yaml(&version_yaml_path)?;
+            if let Some(copyright) = metadata.copyright.as_deref() {
+                let changed =
+                    copyright_needs_update(copyright, existing_version.copyright.as_deref());
+                actions.push(PushAction {
+                    resource_type: "appStoreVersions".into(),
+                    locale: None,
+                    action: if changed { "update" } else { "unchanged" },
+                    details: format!("versions/{platform_dir}/{version_dir}/version.yaml"),
+                    fields: if changed {
+                        vec!["copyright"]
+                    } else {
+                        Vec::new()
+                    },
+                });
+            }
+        }
+
+        let existing_vlocs = fetch_version_localizations_simple(ctx, version_id).await?;
+        for vloc_path in version_localization_dirs(&version_path)? {
+            let locale = vloc_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_string();
+            let existing_loc = existing_vlocs.iter().find(|e| e.locale == locale);
+
+            if let Some(vloc_yaml_path) = version_localization_file(&vloc_path)? {
+                let mut vloc_yaml: AppStoreVersionLocalizationAttributes =
+                    read_yaml(&vloc_yaml_path)?;
+                vloc_yaml.locale = Some(locale.clone());
+                let file_name = vloc_yaml_path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("localization.yaml");
+                if let Some(existing) = existing_loc {
+                    let changed =
+                        changed_version_localization_field_names(&vloc_yaml, &existing.attributes);
+                    actions.push(PushAction {
+                        resource_type: "appStoreVersionLocalizations".into(),
+                        locale: Some(locale.clone()),
+                        action: if changed.is_empty() {
+                            "unchanged"
+                        } else {
+                            "update"
+                        },
+                        details: format!(
+                            "versions/{platform_dir}/{version_dir}/{locale}/{file_name}"
+                        ),
+                        fields: changed,
+                    });
+                } else {
+                    actions.push(PushAction {
+                        resource_type: "appStoreVersionLocalizations".into(),
+                        locale: Some(locale.clone()),
+                        action: "create",
+                        details: format!(
+                            "versions/{platform_dir}/{version_dir}/{locale}/{file_name}"
+                        ),
+                        fields: present_version_localization_field_names(&vloc_yaml),
+                    });
+                }
+            }
+
+            for diff in screenshots::plan_localization_screenshots(
+                ctx,
+                base_dir,
+                existing_loc.map(|loc| loc.id.as_str()),
+                &vloc_path,
+            )
+            .await?
+            {
+                let mut summary_parts = Vec::new();
+                if diff.create_set {
+                    summary_parts.push("create set".to_string());
+                }
+                if diff.uploaded > 0 {
+                    summary_parts.push(format!("+{} upload", diff.uploaded));
+                }
+                if diff.deleted > 0 {
+                    summary_parts.push(format!("-{} delete", diff.deleted));
+                }
+                if diff.reused > 0 {
+                    summary_parts.push(format!("={} reuse", diff.reused));
+                }
+                if diff.reordered {
+                    summary_parts.push("reorder".to_string());
+                }
+                actions.push(PushAction {
+                    resource_type: "appScreenshots".into(),
+                    locale: Some(locale.clone()),
+                    action: if diff.has_changes() {
+                        "sync"
+                    } else {
+                        "unchanged"
+                    },
+                    details: format!(
+                        "versions/{platform_dir}/{version_dir}/{locale}/screenshots/{}/ ({})",
+                        diff.display_type,
+                        summary_parts.join(", ")
+                    ),
+                    fields: Vec::new(),
+                });
+            }
+        }
+
+        let review_yaml_path = version_path.join("review.yaml");
+        if review_yaml_path.exists() {
+            let yaml: asc_types::AppStoreReviewDetailAttributes = read_yaml(&review_yaml_path)?;
+            let remote_review = fetch_existing_review_detail(ctx, version_id).await?;
+            match remote_review {
+                Some((_, existing_attrs)) => {
+                    let changed = changed_review_detail_fields(&yaml, existing_attrs.as_ref());
+                    actions.push(PushAction {
+                        resource_type: "appStoreReviewDetails".into(),
+                        locale: None,
+                        action: if changed.is_empty() {
+                            "unchanged"
+                        } else {
+                            "update"
+                        },
+                        details: format!("versions/{platform_dir}/{version_dir}/review.yaml"),
+                        fields: changed,
+                    });
+                }
+                None => {
+                    actions.push(PushAction {
+                        resource_type: "appStoreReviewDetails".into(),
+                        locale: None,
+                        action: "create",
+                        details: format!("versions/{platform_dir}/{version_dir}/review.yaml"),
+                        fields: present_review_detail_fields(&yaml),
+                    });
+                }
+            }
+        }
+    }
+
+    Ok(actions)
+}
+
+fn print_dry_run_plan(actions: &[PushAction]) {
+    let changes = actions.iter().filter(|a| a.is_mutation()).count();
+    let unchanged = actions.len() - changes;
+    eprintln!("\n📋 Dry run — {changes} change(s), {unchanged} unchanged/skipped (remote diff):");
+    for a in actions {
+        let fields = if a.fields.is_empty() {
+            String::new()
+        } else {
+            format!(" [fields: {}]", a.fields.join(", "))
+        };
+        eprintln!(
+            "  [{:>9}] {} {} {}{}",
+            a.action,
+            a.resource_type,
+            a.locale.as_deref().unwrap_or(""),
+            a.details,
+            fields
+        );
+    }
+}
+
+fn sorted_yaml_files(dir: &Path, context_msg: &str) -> Result<Vec<std::path::PathBuf>> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir).context(context_msg.to_string())? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) == Some("yaml") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn filtered_version_dirs(
+    versions_dir: &Path,
+    platform_filter: Option<&str>,
+) -> Result<Vec<std::path::PathBuf>> {
+    let mut dirs = version_dirs(versions_dir)?;
+    dirs.sort();
+    if let Some(target_platform) = platform_filter {
+        dirs.retain(|version_path| {
+            let (platform_dir, version_dir) = version_path_segments(version_path);
+            resolve_version_identity(version_path, &platform_dir, &version_dir)
+                .map(|(platform, _)| platform == target_platform)
+                .unwrap_or(platform_dir == target_platform)
+        });
+    }
+    Ok(dirs)
 }
 
 fn read_yaml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
@@ -532,24 +739,45 @@ fn app_info_categories_have_changes(
     desired: &AppInfoCategories,
     current: &AppInfoCategories,
 ) -> bool {
-    category_changed(&desired.primary_category, &current.primary_category)
-        || category_changed(
-            &desired.primary_subcategory_one,
-            &current.primary_subcategory_one,
-        )
-        || category_changed(
-            &desired.primary_subcategory_two,
-            &current.primary_subcategory_two,
-        )
-        || category_changed(&desired.secondary_category, &current.secondary_category)
-        || category_changed(
-            &desired.secondary_subcategory_one,
-            &current.secondary_subcategory_one,
-        )
-        || category_changed(
-            &desired.secondary_subcategory_two,
-            &current.secondary_subcategory_two,
-        )
+    !changed_app_info_category_fields(desired, current).is_empty()
+}
+
+fn changed_app_info_category_fields(
+    desired: &AppInfoCategories,
+    current: &AppInfoCategories,
+) -> Vec<&'static str> {
+    let mut fields = Vec::new();
+    if category_changed(&desired.primary_category, &current.primary_category) {
+        fields.push("primaryCategory");
+    }
+    if category_changed(
+        &desired.primary_subcategory_one,
+        &current.primary_subcategory_one,
+    ) {
+        fields.push("primarySubcategoryOne");
+    }
+    if category_changed(
+        &desired.primary_subcategory_two,
+        &current.primary_subcategory_two,
+    ) {
+        fields.push("primarySubcategoryTwo");
+    }
+    if category_changed(&desired.secondary_category, &current.secondary_category) {
+        fields.push("secondaryCategory");
+    }
+    if category_changed(
+        &desired.secondary_subcategory_one,
+        &current.secondary_subcategory_one,
+    ) {
+        fields.push("secondarySubcategoryOne");
+    }
+    if category_changed(
+        &desired.secondary_subcategory_two,
+        &current.secondary_subcategory_two,
+    ) {
+        fields.push("secondarySubcategoryTwo");
+    }
+    fields
 }
 
 fn category_changed(desired: &Option<String>, current: &Option<String>) -> bool {
@@ -700,7 +928,7 @@ fn attributes_match_remote_localization(
     local: &asc_types::AppInfoLocalizationUpdateRequestDataAttributes,
     remote: &serde_json::Value,
 ) -> bool {
-    let fields: Vec<(&str, Option<&str>)> = vec![
+    let fields: [(&str, Option<&str>); 5] = [
         ("name", local.name.as_deref()),
         ("subtitle", local.subtitle.as_deref()),
         ("privacyPolicyUrl", local.privacy_policy_url.as_deref()),
@@ -716,6 +944,41 @@ fn attributes_match_remote_localization(
         }
     }
     true
+}
+
+fn changed_app_info_localization_fields(
+    local: &AppInfoLocalizationAttributes,
+    remote: &serde_json::Value,
+) -> Vec<&'static str> {
+    let fields: [(&'static str, Option<&str>); 5] = [
+        ("name", local.name.as_deref()),
+        ("subtitle", local.subtitle.as_deref()),
+        ("privacyPolicyUrl", local.privacy_policy_url.as_deref()),
+        ("privacyPolicyText", local.privacy_policy_text.as_deref()),
+        ("privacyChoicesUrl", local.privacy_choices_url.as_deref()),
+    ];
+    fields
+        .into_iter()
+        .filter_map(|(key, local_val)| {
+            let remote_val = remote.get(key).and_then(|v| v.as_str());
+            (local_val != remote_val).then_some(key)
+        })
+        .collect()
+}
+
+fn present_app_info_localization_fields(
+    local: &AppInfoLocalizationAttributes,
+) -> Vec<&'static str> {
+    [
+        ("name", local.name.is_some()),
+        ("subtitle", local.subtitle.is_some()),
+        ("privacyPolicyUrl", local.privacy_policy_url.is_some()),
+        ("privacyPolicyText", local.privacy_policy_text.is_some()),
+        ("privacyChoicesUrl", local.privacy_choices_url.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(key, present)| present.then_some(key))
+    .collect()
 }
 
 async fn push_create_app_info_localization(
@@ -801,6 +1064,40 @@ fn has_version_localization_update_attributes(
         || attrs.promotional_text.is_some()
         || attrs.support_url.is_some()
         || attrs.whats_new.is_some()
+}
+
+fn changed_version_localization_field_names(
+    desired: &AppStoreVersionLocalizationAttributes,
+    remote: &AppStoreVersionLocalizationAttributes,
+) -> Vec<&'static str> {
+    let attrs = changed_version_localization_attributes(desired, remote);
+    [
+        ("description", attrs.description.is_some()),
+        ("keywords", attrs.keywords.is_some()),
+        ("marketingUrl", attrs.marketing_url.is_some()),
+        ("promotionalText", attrs.promotional_text.is_some()),
+        ("supportUrl", attrs.support_url.is_some()),
+        ("whatsNew", attrs.whats_new.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(key, changed)| changed.then_some(key))
+    .collect()
+}
+
+fn present_version_localization_field_names(
+    desired: &AppStoreVersionLocalizationAttributes,
+) -> Vec<&'static str> {
+    [
+        ("description", desired.description.is_some()),
+        ("keywords", desired.keywords.is_some()),
+        ("marketingUrl", desired.marketing_url.is_some()),
+        ("promotionalText", desired.promotional_text.is_some()),
+        ("supportUrl", desired.support_url.is_some()),
+        ("whatsNew", desired.whats_new.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(key, present)| present.then_some(key))
+    .collect()
 }
 
 async fn push_create_version_localization(
@@ -962,6 +1259,100 @@ async fn resolve_review_detail_id(
         .await
         .map_err(|_| anyhow!("no review detail found for version {version_id}"))?;
     Ok(resp.into_inner().data.id)
+}
+
+async fn fetch_existing_review_detail(
+    ctx: &AppStoreConnectContext,
+    version_id: &str,
+) -> Result<Option<(String, Option<asc_types::AppStoreReviewDetailAttributes>)>> {
+    let existing_id = ctx
+        .client
+        .app_store_versions_app_store_review_detail_get_to_one_related(
+            version_id,
+            None::<&Vec<asc_types::AppStoreVersionsAppStoreReviewDetailGetToOneRelatedFieldsAppStoreReviewAttachmentsItem>>,
+            None::<&Vec<asc_types::AppStoreVersionsAppStoreReviewDetailGetToOneRelatedFieldsAppStoreReviewDetailsItem>>,
+            None::<&Vec<asc_types::AppStoreVersionsAppStoreReviewDetailGetToOneRelatedFieldsAppStoreVersionsItem>>,
+            None::<&Vec<asc_types::AppStoreVersionsAppStoreReviewDetailGetToOneRelatedIncludeItem>>,
+            None::<i64>,
+        )
+        .await
+        .ok()
+        .map(|r| r.into_inner().data.id);
+
+    let Some(detail_id) = existing_id else {
+        return Ok(None);
+    };
+
+    let existing_resp = ctx
+        .client
+        .app_store_review_details_get_instance(
+            &detail_id,
+            None::<&Vec<asc_types::AppStoreReviewDetailsGetInstanceFieldsAppStoreReviewAttachmentsItem>>,
+            None::<&Vec<asc_types::AppStoreReviewDetailsGetInstanceFieldsAppStoreReviewDetailsItem>>,
+            None::<&Vec<asc_types::AppStoreReviewDetailsGetInstanceFieldsAppStoreVersionsItem>>,
+            None::<&Vec<asc_types::AppStoreReviewDetailsGetInstanceIncludeItem>>,
+            None::<i64>,
+        )
+        .await
+        .map_err(|e| anyhow!("failed to fetch existing review detail: {e}"))?;
+    Ok(Some((
+        detail_id,
+        existing_resp.into_inner().data.attributes,
+    )))
+}
+
+fn changed_review_detail_fields(
+    yaml: &asc_types::AppStoreReviewDetailAttributes,
+    existing: Option<&asc_types::AppStoreReviewDetailAttributes>,
+) -> Vec<&'static str> {
+    let default = asc_types::AppStoreReviewDetailAttributes::default();
+    let existing = existing.unwrap_or(&default);
+    [
+        ("contactEmail", yaml.contact_email != existing.contact_email),
+        (
+            "contactFirstName",
+            yaml.contact_first_name != existing.contact_first_name,
+        ),
+        (
+            "contactLastName",
+            yaml.contact_last_name != existing.contact_last_name,
+        ),
+        ("contactPhone", yaml.contact_phone != existing.contact_phone),
+        (
+            "demoAccountName",
+            yaml.demo_account_name != existing.demo_account_name,
+        ),
+        (
+            "demoAccountPassword",
+            yaml.demo_account_password != existing.demo_account_password,
+        ),
+        (
+            "demoAccountRequired",
+            yaml.demo_account_required != existing.demo_account_required,
+        ),
+        ("notes", yaml.notes != existing.notes),
+    ]
+    .into_iter()
+    .filter_map(|(key, changed)| changed.then_some(key))
+    .collect()
+}
+
+fn present_review_detail_fields(
+    yaml: &asc_types::AppStoreReviewDetailAttributes,
+) -> Vec<&'static str> {
+    [
+        ("contactEmail", yaml.contact_email.is_some()),
+        ("contactFirstName", yaml.contact_first_name.is_some()),
+        ("contactLastName", yaml.contact_last_name.is_some()),
+        ("contactPhone", yaml.contact_phone.is_some()),
+        ("demoAccountName", yaml.demo_account_name.is_some()),
+        ("demoAccountPassword", yaml.demo_account_password.is_some()),
+        ("demoAccountRequired", yaml.demo_account_required.is_some()),
+        ("notes", yaml.notes.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(key, present)| present.then_some(key))
+    .collect()
 }
 
 /// Push review detail: update if exists (by resolving server-side), otherwise create.
@@ -1303,5 +1694,246 @@ mod tests {
         let attrs = changed_version_localization_attributes(&desired, &remote);
 
         assert!(!has_version_localization_update_attributes(&attrs));
+    }
+
+    async fn spawn_mock_asc(
+        handler: impl Fn(&str, &str) -> (u16, Value) + Send + Sync + 'static,
+    ) -> (
+        String,
+        std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
+    ) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded = calls.clone();
+        let handler = std::sync::Arc::new(handler);
+
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let recorded = recorded.clone();
+                let handler = handler.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 16 * 1024];
+                    let n = stream.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let first = req.lines().next().unwrap_or_default();
+                    let mut parts = first.split_whitespace();
+                    let method = parts.next().unwrap_or_default().to_string();
+                    let target = parts.next().unwrap_or_default().to_string();
+                    recorded
+                        .lock()
+                        .unwrap()
+                        .push((method.clone(), target.clone()));
+                    let (status, body) = handler(&method, &target);
+                    let body_str = serde_json::to_string(&body).unwrap();
+                    let reason = if status == 404 { "Not Found" } else { "OK" };
+                    let resp = format!(
+                        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body_str}",
+                        body_str.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        (format!("http://{addr}"), calls)
+    }
+
+    #[tokio::test]
+    async fn dry_run_compares_remote_state_without_mutating() {
+        let (base_url, calls) = spawn_mock_asc(|_method, target| {
+            if target.starts_with("/v1/apps/123456/appInfos") {
+                (
+                    200,
+                    json!({
+                        "data": [{
+                            "id": "info-1",
+                            "type": "appInfos",
+                            "relationships": {
+                                "primaryCategory": { "data": { "type": "appCategories", "id": "GAMES" } }
+                            }
+                        }]
+                    }),
+                )
+            } else if target.starts_with("/v1/appInfos/info-1/appInfoLocalizations") {
+                (
+                    200,
+                    json!({
+                        "data": [
+                            {
+                                "id": "loc-en",
+                                "type": "appInfoLocalizations",
+                                "attributes": {
+                                    "locale": "en-US",
+                                    "name": "Old Name",
+                                    "subtitle": "Same Sub"
+                                }
+                            },
+                            {
+                                "id": "loc-ja",
+                                "type": "appInfoLocalizations",
+                                "attributes": {
+                                    "locale": "ja",
+                                    "name": "Same JA"
+                                }
+                            }
+                        ]
+                    }),
+                )
+            } else if target.starts_with("/v1/apps/123456/appStoreVersions") {
+                (
+                    200,
+                    json!({
+                        "data": [{
+                            "id": "ver-ios-1",
+                            "type": "appStoreVersions",
+                            "attributes": {
+                                "platform": "IOS",
+                                "versionString": "1.0.0",
+                                "copyright": "2025 Old Inc."
+                            }
+                        }],
+                        "links": { "self": "http://localhost/v1/apps/123456/appStoreVersions" }
+                    }),
+                )
+            } else if target.starts_with("/v1/appStoreVersions/ver-ios-1/appStoreVersionLocalizations") {
+                (
+                    200,
+                    json!({
+                        "data": [{
+                            "id": "vloc-en",
+                            "type": "appStoreVersionLocalizations",
+                            "attributes": {
+                                "locale": "en-US",
+                                "description": "Same description",
+                                "whatsNew": "Old notes"
+                            }
+                        }],
+                        "links": { "self": "http://localhost/vloc" }
+                    }),
+                )
+            } else if target.starts_with("/v1/appStoreVersionLocalizations/vloc-en/appScreenshotSets") {
+                (200, json!({ "data": [] }))
+            } else {
+                (404, json!({ "errors": [{ "status": "404" }] }))
+            }
+        })
+        .await;
+
+        let root = std::env::temp_dir().join(format!(
+            "fastforge-appstore-dryrun-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let app_dir = root.join("com.example.app");
+        std::fs::create_dir_all(app_dir.join("info")).unwrap();
+        std::fs::create_dir_all(app_dir.join("versions/IOS/1.0.0/en-US/screenshots/APP_IPHONE_67"))
+            .unwrap();
+        std::fs::create_dir_all(app_dir.join("versions/IOS/1.0.0/zh-Hans")).unwrap();
+        std::fs::create_dir_all(app_dir.join("versions/MAC_OS/1.0.0")).unwrap();
+
+        std::fs::write(
+            app_dir.join("app_info.yaml"),
+            "primaryCategory: UTILITIES\n",
+        )
+        .unwrap();
+        std::fs::write(
+            app_dir.join("info/en-US.yaml"),
+            "locale: en-US\nname: New Name\nsubtitle: Same Sub\n",
+        )
+        .unwrap();
+        std::fs::write(app_dir.join("info/ja.yaml"), "locale: ja\nname: Same JA\n").unwrap();
+        std::fs::write(
+            app_dir.join("info/fr-FR.yaml"),
+            "locale: fr-FR\nname: Nouveau\n",
+        )
+        .unwrap();
+        std::fs::write(
+            app_dir.join("versions/IOS/1.0.0/version.yaml"),
+            "platform: IOS\nversionString: 1.0.0\ncopyright: 2026 New Inc.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            app_dir.join("versions/IOS/1.0.0/en-US/localization.yaml"),
+            "description: Same description\nwhatsNew: Fresh notes\n",
+        )
+        .unwrap();
+        std::fs::write(
+            app_dir.join("versions/IOS/1.0.0/en-US/screenshots/APP_IPHONE_67/001.png"),
+            b"fake-png-bytes",
+        )
+        .unwrap();
+        std::fs::write(
+            app_dir.join("versions/IOS/1.0.0/zh-Hans/localization.yaml"),
+            "description: 中文介绍\n",
+        )
+        .unwrap();
+        std::fs::write(
+            app_dir.join("versions/MAC_OS/1.0.0/version.yaml"),
+            "platform: MAC_OS\nversionString: 1.0.0\ncopyright: 2026 Mac\n",
+        )
+        .unwrap();
+
+        let ctx = AppStoreConnectContext::for_test(base_url);
+        let plan = build_dry_run_plan(&ctx, "123456", &app_dir, Some("IOS"))
+            .await
+            .unwrap();
+
+        // Categories updated
+        assert!(plan.iter().any(|a| a.resource_type == "appInfos"
+            && a.action == "update"
+            && a.fields == vec!["primaryCategory"]));
+        // en-US updated (only name changed), ja unchanged, fr-FR created
+        assert!(
+            plan.iter()
+                .any(|a| a.resource_type == "appInfoLocalizations"
+                    && a.locale.as_deref() == Some("en-US")
+                    && a.action == "update"
+                    && a.fields == vec!["name"])
+        );
+        assert!(
+            plan.iter()
+                .any(|a| a.resource_type == "appInfoLocalizations"
+                    && a.locale.as_deref() == Some("ja")
+                    && a.action == "unchanged")
+        );
+        assert!(
+            plan.iter()
+                .any(|a| a.resource_type == "appInfoLocalizations"
+                    && a.locale.as_deref() == Some("fr-FR")
+                    && a.action == "create")
+        );
+        // Version copyright updated; MAC_OS filtered out by --platform IOS
+        assert!(plan.iter().any(|a| a.resource_type == "appStoreVersions"
+            && a.action == "update"
+            && a.fields == vec!["copyright"]));
+        assert!(!plan.iter().any(|a| a.details.contains("MAC_OS")));
+        // Version localizations: en-US update (whatsNew only), zh-Hans create
+        assert!(
+            plan.iter()
+                .any(|a| a.resource_type == "appStoreVersionLocalizations"
+                    && a.locale.as_deref() == Some("en-US")
+                    && a.action == "update"
+                    && a.fields == vec!["whatsNew"])
+        );
+        assert!(
+            plan.iter()
+                .any(|a| a.resource_type == "appStoreVersionLocalizations"
+                    && a.locale.as_deref() == Some("zh-Hans")
+                    && a.action == "create")
+        );
+        // Screenshots sync planned
+        assert!(plan.iter().any(|a| a.resource_type == "appScreenshots"
+            && a.action == "sync"
+            && a.details.contains("create set")
+            && a.details.contains("+1 upload")));
+
+        // Verify ZERO mutating HTTP requests were sent!
+        let recorded = calls.lock().unwrap();
+        assert!(recorded.iter().all(|(method, _)| method == "GET"));
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -52,7 +52,7 @@ pub struct TrackUpdateArgs {
     pub release_name: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct TrackRow {
     pub track: String,
     pub status: String,
@@ -71,25 +71,46 @@ pub async fn execute(args: &TrackArgs, global: &GlobalArgs) -> Result<()> {
 }
 
 async fn list(ctx: &GooglePlayContext, args: &TrackListArgs, global: &GlobalArgs) -> Result<()> {
+    let tracks = list_tracks(ctx, &args.package_name, &args.edit_id, global.limit).await?;
+    print_tracks(tracks, global)
+}
+
+pub async fn list_tracks(
+    ctx: &GooglePlayContext,
+    package_name: &str,
+    edit_id: &str,
+    limit: Option<i64>,
+) -> Result<Vec<TrackRow>> {
+    let max_items = match limit {
+        Some(value) if value <= 0 => {
+            return Err(anyhow!("--limit must be greater than 0, got {value}"));
+        }
+        Some(value) => Some(value as usize),
+        None => None,
+    };
+    let url = ctx.api_url(&format!(
+        "/applications/{package_name}/edits/{edit_id}/tracks"
+    ));
+    crate::output::log_debug(&format!("GET {url}"));
     let response: Value = ctx
         .http
-        .get(ctx.api_url(&format!(
-            "/applications/{}/edits/{}/tracks",
-            args.package_name, args.edit_id
-        )))
+        .get(url)
         .send()
         .await?
         .error_for_status()?
         .json()
         .await?;
-    let tracks = response
+    let mut tracks = response
         .get("tracks")
         .and_then(Value::as_array)
         .unwrap_or(&Vec::new())
         .iter()
         .map(track_row)
         .collect::<Result<Vec<_>>>()?;
-    print_tracks(tracks, global)
+    if let Some(max_items) = max_items {
+        tracks.truncate(max_items);
+    }
+    Ok(tracks)
 }
 
 async fn view(ctx: &GooglePlayContext, args: &TrackViewArgs, global: &GlobalArgs) -> Result<()> {
@@ -219,4 +240,58 @@ fn track_row(value: &Value) -> Result<TrackRow> {
         version_codes,
         name,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn list_tracks_applies_limit_and_rejects_non_positive_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}");
+
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 4096];
+                    let _ = stream.read(&mut buf).await;
+                    let body = json!({
+                        "tracks": [
+                            {"track": "internal", "releases": [{"status": "completed", "versionCodes": ["1"], "name": "1.0"}]},
+                            {"track": "beta", "releases": [{"status": "completed", "versionCodes": ["2"], "name": "1.1"}]},
+                            {"track": "production", "releases": [{"status": "completed", "versionCodes": ["3"], "name": "1.2"}]}
+                        ]
+                    })
+                    .to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let ctx = GooglePlayContext::for_test(base_url);
+        let all = list_tracks(&ctx, "com.example.app", "e1", None)
+            .await
+            .unwrap();
+        assert_eq!(all.len(), 3);
+
+        let limited = list_tracks(&ctx, "com.example.app", "e1", Some(2))
+            .await
+            .unwrap();
+        assert_eq!(limited.len(), 2);
+        assert_eq!(limited[0].track, "internal");
+        assert_eq!(limited[1].track, "beta");
+
+        let err = list_tracks(&ctx, "com.example.app", "e1", Some(0))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("--limit must be greater than 0"));
+    }
 }

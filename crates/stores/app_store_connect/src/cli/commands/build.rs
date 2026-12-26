@@ -84,7 +84,14 @@ async fn list(
     global: &GlobalArgs,
 ) -> Result<()> {
     let app = resolve_app(ctx, &args.app).await?;
-    let builds = list_builds(ctx, &app.id, args.version.as_deref(), global.limit).await?;
+    let builds = list_builds_paginated(
+        ctx,
+        &app.id,
+        args.version.as_deref(),
+        global.limit,
+        global.paginate,
+    )
+    .await?;
     print_builds(builds, global)
 }
 
@@ -136,9 +143,21 @@ pub async fn list_builds(
     version: Option<&str>,
     limit: Option<i64>,
 ) -> Result<Vec<BuildRow>> {
+    list_builds_paginated(ctx, app_id, version, limit, false).await
+}
+
+pub async fn list_builds_paginated(
+    ctx: &AppStoreConnectContext,
+    app_id: &str,
+    version: Option<&str>,
+    limit: Option<i64>,
+    paginate: bool,
+) -> Result<Vec<BuildRow>> {
+    let url = ctx.url("/v1/builds");
+    crate::output::log_debug(&format!("GET {url} (app={app_id}, paginate={paginate})"));
     let mut request = ctx
         .http
-        .get(ctx.url("/v1/builds"))
+        .get(url)
         .query(&[("filter[app]", app_id)])
         .query(&[("sort", "-uploadedDate")]);
     if let Some(version) = version {
@@ -148,13 +167,8 @@ pub async fn list_builds(
         request = request.query(&[("limit", limit)]);
     }
     let response: Value = request.send().await?.error_for_status()?.json().await?;
-    response
-        .get("data")
-        .and_then(Value::as_array)
-        .unwrap_or(&Vec::new())
-        .iter()
-        .map(build_row)
-        .collect()
+    let items = super::collect_json_pages(ctx, response, paginate).await?;
+    items.iter().map(build_row).collect()
 }
 
 pub async fn latest_build(

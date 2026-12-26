@@ -12,7 +12,7 @@
 | `fastforge appgallery` | 华为应用、软件包与提交审核        | [AppGallery Connect](appgallery.md) |
 | `fastforge googleplay` | Google Play edit、AAB 与 track    | [Google Play](googleplay.md)     |
 | `fastforge msstore`    | Microsoft Store 提交、Flight 与分阶段发布 | [Microsoft Store](msstore.md) |
-| `fastforge store`      | 列出配置的应用；App Store、Google Play 与 Microsoft Store catalog | [统一 Catalog](catalog.md)       |
+| `fastforge store`      | 列出配置的应用；App Store、AppGallery、Google Play 与 Microsoft Store catalog | [统一 Catalog](catalog.md)       |
 
 ## 项目配置
 
@@ -53,6 +53,6 @@ fastforge store list
 - `--debug`
 - `--no-color`
 
-`--json` 接受逗号分隔的字段列表，以 JSON 输出类型化查询结果中选定的字段（字段不存在时会报错并列出可用字段）；原始 `api`、`catalog` 与 `appgallery release` 命令会忽略该选项。`--verbose`、`--debug` 与 `--no-color` 可被接受，但目前不起作用。
+`--json` 接受逗号分隔的字段列表，以 JSON 输出类型化查询结果中选定的字段（字段不存在时会报错并列出可用字段）；原始 `api`、`catalog` 与 `appgallery release` 命令会忽略该选项。`--verbose` 会向 stderr 输出请求与执行诊断日志，`--debug` 会额外输出 HTTP 状态与响应体大小等调试信息，`--no-color` 会关闭表格表头的 ANSI 样式（同时遵循 `NO_COLOR` 环境变量）。
 
-`appstore` 与 `googleplay` 还支持 `--limit <LIMIT>`。`appstore` 会把它传给 `app list`、`build list`、`version list`、`submission list` 和 `submission items`；`googleplay` 目前不使用该选项。`appgallery` 只有 `package list` 自带 `--limit` 和 `--offset`。`appstore` 接受 `--paginate`，但该选项目前不起作用。
+`appstore` 与 `googleplay` 还支持 `--limit <LIMIT>`。`appstore` 会把它传给 `app list`、`build list`、`version list`、`submission list` 和 `submission items`；`googleplay` 会用它限制 `track list` 等列表输出条目数。`appgallery` 只有 `package list` 自带 `--limit` 和 `--offset`。`appstore` 的 `--paginate` 会在 `app list`、`build list`、`version list`、`submission list`、`submission items`、`testflight` 与 `api get` 中自动跟随 `links.next` 拉取全部分页。

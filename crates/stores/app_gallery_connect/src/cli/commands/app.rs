@@ -127,3 +127,38 @@ pub(crate) fn ensure_success(code: i64, message: &str) -> Result<()> {
         Err(anyhow!("AppGallery API error {code}: {message}"))
     }
 }
+
+/// Resolve an AppGallery app identifier: numeric app IDs are returned directly;
+/// package names are resolved via `getAppIds`.
+pub async fn resolve_app_id(context: &AppGalleryContext, app: &str) -> Result<String> {
+    let trimmed = app.trim();
+    if trimmed.is_empty() {
+        return Err(anyhow!("AppGallery app identifier cannot be empty"));
+    }
+    if trimmed.chars().all(|c| c.is_ascii_digit()) {
+        return Ok(trimmed.to_string());
+    }
+
+    let response = context
+        .client
+        .get_app_ids(trimmed, None, None, None)
+        .await?
+        .into_inner();
+    ensure_success(response.ret.code, &response.ret.msg)?;
+
+    let matches: Vec<String> = response
+        .appids
+        .into_iter()
+        .filter_map(|entry| entry.value.filter(|v| !v.trim().is_empty()))
+        .collect();
+    match matches.len() {
+        0 => Err(anyhow!(
+            "AppGallery app `{trimmed}` not found by package name"
+        )),
+        1 => Ok(matches.into_iter().next().unwrap()),
+        _ => Err(anyhow!(
+            "AppGallery package name `{trimmed}` matched multiple app IDs: {}; specify --app with an explicit numeric app ID",
+            matches.join(", ")
+        )),
+    }
+}

@@ -4,7 +4,7 @@ use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
 
 #[derive(Clone)]
 pub struct AppGalleryContext {
-    pub api_base: &'static str,
+    pub api_base: String,
     pub auth: AppGalleryAuth,
     pub http: reqwest::Client,
     pub client: crate::Client,
@@ -36,11 +36,28 @@ impl AppGalleryContext {
             .context("failed to build AppGallery HTTP client")?;
         let client = crate::Client::new_with_client(API_BASE, http.clone());
         Ok(Self {
-            api_base: API_BASE,
+            api_base: API_BASE.to_string(),
             auth,
             http,
             client,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(base_url: impl Into<String>) -> Self {
+        let base_url = base_url.into();
+        let trimmed = base_url.trim_end_matches('/').to_string();
+        let http = reqwest::Client::new();
+        let client = crate::Client::new_with_client(&trimmed, http.clone());
+        Self {
+            api_base: trimmed,
+            auth: AppGalleryAuth::ApiClient(crate::auth::ApiClientCredentials {
+                client_id: "test-client".to_string(),
+                client_secret: "test-secret".to_string(),
+            }),
+            http,
+            client,
+        }
     }
 
     pub fn api_url(&self, path: &str) -> String {

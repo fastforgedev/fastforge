@@ -179,13 +179,31 @@ async fn list(
             None,
         )
         .await
-        .map_err(|e| anyhow!("failed to list review submissions: {e}"))?;
-    let submissions = response
-        .into_inner()
+        .map_err(|e| anyhow!("failed to list review submissions: {e}"))?
+        .into_inner();
+    let mut next_link = response.links.next;
+    let mut submissions = response
         .data
         .into_iter()
         .map(submission_row)
         .collect::<Result<Vec<_>>>()?;
+    if global.paginate {
+        while let Some(next_url) = next_link.filter(|url| !url.trim().is_empty()) {
+            crate::output::log_debug(&format!("GET {next_url}"));
+            let page: asc::ReviewSubmissionsResponse = ctx
+                .http
+                .get(ctx.url(&next_url))
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            next_link = page.links.next;
+            for item in page.data {
+                submissions.push(submission_row(item)?);
+            }
+        }
+    }
     print_submissions(submissions, global)
 }
 
@@ -234,13 +252,31 @@ async fn items(
             global.limit,
         )
         .await
-        .map_err(|e| anyhow!("failed to list review submission items: {e}"))?;
-    let items = response
-        .into_inner()
+        .map_err(|e| anyhow!("failed to list review submission items: {e}"))?
+        .into_inner();
+    let mut next_link = response.links.next;
+    let mut items = response
         .data
         .into_iter()
         .map(submission_item_row)
         .collect::<Result<Vec<_>>>()?;
+    if global.paginate {
+        while let Some(next_url) = next_link.filter(|url| !url.trim().is_empty()) {
+            crate::output::log_debug(&format!("GET {next_url}"));
+            let page: asc::ReviewSubmissionItemsResponse = ctx
+                .http
+                .get(ctx.url(&next_url))
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            next_link = page.links.next;
+            for item in page.data {
+                items.push(submission_item_row(item)?);
+            }
+        }
+    }
     print_submission_items(items, global)
 }
 

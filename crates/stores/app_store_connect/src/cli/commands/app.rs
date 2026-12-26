@@ -42,18 +42,24 @@ pub async fn execute(args: &AppArgs, global: &GlobalArgs) -> Result<()> {
 }
 
 async fn list(ctx: &AppStoreConnectContext, global: &GlobalArgs) -> Result<()> {
-    let mut request = ctx.http.get(ctx.url("/v1/apps"));
-    if let Some(limit) = global.limit {
+    let apps = list_apps(ctx, global.limit, global.paginate).await?;
+    print_apps(apps, global)
+}
+
+pub async fn list_apps(
+    ctx: &AppStoreConnectContext,
+    limit: Option<i64>,
+    paginate: bool,
+) -> Result<Vec<AppRow>> {
+    let url = ctx.url("/v1/apps");
+    crate::output::log_debug(&format!("GET {url} (paginate={paginate})"));
+    let mut request = ctx.http.get(url);
+    if let Some(limit) = limit {
         request = request.query(&[("limit", limit)]);
     }
     let response: Value = request.send().await?.error_for_status()?.json().await?;
-    let apps = app_rows(
-        response
-            .get("data")
-            .and_then(Value::as_array)
-            .unwrap_or(&vec![]),
-    )?;
-    print_apps(apps, global)
+    let items = super::collect_json_pages(ctx, response, paginate).await?;
+    app_rows(&items)
 }
 
 async fn view(ctx: &AppStoreConnectContext, args: &AppViewArgs, global: &GlobalArgs) -> Result<()> {
@@ -143,4 +149,78 @@ fn attr_string(attrs: &serde_json::Map<String, Value>, key: &str) -> String {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn list_apps_follows_next_links_when_paginate_enabled() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}");
+        let page2_url = format!("{base_url}/v1/apps?cursor=page2");
+
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let page2_url = page2_url.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 4096];
+                    let n = stream.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let target = req
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split_whitespace().nth(1))
+                        .unwrap_or_default();
+                    let body = if target.contains("cursor=page2") {
+                        json!({
+                            "data": [{
+                                "id": "2",
+                                "attributes": {
+                                    "name": "App Two",
+                                    "bundleId": "com.example.two",
+                                    "sku": "TWO",
+                                    "primaryLocale": "en-US"
+                                }
+                            }]
+                        })
+                    } else {
+                        json!({
+                            "data": [{
+                                "id": "1",
+                                "attributes": {
+                                    "name": "App One",
+                                    "bundleId": "com.example.one",
+                                    "sku": "ONE",
+                                    "primaryLocale": "en-US"
+                                }
+                            }],
+                            "links": { "next": page2_url }
+                        })
+                    };
+                    let body_str = serde_json::to_string(&body).unwrap();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body_str}",
+                        body_str.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let ctx = AppStoreConnectContext::for_test(base_url);
+        let single_page = list_apps(&ctx, Some(1), false).await.unwrap();
+        assert_eq!(single_page.len(), 1);
+        assert_eq!(single_page[0].id, "1");
+
+        let all_pages = list_apps(&ctx, Some(1), true).await.unwrap();
+        assert_eq!(all_pages.len(), 2);
+        assert_eq!(all_pages[0].id, "1");
+        assert_eq!(all_pages[1].id, "2");
+    }
 }

@@ -2,7 +2,7 @@
 
 English | [简体中文](../../zh-Hans/stores/catalog.md)
 
-Catalog synchronization stores App Store, Google Play, and Microsoft Store metadata and images in a local directory for version control, bulk editing, and repeatable publishing. AppGallery does not have catalog synchronization.
+Catalog synchronization stores App Store, AppGallery, Google Play, and Microsoft Store metadata and images in a local directory for version control, bulk editing, and repeatable publishing.
 
 ## Bulk Synchronization
 
@@ -10,14 +10,15 @@ First register apps in `.fastforge/config.yaml`, then run:
 
 ```bash
 fastforge store catalog pull
+fastforge store catalog push --dry-run
 fastforge store catalog push
 ```
 
-- The command processes every App Store app in configuration order, then every Google Play app, then every Microsoft Store app. AppGallery apps appear in `fastforge store list` but are skipped by catalog commands.
+- The command processes every App Store app in configuration order, then AppGallery, then Google Play, then Microsoft Store.
 - App Store entries use `bundle_id` (falling back to `app_id`) and `apps[].platform`; older configurations without `platform` default to `IOS`.
-- Bulk commands always use the default directories, and `fastforge store catalog push` has no `--dry-run`: it pushes immediately.
+- Bulk commands use the default directories. Pass `--dry-run` to `fastforge store catalog push` to compare every configured store against remote state and preview field-level and image-level diffs without mutating any store.
 - A failure for one application does not stop subsequent applications, but the process exits with an error if any application failed.
-- Two App Store entries with the same bundle ID but different platforms share one directory. Each pull replaces that directory, so only the last entry's platform remains. Pull such platforms separately with different `--output` roots.
+- Two App Store entries with the same bundle ID and different platforms (for example `IOS` and `MAC_OS`) safely share `<bundle-id>/`: pulling one platform preserves other platforms' `versions/<PLATFORM>/` subdirectories and `.manifest.yaml` entries, and pushing scopes version changes to each entry's configured platform.
 
 ## Default Directory
 
@@ -25,6 +26,8 @@ fastforge store catalog push
 .fastforge/stores/
 ├── appstore/
 │   └── com.example.myapp/
+├── appgallery/
+│   └── 987654321/
 ├── googleplay/
 │   └── com.example.myapp/
 └── msstore/
@@ -42,13 +45,14 @@ fastforge appstore catalog pull \
 
 fastforge appstore catalog push \
   --app com.example.myapp \
+  --platform MAC_OS \
   --input .fastforge/stores/appstore \
   --dry-run
 ```
 
-`--app` accepts the same identifiers as `appstore app view`. `--output` and `--input` are roots; the resolved bundle ID directory is appended. `--platform` defaults to `IOS`, and omitting `--version` pulls every version for that platform.
+`--app` accepts the same identifiers as `appstore app view`. `--output` and `--input` are roots; the resolved bundle ID directory is appended. `--platform` defaults to `IOS` on `pull`, and omitting `--version` pulls every version for that platform. On `push`, `--platform` is optional and restricts version pushes to that platform.
 
-Catalog pull stages a complete snapshot beside the destination and replaces the entire `<bundle-id>/` directory only after every required request and write succeeds. A failed pull discards its staged files and preserves the previous snapshot. A successful pull removes anything not in the new snapshot, including other platforms, other versions, and uncommitted local edits. A failed screenshot or preview download only prints a warning and leaves that file out, and media that has no download URL yet is written as an empty placeholder file; check for both before pushing. When using older or unofficial binaries without this behavior, a failed pull may leave partial files: do not push, and first confirm the expected version directories and `.manifest.yaml` (when screenshots exist), or pull again into a new directory.
+Catalog pull stages a complete snapshot beside the destination and atomically replaces `<bundle-id>/` only after every required request and write succeeds. A failed pull discards its staged files and preserves the previous snapshot. Sibling platforms under `versions/<OTHER_PLATFORM>/` (and sibling versions when `--version` is set) plus their `.manifest.yaml` entries are preserved automatically across pulls, while the pulled slice replaces stale files cleanly. A failed screenshot or preview download only prints a warning and leaves that file out, and media that has no download URL yet is written as an empty placeholder file; check for both before pushing.
 
 Directory structure:
 
@@ -92,6 +96,40 @@ Push behavior:
 - Screenshots are synchronized per display-type directory that contains files (PNG or JPEG only; any other non-hidden file fails the push). Missing screenshot sets are created: unchanged files are reused by checksum, new files are uploaded, remote screenshots without a local file are deleted, and order follows local file names. An empty or missing directory leaves the remote set unchanged.
 - Previews are pulled but not pushed.
 - `review.yaml` is updated or created. `review.d/` only updates existing attachments; new attachments are not uploaded.
+- `push --dry-run` queries App Store Connect read-only and prints field-level (`create`/`update`/`unchanged`) and screenshot-level (`+upload`/`-delete`/`=reuse`/`reorder`) diffs without mutating remote state.
+
+## Synchronize AppGallery Separately
+
+```bash
+fastforge appgallery catalog pull \
+  --app 987654321 \
+  --output .fastforge/stores/appgallery
+
+fastforge appgallery catalog push \
+  --app 987654321 \
+  --input .fastforge/stores/appgallery \
+  --dry-run
+```
+
+`--app` accepts either a numeric AppGallery app ID or a package name (resolved automatically via `getAppIds`). `--output` and `--input` are roots; the resolved app ID directory is appended. `pull` stages a complete snapshot beside the destination and atomically replaces `<app-id>/` on success.
+
+Directory structure:
+
+```text
+<app-id>/
+├── app.yaml
+├── languages/
+│   └── <lang>.yaml
+└── images/
+    └── <lang>/
+        ├── icon/001.png
+        └── device_<type>/screenshots/001.png
+```
+
+- `app.yaml` stores editable AppGallery app metadata (`defaultLang`, `parentType`, `childType`, `grandChildType`, `privacyPolicy`, `isFree`, `publishCountry`) plus `appId`.
+- `languages/<lang>.yaml` stores per-language fields (`appName`, `appDesc`, `briefInfo`, `newFeatures`, `icon`, `introPic`).
+- `push --dry-run` compares local `app.yaml` and `languages/*.yaml` against remote AppGallery state and prints field-level diffs without mutating the store.
+- Live `push` updates only changed fields/languages via `updateAppInfo` and `updateAppLanguageInfo`, skipping unchanged resources.
 
 ## Synchronize Google Play Separately
 
@@ -124,12 +162,13 @@ Directory structure:
 
 - `<type>` is one of `phone_screenshots`, `seven_inch_screenshots`, `ten_inch_screenshots`, `tv_screenshots`, `wear_screenshots`, `feature_graphic`, `tv_banner`, or `icon`.
 - Colons in track names become underscores in file names (for example, `wear:production` becomes `wear_production.yaml`).
-- Google Play pull writes into the existing directory and never removes files. Images deleted remotely remain locally and would be uploaded again on push, so pull into an empty directory when you need an exact snapshot.
+- Google Play `pull` stages a complete snapshot beside the destination and atomically replaces `<package-name>/` on success (discarding staging files and deleting the temporary edit on failure), so images deleted remotely are removed cleanly locally.
 
-Push runs in a single edit that is committed automatically at the end:
+Push runs in a single edit that is committed automatically at the end (and deleted automatically on error):
 
+- `push --dry-run` opens a temporary edit, compares local listings, images (by SHA-256 checksum and order), and tracks against remote state, prints field-level and image-level diffs, and deletes the temporary edit without committing.
 - `listings/*.yaml` are created or updated. Remote languages are never deleted.
-- For each image-type directory that contains files, all remote images of that type and language are deleted, then local files are uploaded in file-name order. An individual upload failure is only reported as a warning, so a set can end up incomplete. Empty or missing directories leave remote images unchanged.
+- For each image-type directory that contains files, all remote images of that type and language are deleted, then local files are uploaded in file-name order. If any single image upload fails, `push` aborts with a non-zero error and deletes the uncommitted edit instead of committing a partial image set. Empty or missing directories leave remote images unchanged.
 - Every `tracks/*.yaml` file is sent as-is and replaces that track's releases, including status, `userFraction`, and release notes. A stale track file can change live releases; remove track files you do not intend to change before pushing.
 
 ## Synchronize Microsoft Store Separately
@@ -167,8 +206,8 @@ Directory structure:
 
 ## Safe Operating Sequence
 
-1. Run `pull` to retrieve the latest remote state. For App Store, pull each platform and version you need, using separate roots if they would share a directory. For Google Play, pull into an empty directory.
+1. Run `pull` to retrieve the latest remote state across all configured stores (`fastforge store catalog pull` or individual store commands).
 2. Edit YAML and images on a separate branch.
-3. Review the diff. Removing a screenshot from a non-empty directory deletes it remotely; removing a whole locale or image directory deletes nothing remotely.
-4. Preview with the individual store command's `push --dry-run`. Dry run lists the planned actions for each file, not a field-level diff; App Store lists every `info/` locale and version `localization.yaml` as `create` even when it already exists.
+3. Review the local git diff. Removing a screenshot from a non-empty directory deletes it remotely; removing a whole locale or image directory deletes nothing remotely.
+4. Preview with `fastforge store catalog push --dry-run` (or the individual store's `catalog push --dry-run`) to inspect real field-level and image-level diffs against remote state.
 5. Run the actual push after confirmation.

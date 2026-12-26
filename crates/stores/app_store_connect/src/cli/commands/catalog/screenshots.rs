@@ -144,6 +144,149 @@ pub(super) struct ScreenshotSyncSummary {
     pub deleted: usize,
 }
 
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub(super) struct ScreenshotSetDiff {
+    pub display_type: String,
+    pub create_set: bool,
+    pub reused: usize,
+    pub uploaded: usize,
+    pub deleted: usize,
+    pub reordered: bool,
+}
+
+impl ScreenshotSetDiff {
+    pub(super) fn has_changes(&self) -> bool {
+        self.create_set || self.uploaded > 0 || self.deleted > 0 || self.reordered
+    }
+}
+
+/// Merge manifest entries from an existing catalog directory for keys outside
+/// `replaced_prefix` into the newly staged catalog directory before atomic swap.
+pub(super) fn merge_preserved_manifest(
+    existing_app_dir: &Path,
+    staged_app_dir: &Path,
+    replaced_prefix: &str,
+) -> Result<()> {
+    let existing_manifest_path = existing_app_dir.join(MANIFEST_FILE);
+    if !existing_manifest_path.exists() {
+        return Ok(());
+    }
+
+    let existing = read_store_manifest(existing_app_dir)?;
+    let mut staged = read_store_manifest(staged_app_dir)?;
+    let mut added = false;
+    for (key, value) in existing.screenshot_sets {
+        if !key.starts_with(replaced_prefix) && !staged.screenshot_sets.contains_key(&key) {
+            staged.screenshot_sets.insert(key, value);
+            added = true;
+        }
+    }
+
+    if added || !staged.screenshot_sets.is_empty() {
+        let content = serde_yaml::to_string(&staged)
+            .context("failed to serialize merged screenshot manifest")?;
+        std::fs::write(staged_app_dir.join(MANIFEST_FILE), content).with_context(|| {
+            format!(
+                "failed to write merged screenshot manifest {}",
+                staged_app_dir.join(MANIFEST_FILE).display()
+            )
+        })?;
+    }
+    Ok(())
+}
+
+/// Read-only dry-run planning for a version localization's screenshot sets.
+pub(super) async fn plan_localization_screenshots(
+    ctx: &AppStoreConnectContext,
+    app_dir: &Path,
+    localization_id: Option<&str>,
+    localization_dir: &Path,
+) -> Result<Vec<ScreenshotSetDiff>> {
+    let local_sets = discover_screenshot_sets(localization_dir)?;
+    if local_sets.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let remote_sets: HashMap<String, String> = if let Some(localization_id) = localization_id {
+        let response = ctx
+            .http
+            .get(ctx.url(&format!(
+                "/v1/appStoreVersionLocalizations/{localization_id}/appScreenshotSets"
+            )))
+            .query(&[("limit", "200")])
+            .send()
+            .await
+            .context("failed to list App Store screenshot sets")?;
+        let response = checked(response, "list App Store screenshot sets").await?;
+        let sets: ResourceResponse<Vec<ScreenshotSetResource>> = response
+            .json()
+            .await
+            .context("failed to decode App Store screenshot sets")?;
+        sets.data
+            .into_iter()
+            .filter_map(|set| {
+                set.attributes
+                    .screenshot_display_type
+                    .map(|display_type| (display_type, set.id))
+            })
+            .collect()
+    } else {
+        HashMap::new()
+    };
+
+    let mut diffs = Vec::new();
+    for (display_type, _) in local_sets {
+        let display_dir = localization_dir.join("screenshots").join(&display_type);
+        let local = load_local_screenshots(app_dir, &display_dir).await?;
+        if local.is_empty() {
+            continue;
+        }
+
+        if let Some(set_id) = remote_sets.get(&display_type) {
+            let remote = fetch_screenshots(ctx, set_id).await?;
+            let remote_ids: Vec<_> = remote
+                .iter()
+                .map(|screenshot| screenshot.id.clone())
+                .collect();
+            let plan = build_sync_plan(&local, &remote);
+            let mut reused = 0usize;
+            let mut uploaded = 0usize;
+            let mut desired_reused_ids = Vec::new();
+            for item in &plan.desired {
+                match item {
+                    DesiredScreenshot::Reuse { remote_id, .. } => {
+                        reused += 1;
+                        desired_reused_ids.push(remote_id.clone());
+                    }
+                    DesiredScreenshot::Upload(_) => uploaded += 1,
+                }
+            }
+            let reordered = uploaded == 0
+                && plan.delete_ids.is_empty()
+                && screenshot_order_changed(&remote_ids, &desired_reused_ids);
+            diffs.push(ScreenshotSetDiff {
+                display_type,
+                create_set: false,
+                reused,
+                uploaded,
+                deleted: plan.delete_ids.len(),
+                reordered,
+            });
+        } else {
+            diffs.push(ScreenshotSetDiff {
+                display_type,
+                create_set: true,
+                reused: 0,
+                uploaded: local.len(),
+                deleted: 0,
+                reordered: false,
+            });
+        }
+    }
+
+    Ok(diffs)
+}
+
 pub(super) fn discover_screenshot_sets(localization_dir: &Path) -> Result<Vec<(String, usize)>> {
     let root = localization_dir.join("screenshots");
     if !root.exists() {

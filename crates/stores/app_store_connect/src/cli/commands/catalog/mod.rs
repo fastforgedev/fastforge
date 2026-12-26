@@ -73,6 +73,27 @@ fn relationship_id(relationships: &Value, name: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+#[derive(Args, Debug)]
+pub struct CatalogArgs {
+    #[command(subcommand)]
+    pub command: CatalogCommand,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum CatalogCommand {
+    #[command(about = "Pull store data to a local directory for editing")]
+    Pull(PullArgs),
+    #[command(about = "Push local changes back to the store")]
+    Push(PushArgs),
+}
+
+pub async fn execute(args: &CatalogArgs, global: &GlobalArgs) -> Result<()> {
+    match &args.command {
+        CatalogCommand::Pull(pull_args) => pull::execute(pull_args, global).await,
+        CatalogCommand::Push(push_args) => push::execute(push_args, global).await,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,26 +136,5 @@ mod tests {
             serde_yaml::from_str::<AppInfoCategories>(&yaml).unwrap(),
             categories
         );
-    }
-}
-
-#[derive(Args, Debug)]
-pub struct CatalogArgs {
-    #[command(subcommand)]
-    pub command: CatalogCommand,
-}
-
-#[derive(Subcommand, Debug)]
-pub enum CatalogCommand {
-    #[command(about = "Pull store data to a local directory for editing")]
-    Pull(PullArgs),
-    #[command(about = "Push local changes back to the store")]
-    Push(PushArgs),
-}
-
-pub async fn execute(args: &CatalogArgs, global: &GlobalArgs) -> Result<()> {
-    match &args.command {
-        CatalogCommand::Pull(pull_args) => pull::execute(pull_args, global).await,
-        CatalogCommand::Push(push_args) => push::execute(push_args, global).await,
     }
 }

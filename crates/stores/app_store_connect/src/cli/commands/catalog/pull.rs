@@ -432,6 +432,7 @@ pub async fn execute_with_context(args: &PullArgs, ctx: &AppStoreConnectContext)
         .map(Path::new)
         .unwrap_or_else(|| Path::new(".fastforge/stores/appstore"))
         .join(bundle_id);
+    let pulled_platform = args.platform.as_deref().unwrap_or("IOS");
     let staged = StagedCatalog::new(&output_root)?;
     let pulled_count = pull_into_directory(args, ctx, &app_row, staged.path())
         .await
@@ -441,6 +442,12 @@ pub async fn execute_with_context(args: &PullArgs, ctx: &AppStoreConnectContext)
                 output_root.display()
             )
         })?;
+    preserve_unpulled_catalog_slices(
+        &output_root,
+        staged.path(),
+        pulled_platform,
+        args.version.as_deref(),
+    )?;
     staged.commit()?;
 
     let elapsed = start.elapsed();
@@ -763,6 +770,93 @@ async fn pull_into_directory(
     }
 
     Ok(pulled_count)
+}
+
+fn preserve_unpulled_catalog_slices(
+    existing_root: &Path,
+    staged_root: &Path,
+    pulled_platform: &str,
+    pulled_version: Option<&str>,
+) -> Result<()> {
+    if !existing_root.exists() {
+        return Ok(());
+    }
+
+    let existing_versions = existing_root.join("versions");
+    if existing_versions.is_dir() {
+        let staged_versions = staged_root.join("versions");
+        for platform_entry in std::fs::read_dir(&existing_versions).with_context(|| {
+            format!(
+                "failed to read existing versions directory {}",
+                existing_versions.display()
+            )
+        })? {
+            let platform_entry = platform_entry?;
+            let platform_path = platform_entry.path();
+            if !platform_path.is_dir() {
+                continue;
+            }
+            let Some(platform_name) = platform_path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if platform_name != pulled_platform {
+                copy_dir_recursive(&platform_path, &staged_versions.join(platform_name))?;
+            } else if let Some(target_version) = pulled_version {
+                for version_entry in std::fs::read_dir(&platform_path).with_context(|| {
+                    format!(
+                        "failed to read existing platform versions directory {}",
+                        platform_path.display()
+                    )
+                })? {
+                    let version_entry = version_entry?;
+                    let version_path = version_entry.path();
+                    if !version_path.is_dir() {
+                        continue;
+                    }
+                    let Some(version_name) = version_path.file_name().and_then(|n| n.to_str())
+                    else {
+                        continue;
+                    };
+                    if version_name != target_version {
+                        copy_dir_recursive(
+                            &version_path,
+                            &staged_versions.join(platform_name).join(version_name),
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+
+    let replaced_prefix = match pulled_version {
+        Some(version) => format!("versions/{pulled_platform}/{version}/"),
+        None => format!("versions/{pulled_platform}/"),
+    };
+    screenshots::merge_preserved_manifest(existing_root, staged_root, &replaced_prefix)?;
+    Ok(())
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
+    ensure_dir(dst)?;
+    for entry in
+        std::fs::read_dir(src).with_context(|| format!("failed to read {}", src.display()))?
+    {
+        let entry = entry?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if src_path.is_dir() {
+            copy_dir_recursive(&src_path, &dst_path)?;
+        } else {
+            std::fs::copy(&src_path, &dst_path).with_context(|| {
+                format!(
+                    "failed to preserve {} into {}",
+                    src_path.display(),
+                    dst_path.display()
+                )
+            })?;
+        }
+    }
+    Ok(())
 }
 
 struct StagedCatalog {
@@ -1356,5 +1450,105 @@ mod tests {
     #[test]
     fn absent_review_detail_is_an_empty_optional_resource() {
         assert!(review_detail_data(&serde_json::json!({ "data": null })).is_none());
+    }
+
+    #[test]
+    fn multi_platform_pull_preserves_other_platforms_and_manifest_entries() {
+        let root = std::env::temp_dir().join(format!(
+            "fastforge-appstore-multiplatform-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let target = root.join("com.example.shared");
+        let ios_dir = target.join("versions").join("IOS").join("1.0.0");
+        let ios_ss_dir = ios_dir
+            .join("en-US")
+            .join("screenshots")
+            .join("APP_IPHONE_67");
+        std::fs::create_dir_all(&ios_ss_dir).unwrap();
+        std::fs::write(
+            ios_dir.join("version.yaml"),
+            "platform: IOS\nversionString: 1.0.0\n",
+        )
+        .unwrap();
+        std::fs::write(ios_ss_dir.join("001.png"), b"ios-shot").unwrap();
+        screenshots::write_screenshot_manifest(
+            &target,
+            &ios_ss_dir,
+            &[ScreenshotManifestEntry {
+                file_name: "001.png".into(),
+                remote_id: "ios-ss-1".into(),
+                checksum: "abc".into(),
+            }],
+        )
+        .unwrap();
+
+        // Simulate pulling MAC_OS into the same <bundle_id>/ directory
+        let staged = StagedCatalog::new(&target).unwrap();
+        let mac_dir = staged.path().join("versions").join("MAC_OS").join("1.0.0");
+        let mac_ss_dir = mac_dir
+            .join("en-US")
+            .join("screenshots")
+            .join("APP_DESKTOP");
+        std::fs::create_dir_all(&mac_ss_dir).unwrap();
+        std::fs::write(
+            mac_dir.join("version.yaml"),
+            "platform: MAC_OS\nversionString: 1.0.0\n",
+        )
+        .unwrap();
+        std::fs::write(mac_ss_dir.join("001.png"), b"mac-shot").unwrap();
+        screenshots::write_screenshot_manifest(
+            staged.path(),
+            &mac_ss_dir,
+            &[ScreenshotManifestEntry {
+                file_name: "001.png".into(),
+                remote_id: "mac-ss-1".into(),
+                checksum: "def".into(),
+            }],
+        )
+        .unwrap();
+
+        preserve_unpulled_catalog_slices(&target, staged.path(), "MAC_OS", None).unwrap();
+        staged.commit().unwrap();
+
+        assert!(target.join("versions/IOS/1.0.0/version.yaml").exists());
+        assert!(
+            target
+                .join("versions/IOS/1.0.0/en-US/screenshots/APP_IPHONE_67/001.png")
+                .exists()
+        );
+        assert!(target.join("versions/MAC_OS/1.0.0/version.yaml").exists());
+        assert!(
+            target
+                .join("versions/MAC_OS/1.0.0/en-US/screenshots/APP_DESKTOP/001.png")
+                .exists()
+        );
+
+        let manifest = std::fs::read_to_string(target.join(".manifest.yaml")).unwrap();
+        assert!(manifest.contains("versions/IOS/1.0.0/en-US/screenshots/APP_IPHONE_67"));
+        assert!(manifest.contains("versions/MAC_OS/1.0.0/en-US/screenshots/APP_DESKTOP"));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn single_version_pull_preserves_other_versions_on_same_platform() {
+        let root = std::env::temp_dir().join(format!(
+            "fastforge-appstore-singlever-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let target = root.join("com.example.app");
+        std::fs::create_dir_all(target.join("versions/IOS/1.0.0")).unwrap();
+        std::fs::write(target.join("versions/IOS/1.0.0/version.yaml"), "v1").unwrap();
+
+        let staged = StagedCatalog::new(&target).unwrap();
+        std::fs::create_dir_all(staged.path().join("versions/IOS/2.0.0")).unwrap();
+        std::fs::write(staged.path().join("versions/IOS/2.0.0/version.yaml"), "v2").unwrap();
+
+        preserve_unpulled_catalog_slices(&target, staged.path(), "IOS", Some("2.0.0")).unwrap();
+        staged.commit().unwrap();
+
+        assert!(target.join("versions/IOS/1.0.0/version.yaml").exists());
+        assert!(target.join("versions/IOS/2.0.0/version.yaml").exists());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

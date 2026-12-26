@@ -1,6 +1,10 @@
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use clap::{Args, Subcommand};
+use fastforge_app_gallery_connect::AppGalleryContext;
+use fastforge_app_gallery_connect::cli::commands::catalog::{
+    pull as appgallery_pull, push as appgallery_push,
+};
 use fastforge_app_store_connect::AppStoreConnectContext;
 use fastforge_app_store_connect::cli::commands::catalog::{
     pull as appstore_pull, push as appstore_push,
@@ -37,12 +41,19 @@ pub struct StoreCatalogArgs {
     pub command: StoreCatalogCommand,
 }
 
+#[derive(Args, Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct StoreCatalogPushArgs {
+    /// Preview field-level and image-level changes without mutating stores
+    #[arg(long = "dry-run", default_value_t = false)]
+    pub dry_run: bool,
+}
+
 #[derive(Subcommand, Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StoreCatalogCommand {
     #[command(about = "Pull catalog data for all configured store apps")]
     Pull,
     #[command(about = "Push catalog data for all configured store apps")]
-    Push,
+    Push(StoreCatalogPushArgs),
 }
 
 pub async fn execute(args: &StoreArgs) -> Result<()> {
@@ -115,6 +126,7 @@ fn list_stores() -> Result<()> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum StoreKind {
     AppStore,
+    AppGallery,
     GooglePlay,
     MsStore,
 }
@@ -123,6 +135,7 @@ impl StoreKind {
     fn name(self) -> &'static str {
         match self {
             Self::AppStore => "appstore",
+            Self::AppGallery => "appgallery",
             Self::GooglePlay => "googleplay",
             Self::MsStore => "msstore",
         }
@@ -170,6 +183,23 @@ fn configured_catalog_targets(config: &Config) -> Vec<CatalogTarget> {
                 config_index,
             }
         }));
+    }
+
+    if let Some(appgallery) = &config.stores.appgallery {
+        targets.extend(
+            appgallery
+                .apps
+                .iter()
+                .enumerate()
+                .map(|(config_index, app)| CatalogTarget {
+                    store: StoreKind::AppGallery,
+                    identifier: non_empty(app.app_id.as_deref())
+                        .or_else(|| non_empty(app.package_name.as_deref()))
+                        .map(str::to_owned),
+                    platform: None,
+                    config_index,
+                }),
+        );
     }
 
     if let Some(googleplay) = &config.stores.googleplay {
@@ -237,7 +267,8 @@ impl StoreCatalogCommand {
     fn name(self) -> &'static str {
         match self {
             Self::Pull => "pull",
-            Self::Push => "push",
+            Self::Push(StoreCatalogPushArgs { dry_run: true }) => "push (dry-run)",
+            Self::Push(StoreCatalogPushArgs { dry_run: false }) => "push",
         }
     }
 }
@@ -260,6 +291,7 @@ trait CatalogExecutor {
 #[derive(Default)]
 struct LiveCatalogExecutor {
     appstore: Option<Result<AppStoreConnectContext, String>>,
+    appgallery: Option<Result<AppGalleryContext, String>>,
     googleplay: Option<Result<GooglePlayContext, String>>,
     msstore: Option<Result<MicrosoftStoreContext, String>>,
 }
@@ -273,6 +305,21 @@ impl LiveCatalogExecutor {
         self.appstore
             .as_ref()
             .expect("App Store context must be initialized")
+            .as_ref()
+            .map_err(|error| anyhow!(error.clone()))
+    }
+
+    async fn appgallery_context(&mut self) -> Result<&AppGalleryContext> {
+        if self.appgallery.is_none() {
+            self.appgallery = Some(
+                AppGalleryContext::from_env()
+                    .await
+                    .map_err(|error| error.to_string()),
+            );
+        }
+        self.appgallery
+            .as_ref()
+            .expect("AppGallery context must be initialized")
             .as_ref()
             .map_err(|error| anyhow!(error.clone()))
     }
@@ -335,12 +382,43 @@ impl CatalogExecutor for LiveCatalogExecutor {
                         )
                         .await
                     }
-                    StoreCatalogCommand::Push => {
+                    StoreCatalogCommand::Push(push_args) => {
                         appstore_push::execute_with_context(
                             &appstore_push::PushArgs {
                                 app: identifier.to_owned(),
                                 input: None,
-                                dry_run: false,
+                                platform: platform
+                                    .map(AppStorePlatform::as_app_store_value)
+                                    .map(str::to_owned),
+                                dry_run: push_args.dry_run,
+                            },
+                            context,
+                        )
+                        .await
+                    }
+                }
+            }
+            StoreKind::AppGallery => {
+                let context = self.appgallery_context().await?;
+                match command {
+                    StoreCatalogCommand::Pull => {
+                        appgallery_pull::execute_with_context(
+                            &appgallery_pull::PullArgs {
+                                app: identifier.to_owned(),
+                                release_type: 1,
+                                output: None,
+                            },
+                            context,
+                        )
+                        .await
+                    }
+                    StoreCatalogCommand::Push(push_args) => {
+                        appgallery_push::execute_with_context(
+                            &appgallery_push::PushArgs {
+                                app: identifier.to_owned(),
+                                release_type: 1,
+                                input: None,
+                                dry_run: push_args.dry_run,
                             },
                             context,
                         )
@@ -361,12 +439,12 @@ impl CatalogExecutor for LiveCatalogExecutor {
                         )
                         .await
                     }
-                    StoreCatalogCommand::Push => {
+                    StoreCatalogCommand::Push(push_args) => {
                         googleplay_push::execute_with_context(
                             &googleplay_push::PushArgs {
                                 package_name: identifier.to_owned(),
                                 input: None,
-                                dry_run: false,
+                                dry_run: push_args.dry_run,
                             },
                             context,
                         )
@@ -388,7 +466,7 @@ impl CatalogExecutor for LiveCatalogExecutor {
                         )
                         .await
                     }
-                    StoreCatalogCommand::Push => {
+                    StoreCatalogCommand::Push(push_args) => {
                         msstore_push::execute_with_context(
                             &msstore_push::PushArgs {
                                 app: identifier.to_owned(),
@@ -396,7 +474,7 @@ impl CatalogExecutor for LiveCatalogExecutor {
                                 submission_id: None,
                                 replace_pending: false,
                                 commit: false,
-                                dry_run: false,
+                                dry_run: push_args.dry_run,
                             },
                             &MsStoreGlobalArgs::default(),
                             context,
@@ -512,7 +590,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_catalog_commands_without_overrides() {
+    fn parses_catalog_commands_and_push_dry_run() {
         let pull = TestCli::try_parse_from(["test", "catalog", "pull"]).unwrap();
         assert!(matches!(
             pull.store.command,
@@ -525,7 +603,15 @@ mod tests {
         assert!(matches!(
             push.store.command,
             StoreCommands::Catalog(StoreCatalogArgs {
-                command: StoreCatalogCommand::Push
+                command: StoreCatalogCommand::Push(StoreCatalogPushArgs { dry_run: false })
+            })
+        ));
+
+        let dry_run = TestCli::try_parse_from(["test", "catalog", "push", "--dry-run"]).unwrap();
+        assert!(matches!(
+            dry_run.store.command,
+            StoreCommands::Catalog(StoreCatalogArgs {
+                command: StoreCatalogCommand::Push(StoreCatalogPushArgs { dry_run: true })
             })
         ));
 
@@ -543,6 +629,11 @@ stores:
         app_id: "123"
       - app_id: "456"
       - name: Missing
+  appgallery:
+    apps:
+      - app_id: "987654321"
+        package_name: com.example.huawei
+      - package_name: com.example.huawei.fallback
   googleplay:
     apps:
       - package_name: com.example.android
@@ -573,6 +664,18 @@ stores:
                     identifier: None,
                     platform: Some(AppStorePlatform::Ios),
                     config_index: 2,
+                },
+                CatalogTarget {
+                    store: StoreKind::AppGallery,
+                    identifier: Some("987654321".to_owned()),
+                    platform: None,
+                    config_index: 0,
+                },
+                CatalogTarget {
+                    store: StoreKind::AppGallery,
+                    identifier: Some("com.example.huawei.fallback".to_owned()),
+                    platform: None,
+                    config_index: 1,
                 },
                 CatalogTarget {
                     store: StoreKind::GooglePlay,
@@ -648,10 +751,60 @@ stores:
         ));
         let mut executor = MockExecutor::default();
 
-        let outcomes =
-            execute_catalog_targets(StoreCatalogCommand::Push, targets, &mut executor).await;
+        let outcomes = execute_catalog_targets(
+            StoreCatalogCommand::Push(StoreCatalogPushArgs::default()),
+            targets,
+            &mut executor,
+        )
+        .await;
 
         assert!(executor.calls.is_empty());
         assert!(outcomes[0].error.is_some());
+    }
+
+    #[tokio::test]
+    async fn passes_dry_run_and_platform_to_same_bundle_multi_platform_push() {
+        let targets = configured_catalog_targets(&config(
+            r#"
+stores:
+  appstore:
+    apps:
+      - bundle_id: com.example.shared
+        platform: IOS
+      - bundle_id: com.example.shared
+        platform: MAC_OS
+  appgallery:
+    apps:
+      - app_id: "100200300"
+"#,
+        ));
+        let mut executor = MockExecutor::default();
+
+        let cmd = StoreCatalogCommand::Push(StoreCatalogPushArgs { dry_run: true });
+        execute_catalog_targets(cmd, targets, &mut executor).await;
+
+        assert_eq!(executor.calls.len(), 3);
+        assert_eq!(
+            executor.calls[0],
+            (
+                cmd,
+                StoreKind::AppStore,
+                "com.example.shared".to_owned(),
+                Some(AppStorePlatform::Ios)
+            )
+        );
+        assert_eq!(
+            executor.calls[1],
+            (
+                cmd,
+                StoreKind::AppStore,
+                "com.example.shared".to_owned(),
+                Some(AppStorePlatform::MacOs)
+            )
+        );
+        assert_eq!(
+            executor.calls[2],
+            (cmd, StoreKind::AppGallery, "100200300".to_owned(), None)
+        );
     }
 }
