@@ -1,8 +1,8 @@
 use anyhow::{Result, anyhow};
-use clap::{Args, ValueEnum};
+use clap::{Args, Subcommand, ValueEnum};
 use fastforge_engine::analyzer::{
     AnalyzeConfig, AndroidAabAnalyzer, AndroidApkAnalyzer, AppAnalyzer, IOSIpaAnalyzer,
-    MacOSAppAnalyzer, MacOSDmgAnalyzer,
+    MacOSAppAnalyzer, MacOSDmgAnalyzer, SbomFormat, SbomOptions, generate_sbom,
 };
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -22,7 +22,10 @@ const MAX_SCAN_DEPTH: usize = 16;
 const MAX_ANALYSIS_THREADS: usize = 8;
 
 #[derive(Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
 pub struct AnalyzeArgs {
+    #[command(subcommand)]
+    pub command: Option<AnalyzeCommand>,
     /// Artifacts to analyze. A directory is scanned for supported packages.
     #[arg(value_name = "PATH", required = true, num_args = 1..)]
     pub paths: Vec<String>,
@@ -33,10 +36,43 @@ pub struct AnalyzeArgs {
     pub format: Option<ReportFormat>,
 }
 
+#[derive(Subcommand)]
+pub enum AnalyzeCommand {
+    /// Export a CycloneDX 1.5 or SPDX 2.3 JSON SBOM from an artifact or analysis JSON file
+    Sbom(AnalyzeSbomArgs),
+}
+
+#[derive(Args)]
+pub struct AnalyzeSbomArgs {
+    /// Artifact package or pre-generated analysis JSON file
+    #[arg(value_name = "PATH")]
+    pub path: String,
+    /// SBOM specification format. Defaults to filename hint (*.spdx.json), else CycloneDX.
+    #[arg(long, value_enum)]
+    pub format: Option<SbomCliFormat>,
+    /// Write the SBOM JSON to a file instead of stdout
+    #[arg(short, long = "output")]
+    pub output: Option<String>,
+    /// Organization or supplier name recorded in SBOM metadata
+    #[arg(long)]
+    pub supplier: Option<String>,
+    /// Include Apple OS system frameworks in the exported component inventory
+    #[arg(long = "include-system-frameworks")]
+    pub include_system_frameworks: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ReportFormat {
     Json,
     Html,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum SbomCliFormat {
+    #[value(name = "cyclonedx", aliases = ["cdx", "cyclonedx-json"])]
+    CycloneDx,
+    #[value(name = "spdx", alias = "spdx-json")]
+    Spdx,
 }
 
 /// An artifact to analyze, and whether the user named it directly.
@@ -52,6 +88,10 @@ struct Analysis {
 }
 
 pub async fn execute(args: &AnalyzeArgs) -> Result<()> {
+    if let Some(AnalyzeCommand::Sbom(sbom_args)) = &args.command {
+        return execute_sbom(sbom_args);
+    }
+
     log::info!("Executing analyze command");
 
     let artifacts = discover(&args.paths)?;
@@ -86,6 +126,92 @@ pub async fn execute(args: &AnalyzeArgs) -> Result<()> {
     }
 
     Ok(())
+}
+
+// ── SBOM ──────────────────────────────────────────────────────────────────────
+
+fn execute_sbom(args: &AnalyzeSbomArgs) -> Result<()> {
+    log::info!("Executing analyze sbom command for {}", args.path);
+
+    let payload = load_or_analyze_input(&args.path)?;
+    let format = resolve_sbom_format(args);
+    let options = SbomOptions {
+        supplier: args.supplier.clone(),
+        include_system_frameworks: args.include_system_frameworks,
+        timestamp: None,
+    };
+
+    let sbom = generate_sbom(&payload, format, &options);
+    let rendered = serde_json::to_string_pretty(&sbom)?;
+
+    match &args.output {
+        Some(output) => {
+            std::fs::write(output, &rendered)?;
+            eprintln!("SBOM written to {}", output);
+        }
+        None => println!("{}", rendered),
+    }
+
+    Ok(())
+}
+
+fn resolve_sbom_format(args: &AnalyzeSbomArgs) -> SbomFormat {
+    if let Some(format) = args.format {
+        return match format {
+            SbomCliFormat::CycloneDx => SbomFormat::CycloneDx,
+            SbomCliFormat::Spdx => SbomFormat::Spdx,
+        };
+    }
+    if let Some(output) = args.output.as_deref() {
+        let lower = output.to_ascii_lowercase();
+        if lower.ends_with(".spdx.json") || lower.ends_with(".spdx") {
+            return SbomFormat::Spdx;
+        }
+    }
+    SbomFormat::CycloneDx
+}
+
+fn load_or_analyze_input(raw_path: &str) -> Result<Value> {
+    let path = Path::new(raw_path.trim());
+    if !path.exists() {
+        return Err(anyhow!("Path not found: {}", path.display()));
+    }
+    let is_json = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+    if is_json {
+        let text = std::fs::read_to_string(path)?;
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|e| anyhow!("Failed to parse analysis JSON {}: {}", path.display(), e))?;
+        return unwrap_single_artifact_json(value, path);
+    }
+    analyze_artifact(path)
+}
+
+fn unwrap_single_artifact_json(value: Value, path: &Path) -> Result<Value> {
+    if let Some(artifacts) = value.get("artifacts").and_then(Value::as_array) {
+        return match artifacts.as_slice() {
+            [only] => Ok(only.clone()),
+            [] => Err(anyhow!(
+                "Analysis JSON {} contains no artifacts",
+                path.display()
+            )),
+            _ => Err(anyhow!(
+                "Analysis JSON {} contains {} artifacts; pass a single-artifact report or package file",
+                path.display(),
+                artifacts.len()
+            )),
+        };
+    }
+    if value.is_object() {
+        Ok(value)
+    } else {
+        Err(anyhow!(
+            "Analysis JSON {} must be a JSON object",
+            path.display()
+        ))
+    }
 }
 
 /// Falls back to the format implied by the output file's extension, so
@@ -411,5 +537,99 @@ mod tests {
         assert!(!html.contains("</script><img"));
         // One block for the data, one for the page's own script.
         assert_eq!(html.matches("<script").count(), 2);
+    }
+
+    #[test]
+    fn clap_parses_analyze_paths_and_sbom_subcommand() {
+        use clap::Parser;
+
+        #[derive(Parser)]
+        struct Harness {
+            #[command(flatten)]
+            analyze: AnalyzeArgs,
+        }
+
+        let normal = Harness::try_parse_from(["analyze", "dist/app.ipa", "-o", "out.json"])
+            .expect("parse normal analyze");
+        assert!(normal.analyze.command.is_none());
+        assert_eq!(normal.analyze.paths, vec!["dist/app.ipa"]);
+
+        let sbom_cmd = Harness::try_parse_from([
+            "analyze",
+            "sbom",
+            "analysis.json",
+            "--format",
+            "spdx",
+            "--supplier",
+            "Acme Corp",
+            "--include-system-frameworks",
+            "-o",
+            "app.spdx.json",
+        ])
+        .expect("parse sbom subcommand");
+
+        let Some(AnalyzeCommand::Sbom(args)) = sbom_cmd.analyze.command else {
+            panic!("expected sbom subcommand");
+        };
+        assert_eq!(args.path, "analysis.json");
+        assert_eq!(args.format, Some(SbomCliFormat::Spdx));
+        assert_eq!(args.supplier.as_deref(), Some("Acme Corp"));
+        assert!(args.include_system_frameworks);
+        assert_eq!(args.output.as_deref(), Some("app.spdx.json"));
+    }
+
+    #[test]
+    fn execute_sbom_writes_cyclonedx_and_infers_spdx_from_filename() {
+        let dir = tempfile::tempdir().unwrap();
+        let analysis_path = dir.path().join("analysis.json");
+        std::fs::write(
+            &analysis_path,
+            json!({
+                "artifactCount": 1,
+                "artifacts": [{
+                    "platform": "android",
+                    "format": "apk",
+                    "identifier": "com.example.sbom",
+                    "name": "SbomDemo",
+                    "version": "1.0.0",
+                    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "techStack": {
+                        "runtime": "flutter",
+                        "dependencies": [{ "name": "androidx.core:core", "version": "1.15.0" }],
+                        "nativeLibraries": ["libflutter.so"]
+                    }
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let cdx_out = dir.path().join("bom.cdx.json");
+        execute_sbom(&AnalyzeSbomArgs {
+            path: analysis_path.to_string_lossy().into_owned(),
+            format: None,
+            output: Some(cdx_out.to_string_lossy().into_owned()),
+            supplier: Some("Example".to_string()),
+            include_system_frameworks: false,
+        })
+        .expect("write cyclonedx");
+        let cdx: Value = serde_json::from_str(&std::fs::read_to_string(&cdx_out).unwrap()).unwrap();
+        assert_eq!(cdx["bomFormat"], "CycloneDX");
+        assert_eq!(cdx["specVersion"], "1.5");
+        assert_eq!(cdx["components"].as_array().unwrap().len(), 2);
+
+        let spdx_out = dir.path().join("bom.spdx.json");
+        execute_sbom(&AnalyzeSbomArgs {
+            path: analysis_path.to_string_lossy().into_owned(),
+            format: None,
+            output: Some(spdx_out.to_string_lossy().into_owned()),
+            supplier: Some("Example".to_string()),
+            include_system_frameworks: false,
+        })
+        .expect("write spdx");
+        let spdx: Value =
+            serde_json::from_str(&std::fs::read_to_string(&spdx_out).unwrap()).unwrap();
+        assert_eq!(spdx["spdxVersion"], "SPDX-2.3");
+        assert_eq!(spdx["packages"].as_array().unwrap().len(), 3);
     }
 }

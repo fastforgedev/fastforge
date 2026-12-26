@@ -240,6 +240,36 @@ export BUNDLETOOL=/path/to/bundletool.jar
 fastforge analyze dist/app-release.aab
 ```
 
+## 导出 SBOM（`analyze sbom`）
+
+`fastforge analyze sbom <path>` 可直接基于安装包产物或预先生成的分析 JSON 文件，
+导出符合标准的 **CycloneDX 1.5 JSON** 或 **SPDX 2.3 JSON** 软件物料清单（SBOM）：
+
+```bash
+# CycloneDX 1.5 JSON（默认）
+fastforge analyze sbom dist/app-release.aab --output app.cdx.json
+
+# SPDX 2.3 JSON（可根据 *.spdx.json 自动推断，或显式指定 --format spdx）
+fastforge analyze sbom analysis.json --format spdx --supplier "Acme Corp" --output app.spdx.json
+```
+
+### 自动提取的组件清单
+
+Fastforge 会将分析结果中的依赖映射为标准 Package URL（`purl`）：
+
+- Android Maven 坐标（`techStack.dependencies` / `libraries`）-> `pkg:maven/<group>/<artifact>@<version>`
+- Flutter 插件（`techStack.flutter.plugins`）-> `pkg:pub/<plugin>`
+- Electron 运行时与 `app.asar` 中的 npm 依赖（`techStack.electron`）-> `pkg:npm/<package>@<version>`
+- Apple 内嵌 Framework、动态库、插件、扩展与第三方 SDK -> `pkg:generic/apple/<name>`（传入 `--include-system-frameworks` 可包含系统 Framework）
+- 原生动态库（`.so` / `.dll`）及 Linux 包依赖（`debian.depends` / `rpm.requires`）-> `pkg:generic/native/<name>`、`pkg:deb/...`、`pkg:rpm/...`
+
+| 参数                          | 说明                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------- |
+| `--format <cyclonedx\|spdx>`  | SBOM 格式（`cyclonedx` 别名 `cdx`；输出 `*.spdx.json` 时自动选择 `spdx`） |
+| `-o, --output <FILE>`         | 将 SBOM JSON 写入文件而不是 stdout                                     |
+| `--supplier <NAME>`           | 在 SBOM 元数据中记录发布组织 / 供应商名称                              |
+| `--include-system-frameworks` | 导出组件清单时包含 Apple 系统 Framework                                |
+
 ## CI 用法
 
 ```bash
