@@ -279,12 +279,37 @@ fn split_property_entry(line: &str) -> Option<(&str, &str)> {
     Some((line, ""))
 }
 
+pub(crate) fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path
+    }
+}
+
 pub(crate) fn normalize_gradle_path(path: &Path) -> String {
     let text = path.to_string_lossy();
-    if cfg!(windows) {
-        text.replace('\\', "/")
+    let stripped = if let Some(unc) = text
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| text.strip_prefix("//?/UNC/"))
+    {
+        format!("//{unc}")
+    } else if let Some(rest) = text
+        .strip_prefix(r"\\?\")
+        .or_else(|| text.strip_prefix("//?/"))
+    {
+        rest.to_string()
     } else {
         text.into_owned()
+    };
+
+    if cfg!(windows) {
+        stripped.replace('\\', "/")
+    } else {
+        stripped
     }
 }
 
@@ -439,5 +464,26 @@ mod tests {
         assert_eq!(loaded.store_file, ks);
         // Missing keyPassword falls back to storePassword.
         assert_eq!(loaded.key_password.expose_str(), "secret");
+    }
+
+    #[test]
+    fn strips_windows_verbatim_prefix_for_gradle_store_file() {
+        let verbatim_local = Path::new(r"\\?\C:\Users\ci\project\android\upload.jks");
+        let normalized = normalize_gradle_path(verbatim_local);
+        assert!(!normalized.starts_with("//?/"));
+        assert!(!normalized.starts_with(r"\\?\"));
+        assert!(normalized.ends_with("upload.jks"));
+
+        let stripped_local = strip_windows_verbatim_prefix(verbatim_local.to_path_buf());
+        assert_eq!(
+            stripped_local,
+            PathBuf::from(r"C:\Users\ci\project\android\upload.jks")
+        );
+
+        let verbatim_unc = PathBuf::from(r"\\?\UNC\server\share\upload.jks");
+        assert_eq!(
+            strip_windows_verbatim_prefix(verbatim_unc),
+            PathBuf::from(r"\\server\share\upload.jks")
+        );
     }
 }

@@ -63,7 +63,8 @@ pub struct AndroidSignOptions {
     pub page_size_kb: Option<u32>,
     /// APK signing scheme overrides (`apksigner`).
     pub schemes: SigningSchemeConfig,
-    /// Signature algorithm for AAB `jarsigner` (default: `SHA256withRSA`).
+    /// Optional signature algorithm for AAB `jarsigner -sigalg`. When omitted,
+    /// `jarsigner` selects an algorithm matching the private key type (RSA, EC, DSA, EdDSA).
     pub sig_alg: Option<String>,
     /// Digest algorithm for AAB `jarsigner` (default: `SHA-256`).
     pub digest_alg: Option<String>,
@@ -532,7 +533,6 @@ fn sign_aab(
         source,
     })?;
 
-    let sig_alg = options.sig_alg.as_deref().unwrap_or("SHA256withRSA");
     let digest_alg = options.digest_alg.as_deref().unwrap_or("SHA-256");
 
     let mut args = vec![
@@ -544,11 +544,13 @@ fn sign_aab(
         KS_PASS_ENV.to_string(),
         "-keypass:env".to_string(),
         KEY_PASS_ENV.to_string(),
-        "-sigalg".to_string(),
-        sig_alg.to_string(),
         "-digestalg".to_string(),
         digest_alg.to_string(),
     ];
+    if let Some(sig_alg) = options.sig_alg.as_deref().filter(|s| !s.trim().is_empty()) {
+        args.push("-sigalg".to_string());
+        args.push(sig_alg.to_string());
+    }
     if let Some(tsa) = options.tsa_url.as_deref().filter(|u| !u.trim().is_empty()) {
         args.push("-tsa".to_string());
         args.push(tsa.to_string());
@@ -924,7 +926,7 @@ mod tests {
             align: true,
             page_size_kb: None,
             schemes: SigningSchemeConfig::default(),
-            sig_alg: Some("SHA256withRSA".to_string()),
+            sig_alg: None,
             digest_alg: Some("SHA-256".to_string()),
             tsa_url: None,
             verify: true,
@@ -943,6 +945,15 @@ mod tests {
         let sign_args = fs::read_to_string(&args_log).unwrap();
         assert!(sign_args.contains("-storepass:env FASTFORGE_ANDROID_KS_PASS"));
         assert!(!sign_args.contains("aab-secret-pass"));
+        // Omitting sig_alg must not hardcode -sigalg so EC/DSA/EdDSA keys work.
+        assert!(!sign_args.contains("-sigalg"));
+
+        // Explicit sig_alg is forwarded when configured.
+        let mut explicit_opts = opts;
+        explicit_opts.sig_alg = Some("SHA256withECDSA".to_string());
+        sign_artifact(&explicit_opts, &tools).unwrap();
+        let explicit_args = fs::read_to_string(&args_log).unwrap();
+        assert!(explicit_args.contains("-sigalg SHA256withECDSA"));
     }
 
     fn create_fake_zipalign(dir: &Path, args_log: &Path) -> PathBuf {

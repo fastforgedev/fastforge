@@ -4,7 +4,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::signing::android::AndroidSigningError;
 use crate::signing::android::properties::{
-    KeyProperties, normalize_gradle_path, secure_remove_file, write_secret_file,
+    KeyProperties, normalize_gradle_path, secure_remove_file, strip_windows_verbatim_prefix,
+    write_secret_file,
 };
 use crate::signing::android::tools::{AndroidTools, run_tool};
 use crate::signing::{Redacted, SecretInput};
@@ -164,6 +165,9 @@ pub fn setup_keystore(
         .properties_path
         .clone()
         .unwrap_or_else(|| default_properties_path(&options.project_dir));
+    if properties_path.exists() && !options.force {
+        return Err(AndroidSigningError::FileExists(properties_path));
+    }
     let props_dir = properties_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -174,7 +178,10 @@ pub fn setup_keystore(
             if !existing.is_file() {
                 return Err(AndroidSigningError::KeystoreNotFound(existing.clone()));
             }
-            let resolved = existing.canonicalize().unwrap_or_else(|_| existing.clone());
+            let resolved = existing
+                .canonicalize()
+                .map(strip_windows_verbatim_prefix)
+                .unwrap_or_else(|_| existing.clone());
             (resolved, false)
         }
         (secret, maybe_out) => {
@@ -183,13 +190,19 @@ pub fn setup_keystore(
                 .unwrap_or_else(|| props_dir.join("upload-keystore.jks"));
             let bytes = secret.load_bytes()?;
             write_secret_file(&dest, bytes.expose_bytes(), options.force)?;
-            let resolved = dest.canonicalize().unwrap_or(dest);
+            let resolved = dest
+                .canonicalize()
+                .map(strip_windows_verbatim_prefix)
+                .unwrap_or(dest);
             (resolved, true)
         }
     };
 
     let store_file_path = if let Some(base) = &options.relative_to {
-        let base_canon = base.canonicalize().unwrap_or_else(|_| base.clone());
+        let base_canon = base
+            .canonicalize()
+            .map(strip_windows_verbatim_prefix)
+            .unwrap_or_else(|_| base.clone());
         keystore_path
             .strip_prefix(&base_canon)
             .map(Path::to_path_buf)
@@ -266,6 +279,7 @@ pub fn inspect_keystore(
     let args = vec![
         "-J-Duser.language=en".to_string(),
         "-J-Duser.country=US".to_string(),
+        "-J-Duser.timezone=UTC".to_string(),
         "-list".to_string(),
         "-v".to_string(),
         "-keystore".to_string(),
@@ -670,12 +684,32 @@ Certificate fingerprints:
         let result = setup_keystore(&options, &AndroidTools::default()).unwrap();
         assert!(result.keystore_written);
         assert_eq!(result.properties_path, android_dir.join("key.properties"));
+        assert!(!result.store_file_value.starts_with("//?/"));
+        assert!(!result.keystore_path.to_string_lossy().starts_with(r"\\?\"));
         assert_eq!(fs::read(&result.keystore_path).unwrap(), fake_jks);
 
         let loaded = KeyProperties::load(&result.properties_path).unwrap();
+        assert!(
+            loaded.store_file.is_file(),
+            "storeFile from key.properties must resolve to an existing file: {}",
+            loaded.store_file.display()
+        );
         assert_eq!(loaded.key_alias, "release");
         assert_eq!(loaded.store_password.expose_str(), "store=pass#1");
         assert_eq!(loaded.key_password.expose_str(), "store=pass#1");
+
+        // Refusing to overwrite existing key.properties must not leave a stray keystore.
+        let stray_ks = android_dir.join("stray.jks");
+        let mut collide_opts = options.clone();
+        collide_opts.keystore_output = Some(stray_ks.clone());
+        assert!(matches!(
+            setup_keystore(&collide_opts, &AndroidTools::default()),
+            Err(AndroidSigningError::FileExists(_))
+        ));
+        assert!(
+            !stray_ks.exists(),
+            "refused setup must not leave a newly decoded keystore behind"
+        );
 
         let clean = clean_keystore_files(&[
             result.properties_path.clone(),

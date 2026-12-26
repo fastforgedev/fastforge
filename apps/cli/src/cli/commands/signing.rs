@@ -266,7 +266,7 @@ pub struct AndroidSignArgs {
     #[arg(long = "min-sdk-version", value_name = "API")]
     pub min_sdk_version: Option<u32>,
 
-    /// Signature algorithm for AAB `jarsigner -sigalg` (default: `SHA256withRSA`).
+    /// Signature algorithm for AAB `jarsigner -sigalg` (auto-selected by `jarsigner` for the key type when omitted).
     #[arg(long = "sig-alg", value_name = "ALG")]
     pub sig_alg: Option<String>,
 
