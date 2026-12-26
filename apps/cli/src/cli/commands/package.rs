@@ -16,8 +16,8 @@ use fastforge_engine::packager::{
     LinuxFlatpakPackager, LinuxNixPackager, LinuxPacmanPackager, LinuxRpmPackager,
     LinuxZipPackager, MacOSDmgPackager, MacOSPkgPackager, MacOSZipPackager, NOTARIZE_ENV,
     OHOSAppPackager, OHOSHapPackager, PackageConfig, TarGzPackager, WebDirectPackager,
-    WebZipPackager, WindowsDirectPackager, WindowsExePackager, WindowsMsixPackager,
-    WindowsZipPackager,
+    WebZipPackager, WindowsDirectPackager, WindowsExePackager, WindowsMsiPackager,
+    WindowsMsixPackager, WindowsNsisPackager, WindowsZipPackager,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -964,7 +964,9 @@ pub fn resolve_packager(
         (Platform::Web, "zip") => Ok(Box::new(WebZipPackager)),
         (Platform::Web, "direct") => Ok(Box::new(WebDirectPackager)),
         (Platform::Windows, "exe") => Ok(Box::new(WindowsExePackager)),
+        (Platform::Windows, "msi") => Ok(Box::new(WindowsMsiPackager)),
         (Platform::Windows, "msix") => Ok(Box::new(WindowsMsixPackager::default())),
+        (Platform::Windows, "nsis") => Ok(Box::new(WindowsNsisPackager)),
         (Platform::Windows, "zip") => Ok(Box::new(WindowsZipPackager)),
         (Platform::Windows, "direct") => Ok(Box::new(WindowsDirectPackager)),
         (platform, other) => Err(anyhow!(
@@ -975,11 +977,10 @@ pub fn resolve_packager(
     }
 }
 
-/// Whether packaging as `target` produces an installer artifact.
-/// Mirrors Dart, where only the `exe` maker sets `isInstaller = true`
+/// Whether packaging as `target` produces an `.exe` setup installer artifact
 /// (reflected in the `-setup` suffix of the default artifact name).
 fn is_installer_target(target: &str) -> bool {
-    target == "exe"
+    matches!(target, "exe" | "nsis")
 }
 
 /// Reads `BINARY_NAME` from `linux/CMakeLists.txt`, mirroring Dart's
@@ -2686,7 +2687,10 @@ mod tests {
             ("macos", &["dmg", "pkg", "zip", "tar.gz"]),
             ("ohos", &["app", "hap"]),
             ("web", &["zip", "tar.gz", "direct"]),
-            ("windows", &["exe", "msix", "zip", "tar.gz", "direct"]),
+            (
+                "windows",
+                &["exe", "msi", "msix", "nsis", "zip", "tar.gz", "direct"],
+            ),
         ];
         for (platform_str, targets) in matrix {
             let platform = Platform::from_str(platform_str).unwrap();
@@ -2793,9 +2797,12 @@ mod tests {
     }
 
     #[test]
-    fn only_exe_is_an_installer_target() {
+    fn only_exe_and_nsis_are_installer_targets() {
         assert!(is_installer_target("exe"));
-        for target in ["dmg", "pkg", "deb", "rpm", "pacman", "msix", "apk", "zip"] {
+        assert!(is_installer_target("nsis"));
+        for target in [
+            "dmg", "pkg", "deb", "rpm", "pacman", "msi", "msix", "apk", "zip",
+        ] {
             assert!(
                 !is_installer_target(target),
                 "{target} must not be an installer"

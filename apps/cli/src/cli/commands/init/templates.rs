@@ -66,7 +66,7 @@ pub fn available_targets_for_platform(platform: Platform) -> &'static [&'static 
         Platform::Android => &["apk", "aab"],
         Platform::IOS => &["ipa"],
         Platform::MacOS => &["dmg", "pkg", "zip", "tar.gz"],
-        Platform::Windows => &["exe", "msix", "zip", "tar.gz", "direct"],
+        Platform::Windows => &["exe", "msi", "nsis", "msix", "zip", "tar.gz", "direct"],
         Platform::Linux => &[
             "deb", "rpm", "appimage", "flatpak", "pacman", "nix", "zip", "tar.gz", "direct",
         ],

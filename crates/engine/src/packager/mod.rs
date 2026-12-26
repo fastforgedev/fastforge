@@ -37,5 +37,7 @@ pub use web::zip::WebZipPackager;
 pub use windows::appxmanifest::{AppxManifest, ManifestIdentity};
 pub use windows::direct::WindowsDirectPackager;
 pub use windows::exe::WindowsExePackager;
+pub use windows::msi::WindowsMsiPackager;
 pub use windows::msix::WindowsMsixPackager;
+pub use windows::nsis::WindowsNsisPackager;
 pub use windows::zip::WindowsZipPackager;
