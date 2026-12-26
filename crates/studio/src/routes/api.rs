@@ -71,6 +71,14 @@ pub fn routes(route: &mut Router) {
         "/projects/{project_id}/workflows/{workflow_id}",
         workflows::get_workflow,
     );
+    route.post(
+        "/projects/{project_id}/workflows/{workflow_id}/validate",
+        workflows::validate_workflow,
+    );
+    route.post(
+        "/projects/{project_id}/workflows/{workflow_id}/run",
+        workflows::run_workflow,
+    );
 
     // Runs
     route.get("/projects/{project_id}/runs", runs::list_project_runs);

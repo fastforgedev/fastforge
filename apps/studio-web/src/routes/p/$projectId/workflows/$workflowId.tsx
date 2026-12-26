@@ -20,7 +20,7 @@ import {
   Tag,
   TextField,
 } from '@dazzlabs/dazzui'
-import { AlertCircleIcon, PlayIcon } from 'lucide-react'
+import { AlertCircleIcon, CheckCircle2Icon, PlayIcon } from 'lucide-react'
 import type { WorkflowDetail } from 'studio-api-client'
 import {
   FormGrid,
@@ -31,9 +31,14 @@ import {
   Stack,
 } from '#/components/page-body'
 import { PageHeader } from '#/components/page-header'
+import { WorkflowDagGraph } from '#/components/workflow-dag-graph'
 import { useConnection } from '#/lib/connection'
 import { useI18n } from '#/lib/i18n'
 import { useCurrentProject } from '#/lib/project-context'
+import {
+  validateWorkflow,
+  type WorkflowValidationResponse,
+} from '#/lib/workflow-dag'
 
 export const Route = createFileRoute('/p/$projectId/workflows/$workflowId')({
   component: WorkflowDetailPage,
@@ -42,14 +47,18 @@ export const Route = createFileRoute('/p/$projectId/workflows/$workflowId')({
 function WorkflowDetailPage() {
   const { workflowId } = Route.useParams()
   const project = useCurrentProject()
-  const { client } = useConnection()
+  const { client, credentials } = useConnection()
   const { t } = useI18n()
   const navigate = useNavigate()
 
   const [workflow, setWorkflow] = React.useState<WorkflowDetail | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
-  const [tab, setTab] = React.useState<'structure' | 'yaml'>('structure')
+  const [tab, setTab] = React.useState<'dag' | 'structure' | 'yaml'>('dag')
+  const [selectedJobId, setSelectedJobId] = React.useState<string | null>(null)
+  const [validating, setValidating] = React.useState(false)
+  const [validation, setValidation] =
+    React.useState<WorkflowValidationResponse | null>(null)
   const [inputs, setInputs] = React.useState<Record<string, string>>({})
   const [starting, setStarting] = React.useState(false)
   const [runError, setRunError] = React.useState<string | null>(null)
@@ -88,6 +97,21 @@ function WorkflowDetailPage() {
       active = false
     }
   }, [client, project.id, workflowId])
+
+  const handleValidate = async () => {
+    if (!credentials || !workflow) return
+    setValidating(true)
+    try {
+      const res = await validateWorkflow(credentials, project.id, workflow.id)
+      setValidation(res)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to validate workflow',
+      )
+    } finally {
+      setValidating(false)
+    }
+  }
 
   const handleRun = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -181,21 +205,82 @@ function WorkflowDetailPage() {
                   <SectionHeader
                     title={t('Run workflow')}
                     actions={
-                      <Button
-                        type="submit"
-                        variant="filled"
-                        size="small"
-                        disabled={starting || Boolean(workflow.parseError)}
-                      >
-                        {starting ? (
-                          <Spinner size="small" />
-                        ) : (
-                          <PlayIcon size={14} />
-                        )}
-                        {starting ? t('Starting run…') : t('Run workflow')}
-                      </Button>
+                      <ActionBar>
+                        <Button
+                          type="button"
+                          variant="normal"
+                          size="small"
+                          disabled={validating}
+                          onClick={() => void handleValidate()}
+                        >
+                          {validating ? (
+                            <Spinner size="small" />
+                          ) : (
+                            <CheckCircle2Icon size={14} />
+                          )}
+                          {validating ? t('Validating…') : t('Validate')}
+                        </Button>
+                        <Button
+                          type="submit"
+                          variant="filled"
+                          size="small"
+                          disabled={starting || Boolean(workflow.parseError)}
+                        >
+                          {starting ? (
+                            <Spinner size="small" />
+                          ) : (
+                            <PlayIcon size={14} />
+                          )}
+                          {starting ? t('Starting run…') : t('Run workflow')}
+                        </Button>
+                      </ActionBar>
                     }
                   />
+
+                  {validation ? (
+                    <Callout
+                      tint={
+                        !validation.valid
+                          ? 'danger'
+                          : validation.warnings.length > 0
+                            ? 'warning'
+                            : 'success'
+                      }
+                      icon={
+                        validation.valid ? (
+                          <CheckCircle2Icon size={16} />
+                        ) : (
+                          <AlertCircleIcon size={16} />
+                        )
+                      }
+                      title={
+                        validation.valid
+                          ? t('Workflow is valid')
+                          : t('Workflow validation failed')
+                      }
+                    >
+                      <Stack gap="var(--spacing-1)">
+                        {validation.valid ? (
+                          <span>
+                            {t(
+                              '{jobs} job(s), {steps} step(s), {layers} parallel stage(s).',
+                              {
+                                jobs: validation.jobCount,
+                                steps: validation.stepCount,
+                                layers: validation.layers.length,
+                              },
+                            )}
+                          </span>
+                        ) : null}
+                        {validation.errors.map((msg, idx) => (
+                          <span key={`err-${idx}`}>• {msg}</span>
+                        ))}
+                        {validation.warnings.map((msg, idx) => (
+                          <span key={`warn-${idx}`}>• {msg}</span>
+                        ))}
+                      </Stack>
+                    </Callout>
+                  ) : null}
 
                   {runError ? (
                     <Callout
@@ -295,10 +380,15 @@ function WorkflowDetailPage() {
               <SectionHeader
                 title={t('Jobs')}
                 actions={
-                  <PillTabs<'structure' | 'yaml'>
+                  <PillTabs<'dag' | 'structure' | 'yaml'>
                     value={tab}
                     onValueChange={setTab}
                     items={[
+                      {
+                        value: 'dag',
+                        label: t('DAG View'),
+                        count: workflow.jobs.length,
+                      },
                       {
                         value: 'structure',
                         label: t('Structure'),
@@ -310,7 +400,13 @@ function WorkflowDetailPage() {
                 }
               />
 
-              {tab === 'structure' ? (
+              {tab === 'dag' ? (
+                <WorkflowDagGraph
+                  jobs={workflow.jobs}
+                  selectedJobId={selectedJobId}
+                  onSelectJob={setSelectedJobId}
+                />
+              ) : tab === 'structure' ? (
                 <Card variant="outlined" size="small">
                   <Accordion
                     divided

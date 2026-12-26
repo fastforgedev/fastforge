@@ -265,6 +265,27 @@ const messages: Record<string, Entry | undefined> = {
   Platform: { 'zh-CN': '平台' },
   'Latest version': { 'zh-CN': '最新版本' },
   'Edit configuration': { 'zh-CN': '编辑配置' },
+
+  // Workflow DAG & Step-Grouped Logs (#430)
+  'DAG View': { 'zh-CN': 'DAG 依赖图' },
+  'Job Graph': { 'zh-CN': '任务依赖图（DAG）' },
+  'No jobs defined in this workflow.': {
+    'zh-CN': '此工作流未定义任何 Job。',
+  },
+  Validate: { 'zh-CN': '校验 YAML' },
+  'Validating…': { 'zh-CN': '正在校验…' },
+  'Workflow is valid': { 'zh-CN': '工作流校验通过' },
+  'Workflow validation failed': { 'zh-CN': '工作流校验失败' },
+  '{jobs} job(s), {steps} step(s), {layers} parallel stage(s).': {
+    'zh-CN': '共 {jobs} 个 Job、{steps} 个 Step、{layers} 个并行阶段。',
+  },
+  'Grouped by step': { 'zh-CN': '按步骤折叠' },
+  'Raw stream': { 'zh-CN': '原始日志流' },
+  'General logs': { 'zh-CN': '通用日志' },
+  'All jobs': { 'zh-CN': '全部任务' },
+  'Filtering by job': { 'zh-CN': '当前筛选任务' },
+  'Clear filter': { 'zh-CN': '清除筛选' },
+  '{count} lines': { 'zh-CN': '{count} 行' },
 }
 
 type I18nContextValue = {

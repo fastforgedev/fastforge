@@ -1,6 +1,8 @@
 import * as React from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
+  Accordion,
+  AccordionItem,
   ActionBar,
   Badge,
   Button,
@@ -15,6 +17,7 @@ import {
   DialogHeader,
   Divider,
   EmptyState,
+  PillTabs,
   SearchField,
   Spinner,
   Switch,
@@ -36,6 +39,7 @@ import {
   type RunLogEntry,
   type RunStatus,
   type RunStep,
+  type WorkflowDetail,
 } from 'studio-api-client'
 import {
   Inline,
@@ -45,6 +49,7 @@ import {
   Stack,
 } from '#/components/page-body'
 import { PageHeader } from '#/components/page-header'
+import { WorkflowDagGraph } from '#/components/workflow-dag-graph'
 import { useConnection } from '#/lib/connection'
 import {
   formatBytes,
@@ -56,6 +61,7 @@ import {
 } from '#/lib/format'
 import { useI18n } from '#/lib/i18n'
 import { useCurrentProject } from '#/lib/project-context'
+import { groupLogsByStep } from '#/lib/workflow-dag'
 
 export const Route = createFileRoute('/p/$projectId/runs/$runId')({
   component: RunDetailPage,
@@ -83,10 +89,13 @@ function RunDetailPage() {
   const navigate = useNavigate()
 
   const [run, setRun] = React.useState<RunDetail | null>(null)
+  const [workflow, setWorkflow] = React.useState<WorkflowDetail | null>(null)
   const [logs, setLogs] = React.useState<RunLogEntry[]>([])
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
   const [streamConnected, setStreamConnected] = React.useState(false)
+  const [selectedJobId, setSelectedJobId] = React.useState<string | null>(null)
+  const [logView, setLogView] = React.useState<'grouped' | 'raw'>('grouped')
   const [logFilter, setLogFilter] = React.useState('')
   const [autoScroll, setAutoScroll] = React.useState(true)
   const [copied, setCopied] = React.useState(false)
@@ -115,8 +124,32 @@ function RunDetailPage() {
 
   React.useEffect(() => {
     setLoading(true)
+    setWorkflow(null)
+    setSelectedJobId(null)
     void loadRun()
   }, [loadRun])
+
+  const workflowIdParam =
+    run?.params &&
+    typeof run.params === 'object' &&
+    'workflowId' in run.params &&
+    typeof (run.params as Record<string, unknown>).workflowId === 'string'
+      ? ((run.params as Record<string, unknown>).workflowId as string)
+      : null
+
+  React.useEffect(() => {
+    if (!client || !workflowIdParam) return
+    let active = true
+    void client.workflows
+      .getWorkflow({ projectId: project.id, workflowId: workflowIdParam })
+      .then((wf) => {
+        if (active) setWorkflow(wf)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [client, project.id, workflowIdParam])
 
   const activeRunStatus = run?.status
 
@@ -183,16 +216,48 @@ function RunDetailPage() {
     }
   }, [credentials, activeRunStatus, runId, loadRun])
 
+  const visibleSteps = React.useMemo(() => {
+    if (!run) return []
+    if (!selectedJobId) return run.steps
+    return run.steps.filter((s) => s.jobId === selectedJobId)
+  }, [run, selectedJobId])
+
   const filteredLogs = React.useMemo(() => {
     const query = logFilter.trim().toLowerCase()
-    if (!query) return logs
-    return logs.filter(
-      (entry) =>
+    const allowedStepIds = selectedJobId
+      ? new Set(visibleSteps.map((s) => s.id))
+      : null
+    return logs.filter((entry) => {
+      if (allowedStepIds && (!entry.stepId || !allowedStepIds.has(entry.stepId))) {
+        return false
+      }
+      if (!query) return true
+      return (
         entry.message.toLowerCase().includes(query) ||
         entry.stream.toLowerCase().includes(query) ||
-        entry.level.toLowerCase().includes(query),
-    )
-  }, [logs, logFilter])
+        entry.level.toLowerCase().includes(query)
+      )
+    })
+  }, [logs, logFilter, selectedJobId, visibleSteps])
+
+  const stepLogGroups = React.useMemo(
+    () => groupLogsByStep(visibleSteps, filteredLogs, t('General logs')),
+    [visibleSteps, filteredLogs, t],
+  )
+
+  const defaultExpandedGroups = React.useMemo(() => {
+    const activeIds = stepLogGroups
+      .filter(
+        (g) =>
+          g.status === 'running' ||
+          g.status === 'failed' ||
+          logFilter.trim().length > 0 ||
+          stepLogGroups.length <= 3,
+      )
+      .map((g) => g.id)
+    if (activeIds.length > 0) return activeIds
+    return stepLogGroups.length > 0 ? [stepLogGroups[stepLogGroups.length - 1]!.id] : []
+  }, [stepLogGroups, logFilter])
 
   const formattedLogText = React.useMemo(
     () =>
@@ -365,12 +430,42 @@ function RunDetailPage() {
               </Callout>
             ) : null}
 
-            {run.steps.length > 0 ? (
+            {workflow && workflow.jobs.length > 0 ? (
+              <Stack gap="var(--spacing-3)">
+                <SectionHeader
+                  title={t('Job Graph')}
+                  actions={
+                    selectedJobId ? (
+                      <ActionBar>
+                        <Tag size="small">
+                          {t('Filtering by job')}: {selectedJobId}
+                        </Tag>
+                        <Button
+                          size="small"
+                          variant="plain"
+                          onClick={() => setSelectedJobId(null)}
+                        >
+                          {t('Clear filter')}
+                        </Button>
+                      </ActionBar>
+                    ) : undefined
+                  }
+                />
+                <WorkflowDagGraph
+                  jobs={workflow.jobs}
+                  steps={run.steps}
+                  selectedJobId={selectedJobId}
+                  onSelectJob={setSelectedJobId}
+                />
+              </Stack>
+            ) : null}
+
+            {visibleSteps.length > 0 ? (
               <Stack gap="var(--spacing-3)">
                 <SectionHeader title={t('Steps')} />
                 <Card variant="outlined" size="medium">
                   <Stack gap="var(--spacing-3)">
-                    {run.steps.map((step, idx) => (
+                    {visibleSteps.map((step, idx) => (
                       <React.Fragment key={step.id}>
                         {idx > 0 ? <Divider /> : null}
                         <Inline justify="space-between">
@@ -408,6 +503,23 @@ function RunDetailPage() {
                 title={`${t('Logs')} (${filteredLogs.length})`}
                 actions={
                   <ActionBar>
+                    {run.steps.length > 0 ? (
+                      <PillTabs<'grouped' | 'raw'>
+                        value={logView}
+                        onValueChange={setLogView}
+                        items={[
+                          {
+                            value: 'grouped',
+                            label: t('Grouped by step'),
+                            count: stepLogGroups.length,
+                          },
+                          {
+                            value: 'raw',
+                            label: t('Raw stream'),
+                          },
+                        ]}
+                      />
+                    ) : null}
                     <SearchField
                       size="small"
                       value={logFilter}
@@ -442,7 +554,90 @@ function RunDetailPage() {
                 }
               />
 
-              {formattedLogText ? (
+              {logView === 'grouped' &&
+              run.steps.length > 0 &&
+              stepLogGroups.length > 0 ? (
+                <Card variant="outlined" size="small">
+                  <Accordion
+                    key={`${selectedJobId ?? 'all'}-${logFilter ? 'f' : 'n'}-${stepLogGroups.length}`}
+                    divided
+                    multiple
+                    defaultValue={defaultExpandedGroups}
+                  >
+                    {stepLogGroups.map((group) => {
+                      const groupCode = group.logs
+                        .map(
+                          (entry) =>
+                            `[${entry.ts}] [${entry.stream}] ${entry.message}`,
+                        )
+                        .join('\n')
+                      return (
+                        <AccordionItem
+                          key={group.id}
+                          value={group.id}
+                          title={group.name}
+                          meta={
+                            <ActionBar>
+                              {group.jobId ? (
+                                <Tag size="small">{group.jobId}</Tag>
+                              ) : null}
+                              {group.startedAt ? (
+                                <span
+                                  style={{
+                                    fontSize: '12px',
+                                    color: 'var(--color-content-subtle)',
+                                  }}
+                                >
+                                  {formatDuration(
+                                    group.startedAt,
+                                    group.finishedAt,
+                                  )}
+                                </span>
+                              ) : null}
+                              <Badge
+                                size="small"
+                                variant="tinted"
+                                tint="neutral"
+                              >
+                                {t('{count} lines', {
+                                  count: group.logs.length,
+                                })}
+                              </Badge>
+                              {group.status ? (
+                                <Badge
+                                  size="small"
+                                  variant="tinted"
+                                  tint={runStatusTint(group.status)}
+                                >
+                                  {runStatusLabel(group.status, t)}
+                                </Badge>
+                              ) : null}
+                            </ActionBar>
+                          }
+                        >
+                          {groupCode ? (
+                            <CodeBlock
+                              lineNumbers
+                              wrap
+                              copyable
+                              code={groupCode}
+                            />
+                          ) : (
+                            <span
+                              style={{
+                                fontSize: '12px',
+                                color: 'var(--color-content-subtle)',
+                              }}
+                            >
+                              {t('No logs recorded yet.')}
+                            </span>
+                          )}
+                        </AccordionItem>
+                      )
+                    })}
+                  </Accordion>
+                </Card>
+              ) : formattedLogText ? (
                 <CodeBlock
                   title={`${run.id}.log`}
                   lineNumbers

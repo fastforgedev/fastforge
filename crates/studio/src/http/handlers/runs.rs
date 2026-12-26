@@ -93,6 +93,30 @@ pub async fn create_project_run(
     Params(project_id): Params<String>,
     JsonBody(req): JsonBody<CreateRunRequest>,
 ) -> ApiResult<Response> {
+    match req.kind {
+        RunKind::Workflow => {
+            let workflow_id = req
+                .workflow_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    ApiError::bad_request("workflowId is required when kind is 'workflow'")
+                })?;
+            let summary =
+                start_workflow_run(&state, project_id, workflow_id, req.event, req.inputs).await?;
+            Ok(Json(summary).with_status(StatusCode::ACCEPTED))
+        }
+    }
+}
+
+pub(crate) async fn start_workflow_run(
+    state: &AppState,
+    project_id: String,
+    workflow_id: &str,
+    event: Option<String>,
+    inputs_map: std::collections::BTreeMap<String, String>,
+) -> ApiResult<RunSummary> {
     let project = state
         .db
         .get_project(&project_id)?
@@ -105,61 +129,46 @@ pub async fn create_project_run(
         )));
     }
 
-    match req.kind {
-        RunKind::Workflow => {
-            let workflow_id = req
-                .workflow_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    ApiError::bad_request("workflowId is required when kind is 'workflow'")
-                })?;
-            let discovered = find_workflow(&workspace, workflow_id)
-                .ok_or_else(|| ApiError::not_found(format!("Workflow not found: {workflow_id}")))?;
-            let workflow = discovered.parsed.map_err(|err| {
-                ApiError::unprocessable(format!("Workflow file has parse errors: {err}"))
-            })?;
-            let event = req
-                .event
-                .clone()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| "workflow_dispatch".to_string());
-            let title = if workflow.name.trim().is_empty() {
-                discovered.rel_path.clone()
-            } else {
-                workflow.name.clone()
-            };
-            let params_json = serde_json::json!({
-                "workflowId": workflow_id,
-                "workflowPath": discovered.rel_path,
-                "event": event,
-                "inputs": req.inputs,
-            });
-            let summary =
-                state
-                    .db
-                    .create_run(&project_id, RunKind::Workflow, &title, &params_json)?;
+    let discovered = find_workflow(&workspace, workflow_id)
+        .ok_or_else(|| ApiError::not_found(format!("Workflow not found: {workflow_id}")))?;
+    let workflow = discovered
+        .parsed
+        .map_err(|err| ApiError::unprocessable(format!("Workflow file has parse errors: {err}")))?;
+    let event = event
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "workflow_dispatch".to_string());
+    let title = if workflow.name.trim().is_empty() {
+        discovered.rel_path.clone()
+    } else {
+        workflow.name.clone()
+    };
+    let params_json = serde_json::json!({
+        "workflowId": workflow_id,
+        "workflowPath": discovered.rel_path,
+        "event": event,
+        "inputs": inputs_map,
+    });
+    let summary = state
+        .db
+        .create_run(&project_id, RunKind::Workflow, &title, &params_json)?;
 
-            let inputs: HashMap<String, String> = req.inputs.into_iter().collect();
-            state
-                .runner
-                .spawn_workflow_run(
-                    state.db.clone(),
-                    state.logs_dir.clone(),
-                    project_id,
-                    workspace,
-                    summary.id.clone(),
-                    workflow,
-                    event,
-                    inputs,
-                    state.fastforge_version.clone(),
-                )
-                .await;
+    let inputs: HashMap<String, String> = inputs_map.into_iter().collect();
+    state
+        .runner
+        .spawn_workflow_run(
+            state.db.clone(),
+            state.logs_dir.clone(),
+            project_id,
+            workspace,
+            summary.id.clone(),
+            workflow,
+            event,
+            inputs,
+            state.fastforge_version.clone(),
+        )
+        .await;
 
-            Ok(Json(summary).with_status(StatusCode::ACCEPTED))
-        }
-    }
+    Ok(summary)
 }
 
 #[utoipa::path(

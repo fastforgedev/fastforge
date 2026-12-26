@@ -12,6 +12,7 @@ use fastforge_studio::dto::{
     StoreCredentialStatus, StoreDetail, StoreListResponse, StoreVerificationResponse,
     StoreVerificationStatus, UpdatePackagingConfigRequest, UpdateProjectConfigRequest,
     UpdateProjectRequest, UpdateRunRequest, WorkflowDetail, WorkflowListResponse,
+    WorkflowValidationRequest, WorkflowValidationResponse,
 };
 use fastforge_studio::openapi::{openapi_spec, openapi_yaml};
 use fastforge_studio::{
@@ -1304,4 +1305,136 @@ async fn stores_list_detail_apps_verifications_and_redaction() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(verify.status, StoreVerificationStatus::Unconfigured);
+}
+
+#[tokio::test]
+async fn workflow_validate_and_shortcut_run_endpoints() {
+    let (_home, _state, router) = setup_test_app();
+    let project_dir = create_sample_project_dir();
+
+    // Add a multi-stage DAG workflow
+    std::fs::write(
+        project_dir
+            .path()
+            .join(".fastforge")
+            .join("workflows")
+            .join("pipeline.yml"),
+        r#"name: Multi-Stage Pipeline
+on:
+  workflow_dispatch:
+jobs:
+  build_a:
+    runs-on: local
+    steps:
+      - name: Build A
+        run: echo a
+  build_b:
+    runs-on: local
+    steps:
+      - name: Build B
+        run: echo b
+  release:
+    needs: [build_a, build_b]
+    runs-on: local
+    steps:
+      - name: Release
+        run: echo release
+"#,
+    )
+    .unwrap();
+
+    let (status, project): (StatusCode, Project) = send_json(
+        &router,
+        authed_request(Method::POST, "/projects")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::to_vec(&CreateProjectRequest {
+                    path: project_dir.path().display().to_string(),
+                    name: Some("DAG Project".to_string()),
+                })
+                .unwrap(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, wf_list): (StatusCode, WorkflowListResponse) = send_json(
+        &router,
+        authed_request(Method::GET, &format!("/projects/{}/workflows", project.id))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let pipeline = wf_list
+        .items
+        .iter()
+        .find(|w| w.path.ends_with("pipeline.yml"))
+        .expect("pipeline.yml should be discovered");
+    let broken = wf_list
+        .items
+        .iter()
+        .find(|w| w.path.ends_with("broken.yml"))
+        .expect("broken.yml should be discovered");
+
+    // 1. Validate healthy DAG workflow on disk
+    let (status, valid_res): (StatusCode, WorkflowValidationResponse) = send_json(
+        &router,
+        authed_request(
+            Method::POST,
+            &format!(
+                "/projects/{}/workflows/{}/validate",
+                project.id, pipeline.id
+            ),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&WorkflowValidationRequest::default()).unwrap(),
+        ))
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(valid_res.valid);
+    assert_eq!(valid_res.job_count, 3);
+    assert_eq!(valid_res.step_count, 3);
+    assert_eq!(
+        valid_res.layers,
+        vec![
+            vec!["build_a".to_string(), "build_b".to_string()],
+            vec!["release".to_string()],
+        ]
+    );
+
+    // 2. Validate broken workflow -> valid = false with error
+    let (status, broken_res): (StatusCode, WorkflowValidationResponse) = send_json(
+        &router,
+        authed_request(
+            Method::POST,
+            &format!("/projects/{}/workflows/{}/validate", project.id, broken.id),
+        )
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!broken_res.valid);
+    assert!(!broken_res.errors.is_empty());
+
+    // 3. Shortcut POST /projects/{id}/workflows/{workflowId}/run -> 202 Accepted
+    let (status, run_summary): (StatusCode, RunSummary) = send_json(
+        &router,
+        authed_request(
+            Method::POST,
+            &format!("/projects/{}/workflows/{}/run", project.id, pipeline.id),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"event":"workflow_dispatch","inputs":{}}"#))
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(run_summary.project_id, project.id);
+    assert_eq!(run_summary.title, "Multi-Stage Pipeline");
 }

@@ -873,6 +873,102 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - bearer_auth: []
+  /projects/{project_id}/workflows/{workflow_id}/run:
+    post:
+      tags:
+      - Workflows
+      operationId: run_workflow
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: workflow_id
+        in: path
+        description: Opaque base64url workflow identifier
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunWorkflowRequest'
+        required: true
+      responses:
+        '202':
+          description: Workflow run scheduled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunSummary'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or workflow not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Workflow cannot be parsed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/workflows/{workflow_id}/validate:
+    post:
+      tags:
+      - Workflows
+      operationId: validate_workflow
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: workflow_id
+        in: path
+        description: Opaque base64url workflow identifier
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkflowValidationRequest'
+        required: true
+      responses:
+        '200':
+          description: Workflow syntax, structure, and DAG validation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowValidationResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or workflow not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
   /runs/{run_id}:
     get:
       tags:
@@ -1672,6 +1768,21 @@ components:
           $ref: '#/components/schemas/RunStatus'
         title:
           type: string
+    RunWorkflowRequest:
+      type: object
+      properties:
+        event:
+          type:
+          - string
+          - 'null'
+          description: Event name for workflow runs (defaults to `workflow_dispatch`).
+        inputs:
+          type: object
+          description: Input key-value pairs for workflow runs.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
     SigningCheckItem:
       type: object
       required:
@@ -2084,6 +2195,46 @@ components:
         source:
           type: string
         triggers:
+          type: array
+          items:
+            type: string
+    WorkflowValidationRequest:
+      type: object
+      properties:
+        rawYaml:
+          type:
+          - string
+          - 'null'
+          description: Optional YAML content override to validate instead of the file currently on disk.
+    WorkflowValidationResponse:
+      type: object
+      required:
+      - valid
+      - errors
+      - warnings
+      - layers
+      - jobCount
+      - stepCount
+      properties:
+        errors:
+          type: array
+          items:
+            type: string
+        jobCount:
+          type: integer
+          minimum: 0
+        layers:
+          type: array
+          items:
+            type: array
+            items:
+              type: string
+        stepCount:
+          type: integer
+          minimum: 0
+        valid:
+          type: boolean
+        warnings:
           type: array
           items:
             type: string
