@@ -13,6 +13,11 @@ use minact_core::{
 use serde_json::{Map, Value};
 use tokio::sync::Mutex;
 
+use super::workflow_secrets::{
+    FastforgeSigningAction, FastforgeStoreReleaseAction, SecretMasker, WorkflowSecrets,
+    inject_secrets_into_workflow, merge_action_env,
+};
+
 #[derive(Args)]
 pub struct WorkflowArgs {
     #[command(subcommand)]
@@ -38,6 +43,14 @@ pub enum WorkflowCommands {
         /// Input parameters (key=value)
         #[arg(short, long, value_parser = parse_key_val)]
         input: Vec<KeyVal>,
+
+        /// Load secrets from a `.env` / `.secrets` file for `${{ secrets.* }}` (repeatable)
+        #[arg(long = "secret-file", value_name = "PATH")]
+        secret_file: Vec<PathBuf>,
+
+        /// Inject a secret for `${{ secrets.* }}` (`KEY=VALUE`, or `KEY` to read from current env; repeatable)
+        #[arg(short = 's', long = "secret", value_name = "KEY[=VALUE]")]
+        secret: Vec<String>,
     },
 
     /// List available workflows
@@ -91,7 +104,9 @@ pub async fn execute(args: &WorkflowArgs) -> anyhow::Result<()> {
             event,
             workspace,
             input,
-        } => cmd_run(file, event, workspace, input).await,
+            secret_file,
+            secret,
+        } => cmd_run(file, event, workspace, input, secret_file, secret).await,
         WorkflowCommands::List { dir, verbose } => cmd_list(dir, *verbose),
         WorkflowCommands::Validate { file } => cmd_validate(file),
     }
@@ -102,6 +117,8 @@ async fn cmd_run(
     event: &str,
     workspace: &Option<PathBuf>,
     input: &[KeyVal],
+    secret_files: &[PathBuf],
+    secret_specs: &[String],
 ) -> anyhow::Result<()> {
     let workspace = workspace
         .clone()
@@ -111,8 +128,22 @@ async fn cmd_run(
         .map(|kv| (kv.key.clone(), kv.value.clone()))
         .collect();
 
+    // Load workflow secrets (`--secret-file` first, then `--secret` overrides)
+    let mut secrets = WorkflowSecrets::new();
+    for path in secret_files {
+        let resolved = if path.is_absolute() {
+            path.clone()
+        } else {
+            workspace.join(path)
+        };
+        secrets.load_file(&resolved)?;
+    }
+    for spec in secret_specs {
+        secrets.load_cli_spec(spec)?;
+    }
+
     // Load workflow
-    let workflow = if let Some(file_path) = file {
+    let mut workflow = if let Some(file_path) = file {
         log::info!("Loading workflow from: {}", file_path.display());
         WorkflowParser::parse_file(file_path)?
     } else {
@@ -144,13 +175,19 @@ async fn cmd_run(
         }
     };
 
+    // Inject `${{ secrets.* }}` expressions and register automatic log masking
+    inject_secrets_into_workflow(&mut workflow, &secrets);
+    let masker = SecretMasker::from_secrets(&secrets);
+
     // Create engine with fastforge-specific built-in actions
-    let reporter: Arc<dyn Reporter> = Arc::new(PrettyReporter::default());
+    let reporter: Arc<dyn Reporter> = Arc::new(PrettyReporter::with_masker(masker));
     let mut engine =
         Engine::with_actions_and_reporter(workspace.clone(), ActionRegistry::new(), reporter);
     engine.register_action(Box::new(FastforgeSetupAction));
+    engine.register_action(Box::new(FastforgeSigningAction));
     engine.register_action(Box::new(FastforgePackageAction));
     engine.register_action(Box::new(FastforgePublishAction));
+    engine.register_action(Box::new(FastforgeStoreReleaseAction));
     let result = engine.run_workflow(&workflow, event, inputs).await?;
 
     print_pretty_summary(&result);
@@ -188,9 +225,21 @@ struct PrettyReporter {
     state: Mutex<PrettyState>,
 }
 
+impl PrettyReporter {
+    fn with_masker(masker: SecretMasker) -> Self {
+        Self {
+            state: Mutex::new(PrettyState {
+                current_job: String::new(),
+                masker,
+            }),
+        }
+    }
+}
+
 #[derive(Default)]
 struct PrettyState {
     current_job: String,
+    masker: SecretMasker,
 }
 
 #[async_trait]
@@ -274,7 +323,8 @@ impl Reporter for PrettyReporter {
                 println!("    {} {}", paint("uses", Color::Dim), uses);
             }
             LogEvent::ActionInput { name, value } => {
-                println!("    {} {}={}", paint("with", Color::Dim), name, value);
+                let masked = state.masker.mask(&value);
+                println!("    {} {}={}", paint("with", Color::Dim), name, masked);
             }
             LogEvent::ActionFinished { success, .. } => {
                 if success {
@@ -292,10 +342,12 @@ impl Reporter for PrettyReporter {
                 }
             }
             LogEvent::ActionError { message } => {
-                println!("    {} {}", paint("error", Color::Red), message);
+                let masked = state.masker.mask(&message);
+                println!("    {} {}", paint("error", Color::Red), masked);
             }
             LogEvent::CommandStarted { command, shell, .. } => {
-                let mut lines = command.lines();
+                let masked_cmd = state.masker.mask(&command);
+                let mut lines = masked_cmd.lines();
                 if let Some(first_line) = lines.next() {
                     let shell = if shell == "bash" {
                         String::new()
@@ -309,11 +361,16 @@ impl Reporter for PrettyReporter {
                 }
             }
             LogEvent::CommandOutput { stream, line } => {
+                if let Some(secret) = line.trim().strip_prefix("::add-mask::") {
+                    state.masker.add_secret(secret);
+                    return;
+                }
+                let masked = state.masker.mask(&line);
                 let pipe = match stream {
                     CommandStream::Stdout => paint("│", Color::Dim),
                     CommandStream::Stderr => paint("│", Color::Yellow),
                 };
-                println!("    {} {}", pipe, line);
+                println!("    {} {}", pipe, masked);
             }
             LogEvent::CommandFinished { success, status } => {
                 if success {
@@ -331,12 +388,13 @@ impl Reporter for PrettyReporter {
                 }
             }
             LogEvent::Message { level, message } => {
+                let masked = state.masker.mask(&message);
                 let label = match level {
                     LogLevel::Info => paint("info", Color::Dim),
                     LogLevel::Warn => paint("warn", Color::Yellow),
                     LogLevel::Error => paint("error", Color::Red),
                 };
-                println!("    {} {}", label, message);
+                println!("    {} {}", label, masked);
             }
         }
     }
@@ -655,8 +713,7 @@ impl Action for FastforgePackageAction {
             target
         );
 
-        let mut environment: HashMap<String, String> = ctx.env.clone();
-        environment.extend(std::env::vars());
+        let mut environment: HashMap<String, String> = merge_action_env(ctx);
         if ctx
             .inputs
             .get("notarize")
@@ -817,8 +874,14 @@ impl Action for FastforgePublishAction {
             target
         );
 
-        let message = super::publish::publish_artifact(artifact_path, target, publish_arguments)
-            .map_err(|e| WorkflowError::Other(format!("Publish failed: {}", e)))?;
+        let environment = merge_action_env(ctx);
+        let message = super::publish::publish_artifact_with_env(
+            artifact_path,
+            target,
+            publish_arguments,
+            environment,
+        )
+        .map_err(|e| WorkflowError::Other(format!("Publish failed: {}", e)))?;
 
         tracing::info!(
             "[fastforgedev/actions/publish] Publish completed: {}",
@@ -843,16 +906,22 @@ mod tests {
     fn builtin_action_ids_match_github_actions_names() {
         let mut registry = ActionRegistry::new();
         registry.register(Box::new(FastforgeSetupAction));
+        registry.register(Box::new(FastforgeSigningAction));
         registry.register(Box::new(FastforgePackageAction));
         registry.register(Box::new(FastforgePublishAction));
+        registry.register(Box::new(FastforgeStoreReleaseAction));
 
         for uses in [
             "fastforgedev/actions/setup",
             "fastforgedev/actions/setup@main",
+            "fastforgedev/actions/signing",
+            "fastforgedev/actions/signing@main",
             "fastforgedev/actions/package",
             "fastforgedev/actions/package@main",
             "fastforgedev/actions/publish",
             "fastforgedev/actions/publish@v1",
+            "fastforgedev/actions/store-release",
+            "fastforgedev/actions/store-release@main",
         ] {
             assert!(
                 registry.has_action(registry_name(uses)),
@@ -862,5 +931,145 @@ mod tests {
 
         assert!(!registry.has_action(registry_name("fastforge/package")));
         assert!(!registry.has_action(registry_name("fastforge/publish")));
+    }
+
+    #[tokio::test]
+    async fn end_to_end_workflow_injects_secrets_runs_signing_and_masks_logs() {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::STANDARD;
+
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().to_path_buf();
+        std::fs::create_dir_all(workspace.join("android")).unwrap();
+
+        let fake_jks = b"\xfe\xed\xfe\xedworkflow-secret-jks";
+        let ks_b64 = STANDARD.encode(fake_jks);
+        let secret_pass = "SuperSecret#Pass=2026!";
+
+        let secrets_file = workspace.join(".secrets");
+        std::fs::write(
+            &secrets_file,
+            format!(
+                "ANDROID_KEYSTORE_BASE64={ks_b64}\n\
+                 ANDROID_STORE_PASSWORD=\"{secret_pass}\"\n\
+                 ANDROID_KEY_ALIAS=upload\n"
+            ),
+        )
+        .unwrap();
+
+        let wf_yaml = r#"
+name: Signing with secrets
+on: workflow_dispatch
+jobs:
+  release:
+    if: ${{ secrets.ANDROID_STORE_PASSWORD != '' }}
+    env:
+      ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+    steps:
+      - name: Configure Android signing
+        id: sign
+        uses: fastforgedev/actions/signing@main
+        with:
+          platform: android
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+      - name: Cleanup Android signing
+        uses: fastforgedev/actions/signing@main
+        with:
+          platform: android
+          action: clean
+"#;
+
+        let mut workflow = WorkflowParser::parse_yaml(wf_yaml, None).unwrap();
+        let mut secrets = WorkflowSecrets::new();
+        secrets.load_file(&secrets_file).unwrap();
+        inject_secrets_into_workflow(&mut workflow, &secrets);
+
+        // Capture all reporter events to verify masking.
+        struct CapturingReporter {
+            masker: SecretMasker,
+            lines: Mutex<Vec<String>>,
+        }
+        #[async_trait]
+        impl Reporter for CapturingReporter {
+            async fn emit(&self, event: LogEvent) {
+                let mut lines = self.lines.lock().await;
+                match event {
+                    LogEvent::ActionInput { name, value } => {
+                        lines.push(format!("{name}={}", self.masker.mask(&value)));
+                    }
+                    LogEvent::CommandOutput { line, .. } => {
+                        lines.push(self.masker.mask(&line));
+                    }
+                    LogEvent::ActionError { message } => {
+                        lines.push(self.masker.mask(&message));
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let capturing = Arc::new(CapturingReporter {
+            masker: SecretMasker::from_secrets(&secrets),
+            lines: Mutex::new(Vec::new()),
+        });
+        let mut engine = Engine::with_actions_and_reporter(
+            workspace.clone(),
+            ActionRegistry::new(),
+            capturing.clone(),
+        );
+        engine.register_action(Box::new(FastforgeSigningAction));
+
+        let result = engine
+            .run_workflow(&workflow, "workflow_dispatch", HashMap::new())
+            .await
+            .unwrap();
+        assert!(
+            result.success,
+            "signing workflow with secrets should succeed"
+        );
+
+        // Cleanup step must have removed both generated files.
+        assert!(!workspace.join("android/key.properties").exists());
+        assert!(!workspace.join("android/upload-keystore.jks").exists());
+
+        // Captured logs must never contain the raw secret payload.
+        let captured = capturing.lines.lock().await.join("\n");
+        assert!(!captured.contains(&ks_b64));
+        assert!(!captured.contains(secret_pass));
+        assert!(captured.contains("***"));
+    }
+
+    #[tokio::test]
+    async fn publish_action_receives_workflow_env_vars() {
+        // Verify merge_action_env forwards workflow env vars (including injected
+        // secret assignments) while stripping internal __FASTFORGE_SECRET_* keys
+        // and letting process env take precedence.
+        let ctx = ActionContext {
+            inputs: HashMap::new(),
+            env: HashMap::from([
+                (
+                    "FASTFORGE_WORKFLOW_TEST_TOKEN".to_string(),
+                    "from-workflow".to_string(),
+                ),
+                (
+                    "__FASTFORGE_SECRET_API_KEY".to_string(),
+                    "internal-must-strip".to_string(),
+                ),
+            ]),
+            workspace: PathBuf::from("."),
+            working_directory: None,
+            temp_dir: PathBuf::from("."),
+            context: minact_core::Context::default(),
+        };
+
+        let merged = merge_action_env(&ctx);
+        assert_eq!(
+            merged
+                .get("FASTFORGE_WORKFLOW_TEST_TOKEN")
+                .map(String::as_str),
+            Some("from-workflow")
+        );
+        assert!(!merged.contains_key("__FASTFORGE_SECRET_API_KEY"));
     }
 }
