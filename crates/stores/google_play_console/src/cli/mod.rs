@@ -36,6 +36,7 @@ pub enum GooglePlayConsoleCommand {
 }
 
 pub async fn execute(root: &GooglePlayConsoleArgs) -> Result<()> {
+    crate::output::configure_output(root.global.verbose, root.global.debug, root.global.no_color);
     match &root.command {
         GooglePlayConsoleCommand::App(args) => commands::app::execute(args, &root.global).await,
         GooglePlayConsoleCommand::Edit(args) => commands::edit::execute(args, &root.global).await,
@@ -50,7 +51,7 @@ pub async fn execute(root: &GooglePlayConsoleArgs) -> Result<()> {
     }
 }
 
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct GlobalArgs {
     #[arg(long = "json", value_name = "FIELDS", global = true)]
     pub json: Option<String>,
@@ -62,4 +63,10 @@ pub struct GlobalArgs {
     pub debug: bool,
     #[arg(long = "no-color", default_value_t = false, global = true)]
     pub no_color: bool,
+}
+
+impl GlobalArgs {
+    pub fn is_verbose(&self) -> bool {
+        self.verbose || self.debug
+    }
 }

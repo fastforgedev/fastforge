@@ -4,7 +4,7 @@
 
 `fastforge appgallery` 直接调用 AppGallery Connect Publishing API。生成的客户端覆盖应用查询与元数据、软件包查询、上传准备和提交审核。
 
-CLI 提供 `app`、`package`、`release` 和 `api` 子命令，全局选项为 `--json <FIELDS>`、`--verbose`、`--debug` 和 `--no-color`。上传软件包由 `fastforge publish --target appgallery` 负责；AppGallery 不参与 [catalog 同步](catalog.md)。
+CLI 提供 `app`、`package`、`release`、`catalog` 和 `api` 子命令，全局选项为 `--json <FIELDS>`、`--verbose`、`--debug` 和 `--no-color`。AppGallery 也已接入[统一 catalog 同步](catalog.md)。
 
 ## 认证
 
@@ -41,10 +41,23 @@ fastforge appgallery app view <app-id> --lang zh-CN --json appInfo,languages
 ```bash
 fastforge appgallery package list <app-id>
 fastforge appgallery package status <app-id> <package-id>
+fastforge appgallery package upload dist/app-release.aab --app-id <app-id> --wait --timeout 30m
 ```
 
 - `package list` 支持 `--offset`（默认 `0`）和 `--limit`（默认 `10`，范围 1–100），显示每个软件包的文件名、版本、version code、软件包 ID 和大小。
 - `package status` 接受一个或多个软件包 ID，显示 AAB 编译状态与失败原因。
+- `package upload` 会申请 OBS 上传地址、上传 APK/AAB 文件并提交软件包信息（`--release-type` 默认 `1`，`--release-phase` 默认 `0`）；传入 `--wait` 时会轮询编译状态直至成功、失败或达到 `--timeout`（默认 `30m`）。
+
+## Catalog 同步
+
+```bash
+fastforge appgallery catalog pull --app <app-id> --output .fastforge/stores/appgallery
+fastforge appgallery catalog push --app <app-id> --input .fastforge/stores/appgallery --dry-run
+fastforge appgallery catalog push --app <app-id> --input .fastforge/stores/appgallery
+```
+
+- 将 `app.yaml`、`languages/<lang>.yaml` 以及可下载图片通过临时目录原子拉取至 `<output>/<app-id>/`。
+- `push --dry-run` 会将本地 YAML 与远端 AppGallery 状态对比并输出字段级 diff，不执行任何写入；完整目录结构见[统一 Catalog](catalog.md)。
 
 ## 提交审核
 

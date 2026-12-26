@@ -4,7 +4,7 @@ English | [简体中文](../../zh-Hans/stores/appgallery.md)
 
 `fastforge appgallery` calls the AppGallery Connect Publishing API directly. The generated client covers app lookup and metadata, package queries, upload preparation, and release submission.
 
-The CLI provides `app`, `package`, `release`, and `api` subcommands. Global options are `--json <FIELDS>`, `--verbose`, `--debug`, and `--no-color`. Uploading a package is handled by `fastforge publish --target appgallery`, and AppGallery is not part of [catalog synchronization](catalog.md).
+The CLI provides `app`, `package`, `release`, `catalog`, and `api` subcommands. Global options are `--json <FIELDS>`, `--verbose`, `--debug`, and `--no-color`. AppGallery is also integrated into [unified catalog synchronization](catalog.md).
 
 ## Authentication
 
@@ -41,10 +41,23 @@ fastforge appgallery app view <app-id> --lang en-US --json appInfo,languages
 ```bash
 fastforge appgallery package list <app-id>
 fastforge appgallery package status <app-id> <package-id>
+fastforge appgallery package upload dist/app-release.aab --app-id <app-id> --wait --timeout 30m
 ```
 
 - `package list` accepts `--offset` (default `0`) and `--limit` (default `10`, range 1–100), and shows each package's file name, version, version code, package ID, and size.
 - `package status` accepts one or more package IDs and shows the AAB compilation status and failure reason.
+- `package upload` requests an OBS upload URL, uploads the APK or AAB file, registers it with AppGallery Connect (`--release-type` default `1`, `--release-phase` default `0`), and when `--wait` is passed, polls package compilation status until it succeeds, fails, or hits `--timeout` (default `30m`).
+
+## Catalog Synchronization
+
+```bash
+fastforge appgallery catalog pull --app <app-id> --output .fastforge/stores/appgallery
+fastforge appgallery catalog push --app <app-id> --input .fastforge/stores/appgallery --dry-run
+fastforge appgallery catalog push --app <app-id> --input .fastforge/stores/appgallery
+```
+
+- Pulls `app.yaml`, `languages/<lang>.yaml`, and downloadable images atomically into `<output>/<app-id>/`.
+- `push --dry-run` compares local YAML against remote AppGallery state and prints field-level diffs without mutating the store. See [Unified Catalog](catalog.md) for the full directory layout.
 
 ## Submit for Review
 

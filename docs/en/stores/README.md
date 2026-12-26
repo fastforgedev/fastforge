@@ -12,7 +12,7 @@ Store commands have a different responsibility from the general `publish` comman
 | `fastforge appgallery` | Huawei apps, packages, and releases       | [AppGallery Connect](appgallery.md) |
 | `fastforge googleplay` | Google Play edits, AABs, and tracks       | [Google Play](googleplay.md)     |
 | `fastforge msstore`    | Microsoft Store submissions, flights, and rollouts | [Microsoft Store](msstore.md) |
-| `fastforge store`      | List configured apps; App Store, Google Play, and Microsoft Store catalogs | [Unified Catalog](catalog.md)    |
+| `fastforge store`      | List configured apps; App Store, AppGallery, Google Play, and Microsoft Store catalogs | [Unified Catalog](catalog.md)    |
 
 ## Project Configuration
 
@@ -53,6 +53,6 @@ The `appstore`, `appgallery`, `googleplay`, and `msstore` commands support:
 - `--debug`
 - `--no-color`
 
-`--json` takes a comma-separated list of fields and prints the selected fields of typed query results as JSON (an unknown field fails and lists the available ones); raw `api`, `catalog`, and `appgallery release` commands ignore it. `--verbose`, `--debug`, and `--no-color` are accepted but currently have no effect.
+`--json` takes a comma-separated list of fields and prints the selected fields of typed query results as JSON (an unknown field fails and lists the available ones); raw `api`, `catalog`, and `appgallery release` commands ignore it. `--verbose` logs request and workflow diagnostics to stderr, `--debug` adds detailed HTTP status and payload diagnostics, and `--no-color` disables ANSI styling in table output (the `NO_COLOR` environment variable is also respected).
 
-`appstore` and `googleplay` also accept `--limit <LIMIT>`. In `appstore` it is passed to `app list`, `build list`, `version list`, `submission list`, and `submission items`; in `googleplay` it currently has no effect. For `appgallery`, only `package list` has its own `--limit` and `--offset`. `appstore` accepts `--paginate`, but it currently has no effect.
+`appstore` and `googleplay` also accept `--limit <LIMIT>`. In `appstore` it is passed to `app list`, `build list`, `version list`, `submission list`, and `submission items`; in `googleplay` it caps list output such as `track list`. For `appgallery`, `package list` has its own `--limit` and `--offset`. In `appstore`, `--paginate` follows `links.next` across pages in `app list`, `build list`, `version list`, `submission list`, `submission items`, `testflight`, and `api get`.

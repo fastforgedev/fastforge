@@ -1,7 +1,52 @@
 use anyhow::{Result, anyhow};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::io::IsTerminal;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use unicode_width::UnicodeWidthStr;
+
+static VERBOSITY: AtomicU8 = AtomicU8::new(0);
+static NO_COLOR: AtomicBool = AtomicBool::new(false);
+
+pub fn configure_output(verbose: bool, debug: bool, no_color: bool) {
+    let level = if debug {
+        2
+    } else if verbose {
+        1
+    } else {
+        0
+    };
+    VERBOSITY.store(level, Ordering::Relaxed);
+    NO_COLOR.store(no_color, Ordering::Relaxed);
+}
+
+pub fn is_verbose() -> bool {
+    VERBOSITY.load(Ordering::Relaxed) >= 1
+}
+
+pub fn is_debug() -> bool {
+    VERBOSITY.load(Ordering::Relaxed) >= 2
+}
+
+pub fn is_no_color() -> bool {
+    NO_COLOR.load(Ordering::Relaxed)
+}
+
+pub fn log_verbose(message: &str) {
+    if is_verbose() {
+        eprintln!("[verbose] {message}");
+    }
+}
+
+pub fn log_debug(message: &str) {
+    if is_debug() {
+        eprintln!("[debug] {message}");
+    }
+}
+
+fn use_color() -> bool {
+    !is_no_color() && std::env::var_os("NO_COLOR").is_none() && std::io::stdout().is_terminal()
+}
 
 pub fn print_json<T: Serialize>(value: &T, fields: Option<&str>) -> Result<()> {
     let value = serde_json::to_value(value)?;
@@ -49,6 +94,10 @@ fn select_object_fields(value: Value, fields: &[&str]) -> Result<Value> {
 }
 
 pub fn print_table(headers: &[&str], rows: &[Vec<String>]) {
+    print!("{}", render_table(headers, rows, use_color()));
+}
+
+pub fn render_table(headers: &[&str], rows: &[Vec<String>], color: bool) -> String {
     let mut widths: Vec<usize> = headers.iter().map(|header| header.width()).collect();
     for row in rows {
         for (index, cell) in row.iter().enumerate() {
@@ -58,25 +107,72 @@ pub fn print_table(headers: &[&str], rows: &[Vec<String>]) {
         }
     }
 
-    print_row(
-        headers.iter().map(|value| (*value).to_string()).collect(),
+    let mut out = String::new();
+    write_row(
+        &mut out,
+        &headers
+            .iter()
+            .map(|value| (*value).to_string())
+            .collect::<Vec<_>>(),
         &widths,
+        color,
     );
     for row in rows {
-        print_row(row.clone(), &widths);
+        write_row(&mut out, row, &widths, false);
     }
+    out
 }
 
-fn print_row(row: Vec<String>, widths: &[usize]) {
+fn write_row(out: &mut String, row: &[String], widths: &[usize], bold: bool) {
     for (index, cell) in row.iter().enumerate() {
         let width = widths.get(index).copied().unwrap_or(cell.width());
+        let formatted = if bold {
+            format!("\x1b[1m{cell}\x1b[0m")
+        } else {
+            cell.clone()
+        };
         if index + 1 == row.len() {
-            print!("{cell}");
+            out.push_str(&formatted);
         } else {
             let visual_width = cell.width();
             let padding = width.saturating_sub(visual_width);
-            print!("{cell}{}  ", " ".repeat(padding));
+            out.push_str(&formatted);
+            out.push_str(&" ".repeat(padding + 2));
         }
     }
-    println!();
+    out.push('\n');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_table_respects_color_toggle() {
+        let rows = vec![vec!["1".into(), "Demo".into()]];
+        let colored = render_table(&["ID", "NAME"], &rows, true);
+        let plain = render_table(&["ID", "NAME"], &rows, false);
+
+        assert!(colored.contains("\x1b[1mID\x1b[0m"));
+        assert!(!plain.contains("\x1b["));
+        assert!(plain.contains("ID  NAME\n1   Demo\n"));
+    }
+
+    #[test]
+    fn configure_output_updates_verbosity_and_color_flags() {
+        configure_output(true, false, true);
+        assert!(is_verbose());
+        assert!(!is_debug());
+        assert!(is_no_color());
+
+        configure_output(false, true, false);
+        assert!(is_verbose());
+        assert!(is_debug());
+        assert!(!is_no_color());
+
+        configure_output(false, false, false);
+        assert!(!is_verbose());
+        assert!(!is_debug());
+        assert!(!is_no_color());
+    }
 }

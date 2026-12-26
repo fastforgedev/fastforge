@@ -36,6 +36,7 @@ pub enum MicrosoftStoreCommand {
 }
 
 pub async fn execute(root: &MicrosoftStoreArgs) -> Result<()> {
+    crate::output::configure_output(root.global.verbose, root.global.debug, root.global.no_color);
     match &root.command {
         MicrosoftStoreCommand::App(args) => commands::app::execute(args, &root.global).await,
         MicrosoftStoreCommand::Submission(args) => {

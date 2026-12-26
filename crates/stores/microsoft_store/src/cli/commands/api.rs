@@ -69,14 +69,14 @@ async fn send_without_body(
 ) -> Result<()> {
     validate_path(&args.path)?;
     let url = context.api_url(&args.path);
-    if global.debug {
+    if global.is_verbose() {
         eprintln!("{method} {url}");
     }
     let mut request = context.http.request(method, url);
     for (key, value) in parse_query(&args.query)? {
         request = request.query(&[(key, value)]);
     }
-    print_response(request.send().await?).await
+    print_response(request.send().await?, global).await
 }
 
 async fn send_with_body(
@@ -87,7 +87,7 @@ async fn send_with_body(
 ) -> Result<()> {
     validate_path(&args.path)?;
     let url = context.api_url(&args.path);
-    if global.debug {
+    if global.is_verbose() {
         eprintln!("{method} {url}");
     }
     let mut request = context.http.request(method, url);
@@ -101,12 +101,15 @@ async fn send_with_body(
             .with_context(|| format!("failed to parse input JSON file: {input}"))?;
         request = request.json(&body);
     }
-    print_response(request.send().await?).await
+    print_response(request.send().await?, global).await
 }
 
-async fn print_response(response: reqwest::Response) -> Result<()> {
+async fn print_response(response: reqwest::Response, global: &GlobalArgs) -> Result<()> {
     let status = response.status();
     let text = response.text().await?;
+    if global.debug {
+        eprintln!("status={status} bytes={}", text.len());
+    }
     if !status.is_success() {
         return Err(anyhow!(
             "Microsoft Store API request failed: {status}\n{text}"

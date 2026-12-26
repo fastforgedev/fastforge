@@ -82,7 +82,7 @@ async fn list(
     global: &GlobalArgs,
 ) -> Result<()> {
     let app = resolve_app(ctx, &args.app).await?;
-    let versions = list_versions(ctx, &app.id, global.limit).await?;
+    let versions = list_versions_paginated(ctx, &app.id, global.limit, global.paginate).await?;
     print_versions(versions, global)
 }
 
@@ -144,21 +144,24 @@ pub async fn list_versions(
     app_id: &str,
     limit: Option<i64>,
 ) -> Result<Vec<VersionRow>> {
-    let mut request = ctx
-        .http
-        .get(ctx.url(&format!("/v1/apps/{app_id}/appStoreVersions")))
-        .query(&[("sort", "-createdDate")]);
+    list_versions_paginated(ctx, app_id, limit, false).await
+}
+
+pub async fn list_versions_paginated(
+    ctx: &AppStoreConnectContext,
+    app_id: &str,
+    limit: Option<i64>,
+    paginate: bool,
+) -> Result<Vec<VersionRow>> {
+    let url = ctx.url(&format!("/v1/apps/{app_id}/appStoreVersions"));
+    crate::output::log_debug(&format!("GET {url} (paginate={paginate})"));
+    let mut request = ctx.http.get(url).query(&[("sort", "-createdDate")]);
     if let Some(limit) = limit {
         request = request.query(&[("limit", limit)]);
     }
     let response: Value = request.send().await?.error_for_status()?.json().await?;
-    response
-        .get("data")
-        .and_then(Value::as_array)
-        .unwrap_or(&Vec::new())
-        .iter()
-        .map(version_row)
-        .collect()
+    let items = super::collect_json_pages(ctx, response, paginate).await?;
+    items.iter().map(version_row).collect()
 }
 
 pub async fn resolve_version(
