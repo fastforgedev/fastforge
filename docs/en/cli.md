@@ -390,6 +390,24 @@ fastforge studio ./my-app --port 7391
 fastforge studio --no-open --web-url http://localhost:5173
 ```
 
+## `mcp`
+
+```text
+fastforge mcp [OPTIONS]
+```
+
+Starts the built-in Model Context Protocol (MCP) server over stdio JSON-RPC 2.0 so AI coding agents can call Fastforge with typed schemas and structured outputs. See [MCP Server](mcp.md) for the full tool and resource reference.
+
+| Option | Description |
+| --- | --- |
+| `--transport <stdio>` | Transport protocol (default: `stdio`) |
+| `-C, --workspace <DIR>` | Workspace / project root directory (default: current directory) |
+| `--read-only` | Strictly read-only mode: disables `build`, `package`, `workflow_run`, and `publish` |
+| `--allow-publish` | Explicitly enable `fastforge_publish` (disabled by default; conflicts with `--read-only`) |
+| `--allow-outside-workspace` | Permit path arguments outside `--workspace` |
+| `--allow-tools <NAME,...>` | Comma-separated allowlist of MCP tool names to expose |
+| `--print-config` | Print a ready-to-paste `mcpServers` JSON snippet and exit |
+
 ## `version-check`
 
 ```text

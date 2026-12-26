@@ -88,6 +88,24 @@ pub async fn execute(args: &AnalyzeArgs) -> Result<()> {
     Ok(())
 }
 
+/// Runs the analyzer over `paths` and returns the JSON payload without printing
+/// to stdout (used by the built-in MCP server).
+pub(crate) fn analyze_paths_json(paths: &[String]) -> Result<Value> {
+    let artifacts = discover(paths)?;
+    if artifacts.is_empty() {
+        return Err(anyhow!(
+            "No supported packages found. Supported formats: {}",
+            SUPPORTED_EXTENSIONS
+                .iter()
+                .map(|extension| format!(".{}", extension))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    let analyses = analyze_all(&artifacts)?;
+    Ok(json_payload(&artifacts, &analyses))
+}
+
 /// Falls back to the format implied by the output file's extension, so
 /// `--output report.html` does the obvious thing.
 fn resolve_format(args: &AnalyzeArgs) -> ReportFormat {

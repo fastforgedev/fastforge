@@ -17,6 +17,7 @@
 - [发布](publishing.md)：发布目标、参数和凭证
 - [产物存储](artifacts.md)：通过 S3 兼容存储与 GitHub Actions 上传和下载构建产物
 - [本地工作流](workflows.md)：发现、校验和运行 `.fastforge/workflows`
+- [MCP Server](mcp.md)：内置 Model Context Protocol 服务，供 AI Agent 安全调用
 - [CLI 参考](cli.md)：顶层命令及参数速查
 
 ### 构建器
@@ -55,6 +56,7 @@
 | 产物发布            | [发布器总览](publishers/README.md)             |
 | S3 产物存储         | [产物存储](artifacts.md)                       |
 | 本地工作流          | [本地工作流](workflows.md)                     |
+| AI Agent MCP 服务   | [MCP Server](mcp.md)                           |
 | App Store Connect   | [App Store](stores/appstore.md)                |
 | AppGallery Connect  | [AppGallery](stores/appgallery.md)             |
 | Google Play Console | [Google Play](stores/googleplay.md)            |
