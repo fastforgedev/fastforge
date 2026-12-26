@@ -126,9 +126,122 @@ pub struct PackageArgs {
     /// notarytool`. Credentials come from the environment.
     #[arg(long = "notarize")]
     pub notarize: bool,
+
+    /// Execute packaging on a remote build host (registered host name/label from
+    /// `~/.fastforge/hosts.yaml`, `ssh://user@host[:port]`, `docker://<image>`, or `local`)
+    /// and pull produced artifacts back into `--output`.
+    #[arg(long = "host", value_name = "HOST")]
+    pub host: Option<String>,
+
+    /// Path to a custom `hosts.yaml` file used to resolve `--host`.
+    #[arg(long = "hosts", value_name = "PATH")]
+    pub hosts: Option<PathBuf>,
 }
 
 impl PackageArgs {
+    /// Builds the remote `fastforge package ...` argv (omitting `--host`/`--hosts`
+    /// to prevent recursion and passing resolved `--platform` when known and `--output`).
+    pub fn to_remote_argv(
+        &self,
+        resolved_platform: Option<&str>,
+        resolved_output: &str,
+    ) -> Vec<String> {
+        let mut argv = vec![
+            "fastforge".to_string(),
+            "--no-version-check".to_string(),
+            "package".to_string(),
+        ];
+        if let Some(platform) = resolved_platform {
+            argv.push("--platform".to_string());
+            argv.push(platform.to_string());
+        }
+        argv.push("--output".to_string());
+        argv.push(resolved_output.to_string());
+        if let Some(targets) = &self.targets {
+            argv.push("--targets".to_string());
+            argv.push(targets.clone());
+        }
+        if let Some(channel) = &self.channel {
+            argv.push("--channel".to_string());
+            argv.push(channel.clone());
+        }
+        if let Some(name) = &self.artifact_name {
+            argv.push("--artifact-name".to_string());
+            argv.push(name.clone());
+        }
+        if self.skip_clean {
+            argv.push("--skip-clean".to_string());
+        } else if self.no_skip_clean {
+            argv.push("--no-skip-clean".to_string());
+        }
+        if self.skip_build {
+            argv.push("--skip-build".to_string());
+        }
+        if let Some(dir) = &self.input_dir {
+            argv.push("--input-dir".to_string());
+            argv.push(dir.to_string_lossy().into_owned());
+        }
+        if let Some(name) = &self.app_name {
+            argv.push("--app-name".to_string());
+            argv.push(name.clone());
+        }
+        if let Some(bin) = &self.app_binary {
+            argv.push("--app-binary".to_string());
+            argv.push(bin.clone());
+        }
+        if let Some(ver) = &self.app_version {
+            argv.push("--app-version".to_string());
+            argv.push(ver.clone());
+        }
+        if let Some(args) = &self.flutter_build_args {
+            argv.push("--flutter-build-args".to_string());
+            argv.push(args.clone());
+        }
+        if let Some(t) = &self.build_target {
+            argv.push("--build-target".to_string());
+            argv.push(t.clone());
+        }
+        if let Some(f) = &self.build_flavor {
+            argv.push("--build-flavor".to_string());
+            argv.push(f.clone());
+        }
+        if let Some(tp) = &self.build_target_platform {
+            argv.push("--build-target-platform".to_string());
+            argv.push(tp.clone());
+        }
+        if let Some(plist) = &self.build_export_options_plist {
+            argv.push("--build-export-options-plist".to_string());
+            argv.push(plist.clone());
+        }
+        for define in &self.build_dart_define {
+            argv.push("--build-dart-define".to_string());
+            argv.push(define.clone());
+        }
+        if let Some(bn) = &self.build_name {
+            argv.push("--build-name".to_string());
+            argv.push(bn.clone());
+        }
+        if let Some(bnum) = &self.build_number {
+            argv.push("--build-number".to_string());
+            argv.push(bnum.clone());
+        }
+        for setting in &self.build_setting {
+            argv.push("--build-setting".to_string());
+            argv.push(setting.clone());
+        }
+        if let Some(pre) = &self.hook_pre {
+            argv.push("--hook-pre".to_string());
+            argv.push(pre.clone());
+        }
+        if let Some(post) = &self.hook_post {
+            argv.push("--hook-post".to_string());
+            argv.push(post.clone());
+        }
+        if self.notarize {
+            argv.push("--notarize".to_string());
+        }
+        argv
+    }
     /// Builds the `flutter build` argument map, mirroring Dart's
     /// `CommandPackage._generateBuildArgs`.
     fn build_arguments(&self) -> Map<String, Value> {
@@ -258,6 +371,80 @@ pub async fn execute(args: &PackageArgs) -> Result<()> {
         return Err(anyhow!("At least one 'target' must be specified!"));
     }
     let target_refs: Vec<&str> = targets.iter().map(String::as_str).collect();
+    let options = DistributeOptions::load()?;
+    let output = resolve_output(args.output.as_deref(), &options);
+
+    // Delegate transparently to a remote SSH or Docker host when `--host` is set.
+    if let Some(host_ref) = args.host.as_deref() {
+        let workspace = std::env::current_dir()?;
+        let excludes = super::workflow_runners::default_excludes_for_output(Some(&output));
+        let resolved_host = super::workflow_runners::resolve_cli_host_spec(
+            host_ref,
+            &workspace,
+            args.hosts.as_deref(),
+            &excludes,
+        )?;
+        if !resolved_host.spec.is_local() {
+            let remote_platform: Option<String> = match args.platform.as_deref() {
+                Some(p) => Some(p.to_string()),
+                None => super::platform_infer::infer_platform_in(
+                    &target_refs,
+                    &workspace,
+                    resolved_host.platform,
+                )
+                .ok()
+                .map(|p| p.as_str().to_string()),
+            };
+            if args.notarize && remote_platform.as_deref().is_some_and(|p| p != "macos") {
+                return Err(anyhow!(
+                    "--notarize only applies to macOS (dmg, pkg, zip and tar.gz targets)"
+                ));
+            }
+            println!(
+                "{}",
+                bright_green(&format!(
+                    "Packaging on remote host [{}] (targets={})...",
+                    resolved_host.display,
+                    targets.join(",")
+                ))
+            );
+            let mut remote_env = options.variables.clone().unwrap_or_default();
+            if args.notarize {
+                remote_env.insert(NOTARIZE_ENV.to_string(), "true".to_string());
+            }
+            let output_path = if Path::new(&output).is_absolute() {
+                PathBuf::from(&output)
+            } else {
+                workspace.join(&output)
+            };
+            let argv = args.to_remote_argv(remote_platform.as_deref(), &output);
+            let pulled = super::workflow_runners::run_remote_cli_command(
+                &resolved_host,
+                &workspace,
+                argv,
+                remote_env,
+                Some(&output_path),
+            )
+            .await?;
+
+            if !pulled.is_empty() {
+                println!(
+                    "{}",
+                    bright_green(&format!(
+                        "Pulled {} artifact(s) from [{}]:",
+                        pulled.len(),
+                        resolved_host.display
+                    ))
+                );
+                for path in &pulled {
+                    let display = path.strip_prefix(&workspace).unwrap_or(path);
+                    println!("  {}", display.display());
+                }
+            }
+            return Ok(());
+        }
+    }
+
     let platform = match args.platform.as_deref() {
         Some(platform) => platform.to_string(),
         None => super::platform_infer::infer_platform(&target_refs)?
@@ -281,12 +468,6 @@ pub async fn execute(args: &PackageArgs) -> Result<()> {
         if map.is_empty() { None } else { Some(map) }
     };
 
-    // Like Dart, `package` honours `distribute_options.yaml`: its `output`
-    // directory and its `variables` (layered over the environment). An explicit
-    // `--output` wins over the file, so a workflow can drive the output
-    // directory without one.
-    let options = DistributeOptions::load()?;
-    let output = resolve_output(args.output.as_deref(), &options);
     let mut variables = global_variables(&options);
     if args.notarize {
         variables.insert(NOTARIZE_ENV.to_string(), "true".to_string());
@@ -2856,5 +3037,64 @@ mod tests {
             Platform::Android,
             gradle_dir.path()
         ));
+    }
+
+    #[test]
+    fn package_remote_argv_strips_host_flags_and_preserves_package_options() {
+        use clap::Parser;
+
+        #[derive(Parser)]
+        struct TestCli {
+            #[command(flatten)]
+            args: PackageArgs,
+        }
+
+        let parsed = TestCli::try_parse_from([
+            "package",
+            "--targets",
+            "exe,msix",
+            "--output",
+            "out/",
+            "--channel",
+            "beta",
+            "--skip-clean",
+            "--build-flavor",
+            "prod",
+            "--build-dart-define",
+            "API=https://example.com",
+            "--build-name",
+            "2.0.0",
+            "--build-number",
+            "42",
+            "--hook-post",
+            "echo done",
+            "--host",
+            "win-box",
+            "--hosts",
+            "custom-hosts.yaml",
+        ])
+        .unwrap();
+
+        let argv = parsed.args.to_remote_argv(Some("windows"), "out/");
+        assert_eq!(argv[0], "fastforge");
+        assert!(argv.windows(2).any(|w| w == ["--platform", "windows"]));
+        assert!(argv.windows(2).any(|w| w == ["--targets", "exe,msix"]));
+        assert!(argv.windows(2).any(|w| w == ["--output", "out/"]));
+        assert!(argv.windows(2).any(|w| w == ["--channel", "beta"]));
+        assert!(argv.contains(&"--skip-clean".to_string()));
+        assert!(argv.windows(2).any(|w| w == ["--build-flavor", "prod"]));
+        assert!(
+            argv.windows(2)
+                .any(|w| w == ["--build-dart-define", "API=https://example.com"])
+        );
+        assert!(argv.windows(2).any(|w| w == ["--build-name", "2.0.0"]));
+        assert!(argv.windows(2).any(|w| w == ["--build-number", "42"]));
+        assert!(argv.windows(2).any(|w| w == ["--hook-post", "echo done"]));
+        assert!(!argv.contains(&"--host".to_string()));
+        assert!(!argv.contains(&"--hosts".to_string()));
+
+        // Omitting platform lets the remote host infer its own platform.
+        let inferred_argv = parsed.args.to_remote_argv(None, "dist/");
+        assert!(!inferred_argv.contains(&"--platform".to_string()));
     }
 }

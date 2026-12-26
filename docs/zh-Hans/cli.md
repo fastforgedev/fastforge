@@ -128,6 +128,8 @@ fastforge build [OPTIONS]
 | `--build-split-debug-info <PATH>`     | 调试符号输出目录           |
 | `--build-tree-shake-icons`            | 开启 icon tree shaking     |
 | `--build-profile`                     | 使用 profile 模式          |
+| `--host <HOST>`                       | 在远程构建机上执行构建（支持 `hosts.yaml` 主机名/标签、`ssh://user@host[:port]`、`docker://<image>` 或 `local`） |
+| `--hosts <PATH>`                      | 指定解析 `--host` 所用的自定义 `hosts.yaml` 路径 |
 
 当前 `build` 命令的适用范围和构建器状态见[构建](building.md)。
 
@@ -228,6 +230,8 @@ fastforge package [OPTIONS]
 | `--hook-pre <COMMAND>`                | 打包前 shell 命令                                                |
 | `--hook-post <COMMAND>`               | 打包后 shell 命令                                                |
 | `--notarize`                          | 公证并装订 macOS DMG、PKG 和 ZIP 产物                            |
+| `--host <HOST>`                       | 在远程构建机上执行打包并拉回产物（支持 `hosts.yaml` 主机名/标签、`ssh://user@host[:port]`、`docker://<image>` 或 `local`） |
+| `--hosts <PATH>`                      | 指定解析 `--host` 所用的自定义 `hosts.yaml` 路径                 |
 
 > [!WARNING]
 > `distribute_options.yaml` 已废弃。仅为向后兼容继续读取，不再增加新功能。`package` 请改用 `--output` 和环境变量，`release` 请改用[本地工作流](workflows.md)。

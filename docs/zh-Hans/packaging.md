@@ -58,6 +58,23 @@ fastforge package --platform macos --targets dmg,zip
 
 需要单独检查 Flutter Builder 的结果时，运行 `fastforge build`，详见[构建](building.md)。
 
+## 远程主机打包（`--host`）
+
+如需在当前开发机上直接驱动其他操作系统的机器构建并拉回产物（例如在 macOS 上构建 Windows 安装包或 Linux DEB），可通过 `--host` 指定由 [`fastforge host add`](hosts.md) 注册的主机名、runner 标签，或直接传入 `ssh://user@host[:port]` / `docker://<image>`：
+
+```bash
+# 在已注册的 Windows SSH 主机上打包 EXE 并拉回 dist/
+fastforge package --targets exe --host win-box
+
+# 在 Docker 镜像中打包 Linux DEB
+fastforge package --targets deb --host docker://ubuntu:24.04
+
+# 临时指定 SSH 地址，无需预先注册到 ~/.fastforge/hosts.yaml
+fastforge package --platform windows --targets exe --host ci@192.168.1.30
+```
+
+Fastforge 会自动同步工作区代码（默认排除 `.git`、`target` 与 `build`，保留 `--output`），实时流式输出远程构建日志，并在完成后将产物拉回本地 `--output` 目录。`fastforge build --host <HOST>` 同样支持远程构建并同步回 `build/` 产物。
+
 ## 打包已构建的桌面应用
 
 用项目的原生工具链构建应用，将可执行文件、运行库和资源放在同一目录。在项目根目录运行：
@@ -86,6 +103,8 @@ fastforge package --platform linux --targets deb --input-dir build/release \
 | `--flutter-build-args <ARG,...>`      | 其他构建参数，`flag` 或 `key=value`，以逗号分隔        |
 | `--hook-pre` / `--hook-post`          | 打包器执行前 / 后运行的 shell 命令                     |
 | `--notarize`                          | 公证 macOS DMG、PKG 和 ZIP，见 [macOS](packagers/macos.md#公证) |
+| `--host <HOST>`                       | 在远程构建机上透明打包并拉回产物（支持 `hosts.yaml` 主机名/标签、`ssh://user@host[:port]`、`docker://<image>` 或 `local`） |
+| `--hosts <PATH>`                      | 指定解析 `--host` 所用的自定义 `hosts.yaml` 路径       |
 
 没有专用参数的选项，例如 `profile`、`obfuscate`、`split-debug-info=<dir>` 或 `export-method=app-store`，可以通过 `--flutter-build-args` 传入。
 
