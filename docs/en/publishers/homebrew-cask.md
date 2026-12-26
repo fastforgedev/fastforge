@@ -99,6 +99,7 @@ All arguments can be passed with `--publish-arg KEY=VALUE`; common options also 
 | Argument              | Description                                                                                             |
 | --------------------- | ------------------------------------------------------------------------------------------------------- |
 | `tap`                 | GitHub Tap repository (`owner/homebrew-tap`, aliases: `tap-repo`, `repo`)                               |
+| `tap-token`           | Optional GitHub token override (alias: `github-token`; prefer `HOMEBREW_TAP_GITHUB_TOKEN` / `GITHUB_TOKEN`) |
 | `token`               | Cask token (`[a-z0-9@-]+`, aliases: `cask`, `cask-name`, `package`); defaults to slugified `name` or filename |
 | `version`             | Cask version; defaults to `--app-version` or `pubspec.yaml`                                             |
 | `download-url`        | Public artifact URL (aliases: `url`, `source-url`); required in single-artifact mode                    |

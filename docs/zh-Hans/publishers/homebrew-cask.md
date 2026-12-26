@@ -99,6 +99,7 @@ fastforge publish \
 | 参数                          | 说明                                                                                         |
 | ----------------------------- | -------------------------------------------------------------------------------------------- |
 | `tap`                         | GitHub Tap 仓库（`owner/homebrew-tap`，别名 `tap-repo`、`repo`）                             |
+| `tap-token`                   | 可选 GitHub Token 覆盖值（别名 `github-token`，推荐改用 `HOMEBREW_TAP_GITHUB_TOKEN` / `GITHUB_TOKEN`） |
 | `token`                       | Cask 标识（`[a-z0-9@-]+`，别名 `cask`、`cask-name`、`package`）；默认从 `name` 或文件名推导 |
 | `version`                     | Cask 版本号；默认取 `--app-version` 或 `pubspec.yaml`                                        |
 | `download-url`                | 产物公开下载地址（别名 `url`、`source-url`）；单产物模式必填                                 |

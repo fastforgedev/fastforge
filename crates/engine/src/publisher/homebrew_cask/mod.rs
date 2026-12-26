@@ -283,7 +283,7 @@ impl HomebrewCaskConfig {
             }
             let github_token = argument_or_env(
                 config,
-                &["token", "tap-token"],
+                &["tap-token", "github-token"],
                 &[ENV_TAP_GITHUB_TOKEN, ENV_GITHUB_TOKEN],
             )
             .map(|v| v.trim().to_string())
@@ -492,27 +492,23 @@ fn parse_cask_source(
             let arm_path = trimmed_arg(config, &["arm-path", "arm64-path"]).map(PathBuf::from);
             let intel_path =
                 trimmed_arg(config, &["intel-path", "x86_64-path", "x64-path"]).map(PathBuf::from);
+            let arm_has_explicit = arm_path.is_some()
+                || trimmed_arg(config, &["arm-sha256", "arm64-sha256"]).is_some();
+            let intel_has_explicit = intel_path.is_some()
+                || trimmed_arg(config, &["intel-sha256", "x86_64-sha256", "x64-sha256"]).is_some();
 
             let arm_sha256 = resolve_arch_sha256(
                 config,
                 &["arm-sha256", "arm64-sha256"],
                 arm_path.as_deref(),
-                if arm_path.is_none() && intel_path.is_some() {
-                    Some(primary_artifact)
-                } else {
-                    None
-                },
+                (!arm_has_explicit && intel_has_explicit).then_some(primary_artifact),
                 "arm",
             )?;
             let intel_sha256 = resolve_arch_sha256(
                 config,
                 &["intel-sha256", "x86_64-sha256", "x64-sha256"],
                 intel_path.as_deref(),
-                if intel_path.is_none() && arm_path.is_some() {
-                    Some(primary_artifact)
-                } else {
-                    None
-                },
+                (!intel_has_explicit && arm_has_explicit).then_some(primary_artifact),
                 "intel",
             )?;
 
@@ -1972,6 +1968,7 @@ end
     struct RecordedRequest {
         method: String,
         target: String,
+        authorization: Option<String>,
         body: String,
     }
 
@@ -1998,16 +1995,19 @@ end
                 let target = parts.next().unwrap_or("").to_string();
 
                 let mut content_length = 0usize;
+                let mut authorization = None;
                 loop {
                     let mut line = String::new();
                     reader.read_line(&mut line).unwrap();
                     if line == "\r\n" || line.is_empty() {
                         break;
                     }
-                    if let Some((k, v)) = line.split_once(':')
-                        && k.eq_ignore_ascii_case("content-length")
-                    {
-                        content_length = v.trim().parse().unwrap_or(0);
+                    if let Some((k, v)) = line.split_once(':') {
+                        if k.eq_ignore_ascii_case("content-length") {
+                            content_length = v.trim().parse().unwrap_or(0);
+                        } else if k.eq_ignore_ascii_case("authorization") {
+                            authorization = Some(v.trim().to_string());
+                        }
                     }
                 }
                 let mut req_body = vec![0u8; content_length];
@@ -2018,6 +2018,7 @@ end
                 recorded_clone.lock().unwrap().push(RecordedRequest {
                     method,
                     target,
+                    authorization,
                     body: String::from_utf8_lossy(&req_body).into_owned(),
                 });
 
@@ -2085,6 +2086,9 @@ end
 
         let reqs = recorded.lock().unwrap();
         assert_eq!(reqs.len(), 2);
+        for req in reqs.iter() {
+            assert_eq!(req.authorization.as_deref(), Some("Bearer secret-token"));
+        }
         assert_eq!(reqs[0].method, "GET");
         assert_eq!(
             reqs[0].target,
@@ -2153,6 +2157,9 @@ end
         assert!(result.success);
 
         let reqs = recorded.lock().unwrap();
+        for req in reqs.iter() {
+            assert_eq!(req.authorization.as_deref(), Some("Bearer secret-token"));
+        }
         let put_json: Value = serde_json::from_str(&reqs[1].body).unwrap();
         assert_eq!(put_json["sha"], "old-blob-sha");
 
@@ -2249,6 +2256,9 @@ end
 
         let reqs = recorded.lock().unwrap();
         assert_eq!(reqs.len(), 7);
+        for req in reqs.iter() {
+            assert_eq!(req.authorization.as_deref(), Some("Bearer secret-token"));
+        }
         assert_eq!(reqs[3].method, "POST");
         assert_eq!(reqs[3].target, "/repos/acme/homebrew-tap/git/refs");
         let ref_json: Value = serde_json::from_str(&reqs[3].body).unwrap();
@@ -2261,5 +2271,77 @@ end
         assert_eq!(pr_json["head"], "fastforge/cask-my-app-1.5.0");
         assert_eq!(pr_json["base"], "main");
         assert_eq!(pr_json["title"], "Update my-app to 1.5.0");
+    }
+
+    #[test]
+    fn dual_arch_falls_back_to_primary_path_when_opposite_side_uses_explicit_sha256() {
+        let dir = tempdir().unwrap();
+        let arm_dmg = dir.path().join("App-arm64.dmg");
+        std::fs::write(&arm_dmg, b"arm dmg payload").unwrap();
+        let arm_sha = sha256_file(&arm_dmg).unwrap();
+        let explicit_intel_sha = "a".repeat(64);
+
+        let cfg_arm_primary = make_config(
+            &arm_dmg,
+            Some("1.0.0"),
+            &[
+                ("token", "my-app"),
+                (
+                    "arm-url",
+                    "https://github.com/acme/my-app/releases/download/v1.0.0/App-arm64.dmg",
+                ),
+                (
+                    "intel-url",
+                    "https://github.com/acme/my-app/releases/download/v1.0.0/App-x86_64.dmg",
+                ),
+                ("intel-sha256", &explicit_intel_sha),
+                ("push", "false"),
+            ],
+            &[],
+        );
+        let parsed = HomebrewCaskConfig::parse(&cfg_arm_primary).unwrap();
+        assert_eq!(
+            parsed.cask.source,
+            CaskSource::DualArch {
+                arm_url: "https://github.com/acme/my-app/releases/download/v1.0.0/App-arm64.dmg"
+                    .to_string(),
+                arm_sha256: arm_sha.clone(),
+                intel_url: "https://github.com/acme/my-app/releases/download/v1.0.0/App-x86_64.dmg"
+                    .to_string(),
+                intel_sha256: explicit_intel_sha,
+            }
+        );
+
+        let explicit_arm_sha = "b".repeat(64);
+        let cfg_intel_primary = make_config(
+            &arm_dmg,
+            Some("1.0.0"),
+            &[
+                ("token", "my-app"),
+                (
+                    "arm-url",
+                    "https://github.com/acme/my-app/releases/download/v1.0.0/App-arm64.dmg",
+                ),
+                ("arm-sha256", &explicit_arm_sha),
+                (
+                    "intel-url",
+                    "https://github.com/acme/my-app/releases/download/v1.0.0/App-x86_64.dmg",
+                ),
+                ("push", "false"),
+            ],
+            &[],
+        );
+        let parsed2 = HomebrewCaskConfig::parse(&cfg_intel_primary).unwrap();
+        assert_eq!(
+            parsed2.cask.source,
+            CaskSource::DualArch {
+                arm_url: "https://github.com/acme/my-app/releases/download/v1.0.0/App-arm64.dmg"
+                    .to_string(),
+                arm_sha256: explicit_arm_sha,
+                intel_url: "https://github.com/acme/my-app/releases/download/v1.0.0/App-x86_64.dmg"
+                    .to_string(),
+                intel_sha256: arm_sha,
+            }
+        );
     }
 }
