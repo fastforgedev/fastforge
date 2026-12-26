@@ -295,6 +295,200 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - bearer_auth: []
+  /projects/{project_id}/artifacts:
+    get:
+      tags:
+      - Artifacts
+      operationId: list_project_artifacts
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Discovered dist/ artifacts and persisted analysis history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectArtifactsResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/artifacts/analyses/{analysis_id}:
+    get:
+      tags:
+      - Artifacts
+      operationId: get_artifact_analysis
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: analysis_id
+        in: path
+        description: Persisted analysis identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Detailed artifact analysis snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactAnalysisDetail'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or analysis not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+    delete:
+      tags:
+      - Artifacts
+      operationId: delete_artifact_analysis
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: analysis_id
+        in: path
+        description: Persisted analysis identifier
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Analysis snapshot deleted
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or analysis not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/artifacts/analyze:
+    post:
+      tags:
+      - Artifacts
+      operationId: analyze_project_artifact
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalyzeProjectArtifactRequest'
+        required: true
+      responses:
+        '200':
+          description: Persisted artifact analysis report(s)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyzeProjectArtifactResponse'
+        '400':
+          description: Invalid artifact path
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or artifact not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/artifacts/diff:
+    get:
+      tags:
+      - Artifacts
+      operationId: diff_project_artifacts
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: base
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: head
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Side-by-side comparison of two artifact analysis snapshots
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactDiffResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or analysis not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
   /projects/{project_id}/config:
     get:
       tags:
@@ -1102,6 +1296,26 @@ paths:
       - bearer_auth: []
 components:
   schemas:
+    AnalyzeProjectArtifactRequest:
+      type: object
+      properties:
+        analyzeAll:
+          type: boolean
+          description: When `true` and `path` is omitted, analyzes all discovered artifacts under `dist/`.
+        path:
+          type:
+          - string
+          - 'null'
+          description: Project-relative (or absolute inside project) path to an artifact or analysis JSON report.
+    AnalyzeProjectArtifactResponse:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtifactAnalysisDetail'
     Artifact:
       type: object
       required:
@@ -1135,6 +1349,234 @@ components:
           type: integer
           format: int64
           minimum: 0
+    ArtifactAnalysisDetail:
+      type: object
+      required:
+      - id
+      - projectId
+      - artifactName
+      - artifactPath
+      - format
+      - sizeBytes
+      - sha256
+      - sizeBreakdown
+      - largestFiles
+      - techStack
+      - components
+      - permissions
+      - signing
+      - rawReport
+      - createdAt
+      properties:
+        appName:
+          type:
+          - string
+          - 'null'
+        artifactName:
+          type: string
+        artifactPath:
+          type: string
+        buildNumber:
+          type:
+          - string
+          - 'null'
+        components:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+        format:
+          type: string
+        id:
+          type: string
+        identifier:
+          type:
+          - string
+          - 'null'
+        largestFiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/LargestFileEntry'
+        permissions:
+          type: array
+          items:
+            type: string
+        platform:
+          type:
+          - string
+          - 'null'
+        projectId:
+          type: string
+        rawReport: {}
+        sha256:
+          type: string
+        signing:
+          $ref: '#/components/schemas/SigningSummaryInfo'
+        sizeBreakdown:
+          type: array
+          items:
+            $ref: '#/components/schemas/SizeBreakdownEntry'
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        techStack:
+          type: array
+          items:
+            type: string
+        uncompressedBytes:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          minimum: 0
+        version:
+          type:
+          - string
+          - 'null'
+    ArtifactAnalysisSummary:
+      type: object
+      required:
+      - id
+      - projectId
+      - artifactName
+      - artifactPath
+      - format
+      - sizeBytes
+      - sha256
+      - createdAt
+      properties:
+        artifactName:
+          type: string
+        artifactPath:
+          type: string
+        buildNumber:
+          type:
+          - string
+          - 'null'
+        createdAt:
+          type: string
+        format:
+          type: string
+        id:
+          type: string
+        platform:
+          type:
+          - string
+          - 'null'
+        projectId:
+          type: string
+        sha256:
+          type: string
+        signed:
+          type:
+          - boolean
+          - 'null'
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        uncompressedBytes:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          minimum: 0
+        version:
+          type:
+          - string
+          - 'null'
+    ArtifactDiffResponse:
+      type: object
+      required:
+      - baseId
+      - headId
+      - baseName
+      - headName
+      - baseSizeBytes
+      - headSizeBytes
+      - sizeDeltaBytes
+      - sizeDeltaPercent
+      - breakdownDeltas
+      - fileDeltas
+      - addedPermissions
+      - removedPermissions
+      - addedComponents
+      - removedComponents
+      - addedTechStack
+      - removedTechStack
+      - signingRegression
+      properties:
+        addedComponents:
+          type: array
+          items:
+            type: string
+        addedPermissions:
+          type: array
+          items:
+            type: string
+        addedTechStack:
+          type: array
+          items:
+            type: string
+        baseId:
+          type: string
+        baseName:
+          type: string
+        baseSizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        baseVersion:
+          type:
+          - string
+          - 'null'
+        breakdownDeltas:
+          type: array
+          items:
+            $ref: '#/components/schemas/BreakdownDelta'
+        fileDeltas:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileSizeDelta'
+        headId:
+          type: string
+        headName:
+          type: string
+        headSizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        headVersion:
+          type:
+          - string
+          - 'null'
+        removedComponents:
+          type: array
+          items:
+            type: string
+        removedPermissions:
+          type: array
+          items:
+            type: string
+        removedTechStack:
+          type: array
+          items:
+            type: string
+        signingRegression:
+          type: boolean
+        sizeDeltaBytes:
+          type: integer
+          format: int64
+        sizeDeltaPercent:
+          type: number
+          format: double
+        uncompressedDeltaBytes:
+          type:
+          - integer
+          - 'null'
+          format: int64
     ArtifactListResponse:
       type: object
       required:
@@ -1144,6 +1586,27 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Artifact'
+    BreakdownDelta:
+      type: object
+      required:
+      - name
+      - baseBytes
+      - headBytes
+      - deltaBytes
+      properties:
+        baseBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        deltaBytes:
+          type: integer
+          format: int64
+        headBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        name:
+          type: string
     CreateProjectRequest:
       type: object
       required:
@@ -1249,6 +1712,31 @@ components:
         warnings:
           type: integer
           minimum: 0
+    DiscoveredProjectArtifact:
+      type: object
+      required:
+      - name
+      - relPath
+      - format
+      - sizeBytes
+      - deepSupported
+      properties:
+        deepSupported:
+          type: boolean
+        format:
+          type: string
+        modifiedAt:
+          type:
+          - string
+          - 'null'
+        name:
+          type: string
+        relPath:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
     ErrorResponse:
       type: object
       required:
@@ -1258,6 +1746,27 @@ components:
         code:
           type: string
         message:
+          type: string
+    FileSizeDelta:
+      type: object
+      required:
+      - path
+      - baseBytes
+      - headBytes
+      - deltaBytes
+      properties:
+        baseBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        deltaBytes:
+          type: integer
+          format: int64
+        headBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        path:
           type: string
     HealthResponse:
       type: object
@@ -1269,6 +1778,24 @@ components:
           type: string
         version:
           type: string
+    LargestFileEntry:
+      type: object
+      required:
+      - path
+      - sizeBytes
+      properties:
+        compressedBytes:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          minimum: 0
+        path:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
     MetaResponse:
       type: object
       required:
@@ -1418,6 +1945,23 @@ components:
         workflowCount:
           type: integer
           minimum: 0
+    ProjectArtifactsResponse:
+      type: object
+      required:
+      - projectId
+      - discovered
+      - analyses
+      properties:
+        analyses:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtifactAnalysisSummary'
+        discovered:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiscoveredProjectArtifact'
+        projectId:
+          type: string
     ProjectConfigResponse:
       type: object
       required:
@@ -1714,6 +2258,45 @@ components:
       - configured
       - missing
       - warning
+    SigningSummaryInfo:
+      type: object
+      properties:
+        gatekeeperAccepted:
+          type:
+          - boolean
+          - 'null'
+        notarized:
+          type:
+          - boolean
+          - 'null'
+        profileExpiry:
+          type:
+          - string
+          - 'null'
+        signed:
+          type:
+          - boolean
+          - 'null'
+        signers:
+          type: array
+          items:
+            type: string
+    SizeBreakdownEntry:
+      type: object
+      required:
+      - name
+      - sizeBytes
+      - percent
+      properties:
+        name:
+          type: string
+        percent:
+          type: number
+          format: double
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
     StepStatus:
       type: string
       enum:

@@ -34,6 +34,7 @@ tokio-util = "0.7"
 tracing = "0.1"
 utoipa = { version = "5", features = ["axum_extras", "chrono", "yaml"] }
 uuid = { version = "1", features = ["v4"] }
+zip.workspace = true
 
 [dev-dependencies]
 http-body-util = "0.1"

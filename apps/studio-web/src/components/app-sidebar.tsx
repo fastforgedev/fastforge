@@ -100,6 +100,21 @@ export function AppSidebar({
 
               <SidebarMenuItem>
                 <SidebarMenuButton
+                  tooltip={t('Artifacts')}
+                  icon={<HardDriveIcon size={16} />}
+                  render={
+                    <Link
+                      to="/p/$projectId/artifacts"
+                      params={{ projectId: project.id }}
+                    />
+                  }
+                >
+                  <span>{t('Artifacts')}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+
+              <SidebarMenuItem>
+                <SidebarMenuButton
                   tooltip={t('Stores')}
                   icon={<StoreIcon size={16} />}
                   render={

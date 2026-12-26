@@ -558,3 +558,154 @@ pub struct StoreVerificationResponse {
     pub message: String,
     pub details: Vec<String>,
 }
+
+// ── Artifact Analyzer & Diff Workbench (#431) ───────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredProjectArtifact {
+    pub name: String,
+    pub rel_path: String,
+    pub format: String,
+    pub size_bytes: u64,
+    pub modified_at: Option<String>,
+    pub deep_supported: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SizeBreakdownEntry {
+    pub name: String,
+    pub size_bytes: u64,
+    pub percent: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LargestFileEntry {
+    pub path: String,
+    pub size_bytes: u64,
+    pub compressed_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SigningSummaryInfo {
+    pub signed: Option<bool>,
+    pub notarized: Option<bool>,
+    pub gatekeeper_accepted: Option<bool>,
+    #[serde(default)]
+    pub signers: Vec<String>,
+    pub profile_expiry: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactAnalysisSummary {
+    pub id: String,
+    pub project_id: String,
+    pub artifact_name: String,
+    pub artifact_path: String,
+    pub platform: Option<String>,
+    pub format: String,
+    pub version: Option<String>,
+    pub build_number: Option<String>,
+    pub size_bytes: u64,
+    pub uncompressed_bytes: Option<u64>,
+    pub sha256: String,
+    pub signed: Option<bool>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactAnalysisDetail {
+    pub id: String,
+    pub project_id: String,
+    pub artifact_name: String,
+    pub artifact_path: String,
+    pub platform: Option<String>,
+    pub format: String,
+    pub app_name: Option<String>,
+    pub identifier: Option<String>,
+    pub version: Option<String>,
+    pub build_number: Option<String>,
+    pub size_bytes: u64,
+    pub uncompressed_bytes: Option<u64>,
+    pub sha256: String,
+    pub size_breakdown: Vec<SizeBreakdownEntry>,
+    pub largest_files: Vec<LargestFileEntry>,
+    pub tech_stack: Vec<String>,
+    pub components: Vec<String>,
+    pub permissions: Vec<String>,
+    pub signing: SigningSummaryInfo,
+    pub raw_report: serde_json::Value,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectArtifactsResponse {
+    pub project_id: String,
+    pub discovered: Vec<DiscoveredProjectArtifact>,
+    pub analyses: Vec<ArtifactAnalysisSummary>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalyzeProjectArtifactRequest {
+    /// Project-relative (or absolute inside project) path to an artifact or analysis JSON report.
+    pub path: Option<String>,
+    /// When `true` and `path` is omitted, analyzes all discovered artifacts under `dist/`.
+    #[serde(default)]
+    pub analyze_all: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalyzeProjectArtifactResponse {
+    pub items: Vec<ArtifactAnalysisDetail>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BreakdownDelta {
+    pub name: String,
+    pub base_bytes: u64,
+    pub head_bytes: u64,
+    pub delta_bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FileSizeDelta {
+    pub path: String,
+    pub base_bytes: u64,
+    pub head_bytes: u64,
+    pub delta_bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactDiffResponse {
+    pub base_id: String,
+    pub head_id: String,
+    pub base_name: String,
+    pub head_name: String,
+    pub base_version: Option<String>,
+    pub head_version: Option<String>,
+    pub base_size_bytes: u64,
+    pub head_size_bytes: u64,
+    pub size_delta_bytes: i64,
+    pub size_delta_percent: f64,
+    pub uncompressed_delta_bytes: Option<i64>,
+    pub breakdown_deltas: Vec<BreakdownDelta>,
+    pub file_deltas: Vec<FileSizeDelta>,
+    pub added_permissions: Vec<String>,
+    pub removed_permissions: Vec<String>,
+    pub added_components: Vec<String>,
+    pub removed_components: Vec<String>,
+    pub added_tech_stack: Vec<String>,
+    pub removed_tech_stack: Vec<String>,
+    pub signing_regression: bool,
+}

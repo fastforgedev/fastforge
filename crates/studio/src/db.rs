@@ -6,7 +6,10 @@ use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
-use crate::dto::{Artifact, RunDetail, RunKind, RunStatus, RunStep, RunSummary, StepStatus};
+use crate::dto::{
+    Artifact, ArtifactAnalysisDetail, ArtifactAnalysisSummary, RunDetail, RunKind, RunStatus,
+    RunStep, RunSummary, StepStatus,
+};
 use crate::error::{ApiError, ApiResult};
 
 #[derive(Debug, Clone)]
@@ -465,6 +468,109 @@ impl StudioDb {
         .optional()
         .map_err(Into::into)
     }
+
+    pub fn insert_artifact_analysis(&self, detail: &ArtifactAnalysisDetail) -> ApiResult<()> {
+        let conn = self.lock()?;
+        let detail_json = serde_json::to_string(detail)
+            .map_err(|e| ApiError::internal(format!("Failed to serialize analysis detail: {e}")))?;
+        let signed_int: Option<i64> = detail.signing.signed.map(|b| if b { 1 } else { 0 });
+        conn.execute(
+            "INSERT INTO artifact_analyses (
+                id, project_id, artifact_name, artifact_path, platform, format,
+                version, build_number, size_bytes, uncompressed_bytes, sha256,
+                signed, detail_json, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            params![
+                detail.id,
+                detail.project_id,
+                detail.artifact_name,
+                detail.artifact_path,
+                detail.platform,
+                detail.format,
+                detail.version,
+                detail.build_number,
+                detail.size_bytes as i64,
+                detail.uncompressed_bytes.map(|v| v as i64),
+                detail.sha256,
+                signed_int,
+                detail_json,
+                detail.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_artifact_analyses(
+        &self,
+        project_id: &str,
+        limit: usize,
+    ) -> ApiResult<Vec<ArtifactAnalysisSummary>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, project_id, artifact_name, artifact_path, platform, format,
+                    version, build_number, size_bytes, uncompressed_bytes, sha256,
+                    signed, created_at
+             FROM artifact_analyses
+             WHERE project_id = ?1
+             ORDER BY created_at DESC
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![project_id, limit as i64], |row| {
+            let signed_raw: Option<i64> = row.get(11)?;
+            Ok(ArtifactAnalysisSummary {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                artifact_name: row.get(2)?,
+                artifact_path: row.get(3)?,
+                platform: row.get(4)?,
+                format: row.get(5)?,
+                version: row.get(6)?,
+                build_number: row.get(7)?,
+                size_bytes: row.get::<_, i64>(8)?.max(0) as u64,
+                uncompressed_bytes: row.get::<_, Option<i64>>(9)?.map(|v| v.max(0) as u64),
+                sha256: row.get(10)?,
+                signed: signed_raw.map(|v| v != 0),
+                created_at: row.get(12)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for row in rows {
+            list.push(row?);
+        }
+        Ok(list)
+    }
+
+    pub fn get_artifact_analysis(
+        &self,
+        project_id: &str,
+        analysis_id: &str,
+    ) -> ApiResult<Option<ArtifactAnalysisDetail>> {
+        let conn = self.lock()?;
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT detail_json FROM artifact_analyses WHERE project_id = ?1 AND id = ?2",
+                params![project_id, analysis_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match raw {
+            Some(json_str) => {
+                let detail: ArtifactAnalysisDetail = serde_json::from_str(&json_str)
+                    .map_err(|e| ApiError::internal(format!("Corrupt analysis record: {e}")))?;
+                Ok(Some(detail))
+            }
+            None => Ok(None),
+        }
+    }
+
+    pub fn delete_artifact_analysis(&self, project_id: &str, analysis_id: &str) -> ApiResult<bool> {
+        let conn = self.lock()?;
+        let affected = conn.execute(
+            "DELETE FROM artifact_analyses WHERE project_id = ?1 AND id = ?2",
+            params![project_id, analysis_id],
+        )?;
+        Ok(affected > 0)
+    }
 }
 
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
@@ -517,6 +623,25 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_run_artifacts_run ON run_artifacts(run_id);
+
+        CREATE TABLE IF NOT EXISTS artifact_analyses (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            artifact_name TEXT NOT NULL,
+            artifact_path TEXT NOT NULL,
+            platform TEXT,
+            format TEXT NOT NULL,
+            version TEXT,
+            build_number TEXT,
+            size_bytes INTEGER NOT NULL,
+            uncompressed_bytes INTEGER,
+            sha256 TEXT NOT NULL,
+            signed INTEGER,
+            detail_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_artifact_analyses_project_created
+            ON artifact_analyses(project_id, created_at DESC);
         ",
     )
 }
