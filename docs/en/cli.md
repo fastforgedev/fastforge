@@ -272,6 +272,8 @@ fastforge workflow run [OPTIONS]
 | `-e, --event <EVENT>`         | Simulate an event; defaults to `workflow_dispatch`   |
 | `-w, --workspace <WORKSPACE>` | Working directory; defaults to the current directory |
 | `-i, --input <KEY=VALUE>`     | Input; repeatable                                    |
+| `--secret-file <PATH>`        | Load `${{ secrets.* }}` from a `.env` / `.secrets` file; repeatable (auto-masked in logs) |
+| `-s, --secret <KEY[=VALUE]>`  | Inject a secret (`KEY=VALUE`, or `KEY` from process env); repeatable (auto-masked in logs) |
 
 Without `--file`, workflows are discovered in `.fastforge/workflows/`, `.minact/workflows/` and `.github/workflows/` under the workspace; the command runs only when exactly one is found. See [Local Workflows](workflows.md#discover-workflows).
 

@@ -272,6 +272,8 @@ fastforge workflow run [OPTIONS]
 | `-e, --event <EVENT>`         | 模拟事件，默认 `workflow_dispatch` |
 | `-w, --workspace <WORKSPACE>` | 工作目录，默认当前目录             |
 | `-i, --input <KEY=VALUE>`     | input；可重复                      |
+| `--secret-file <PATH>`        | 从 `.env` / `.secrets` 文件加载 `${{ secrets.* }}`（可重复，自动日志脱敏） |
+| `-s, --secret <KEY[=VALUE]>`  | 注入单个密钥（`KEY=VALUE`，或仅 `KEY` 从进程环境变量读取；可重复，自动日志脱敏） |
 
 未指定 `--file` 时，会在工作目录的 `.fastforge/workflows/`、`.minact/workflows/` 和 `.github/workflows/` 中发现工作流，且只有恰好找到一个时才会运行。详见[本地工作流](workflows.md#发现工作流)。
 

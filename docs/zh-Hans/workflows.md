@@ -78,14 +78,58 @@ fastforge workflow run
 fastforge workflow run --file .fastforge/workflows/release.yml
 ```
 
-传入 `workflow_dispatch` input：
+传入 `workflow_dispatch` input 与 secrets：
 
 ```bash
 fastforge workflow run \
   --file .fastforge/workflows/release.yml \
   --input flavor=staging \
-  --input channel=beta
+  --input channel=beta \
+  --secret-file .fastforge/.secrets \
+  --secret GITHUB_TOKEN
 ```
+
+## Secrets 注入与日志脱敏
+
+可通过 `--secret-file <PATH>`（支持 `.env` / `.secrets` 的 `KEY=VALUE` 格式，可重复）和/或 `-s, --secret KEY=VALUE`（省略 `=VALUE` 时从当前进程环境变量读取，可重复；命令行参数优先于文件）为工作流注入 `${{ secrets.<NAME> }}`。它可在 `env:`、`with:`、`run:` 和 `if:` 条件中使用；所有已加载的密钥值（包含多行密钥如 `.p8` PEM 的非空行）以及运行期输出的 `::add-mask::` 都会自动在日志中脱敏为 `***`。
+
+## `fastforgedev/actions/signing` action
+
+在打包前声明式准备 Android Keystore（`key.properties`）或 Apple 描述文件与 macOS 临时 Keychain：
+
+```yaml
+- name: Prepare Android signing
+  uses: fastforgedev/actions/signing@main
+  with:
+    platform: android
+    keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    store-password: ${{ secrets.ANDROID_STORE_PASSWORD }}
+    key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+    key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+```
+
+Apple 平台可指定 `platform: ios`（或 `macos` / `apple`）并传入 `certificate-base64`、`certificate-password`、`keychain-name`、`keychain-password` 与 `provisioning-profile-base64`（或 `provisioning-profile-path`）。在清理步骤（`if: always()`）中设置 `action: clean` 可安全清零删除生成的签名文件或临时 macOS Keychain。
+
+## `fastforgedev/actions/store-release` action
+
+声明式完成 TestFlight 分发、App Store 提审、Google Play 上传与轨道更新、华为 AppGallery 或 Microsoft Store 发布：
+
+```yaml
+- name: Distribute to TestFlight
+  uses: fastforgedev/actions/store-release@main
+  env:
+    APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+    APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+    APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+  with:
+    store: testflight
+    app: com.example.app
+    path: dist/app.ipa
+    groups: Internal, External QA
+    changelog: Weekly beta build
+```
+
+支持的 `store` 取值：`testflight`、`appstore`（需 `version`，可选 `path`/`build`/`wait`）、`googleplay`（支持传入 `path` 上传 AAB，或传入 `track` + `version-code` + `edit-id` 更新轨道）、`appgallery` 和 `msstore`。
 
 模拟事件或改变工作目录：
 
@@ -184,11 +228,11 @@ Action 输出为 `message`。
 
 ## 支持的语法
 
-引擎遵循 GitHub Actions 语法。除三个 Fastforge 内置 action（`fastforgedev/actions/setup`、`fastforgedev/actions/package`、`fastforgedev/actions/publish`，同时兼容不带 `@ref` 与带 `@main` 等后缀的写法，方便同一份工作流在本地和 GitHub Actions 复用）外，还支持：
+引擎遵循 GitHub Actions 语法。除五个 Fastforge 内置 action（`fastforgedev/actions/setup`、`fastforgedev/actions/signing`、`fastforgedev/actions/package`、`fastforgedev/actions/publish`、`fastforgedev/actions/store-release`，同时兼容不带 `@ref` 与带 `@main` 等后缀的写法，方便同一份工作流在本地和 GitHub Actions 复用）外，还支持：
 
 - `run` step（支持 `shell`、`working-directory`、`env`），以及 step 上的 `if`、`continue-on-error` 和 `timeout-minutes`
-- job 的 `needs`、`if`、`outputs` 和 `strategy.matrix`；`${{ }}` 表达式可访问 `inputs`、`env`、`steps`、`needs`、`matrix`、`strategy`、`job`、`runner` 和 `github`（`secrets` 和 `vars` 始终为空字符串）
-- `uses:` 依次解析为内置 action（`fastforgedev/actions/setup`、`fastforgedev/actions/package`、`fastforgedev/actions/publish`、`actions/checkout`、`actions/cache`、`actions/upload-artifact`、`actions/download-artifact`）、带 `action.yml` 的本地 `./path` action、`docker://image`，或远程 `owner/repo@ref` action。远程 action 需要联网获取，并缓存在 `~/.minact/actions`。
+- job 的 `needs`、`if`、`outputs` 和 `strategy.matrix`；`${{ }}` 表达式可访问 `inputs`、`env`、`secrets`（通过 `--secret-file` / `--secret` 注入）、`steps`、`needs`、`matrix`、`strategy`、`job`、`runner` 和 `github`（`vars` 始终为空字符串）
+- `uses:` 依次解析为内置 action（`fastforgedev/actions/setup`、`fastforgedev/actions/signing`、`fastforgedev/actions/package`、`fastforgedev/actions/publish`、`fastforgedev/actions/store-release`、`actions/checkout`、`actions/cache`、`actions/upload-artifact`、`actions/download-artifact`）、带 `action.yml` 的本地 `./path` action、`docker://image`，或远程 `owner/repo@ref` action。远程 action 需要联网获取，并缓存在 `~/.minact/actions`。
 
 job 在本机运行。`runs-on` 不会选择 runner：与本机不符的标签只会输出警告。带 `container:` 的 job 会在对应的 Docker 镜像中执行 step，`services:` 不会启动。引擎把临时文件放在工作区下的 `.minact/_work/` 中。
 
@@ -202,5 +246,5 @@ Fastforge 尚未集成的构建系统可以作为 `run` step 执行，再把产�
 
 - `build-args` 和 `publish-args` 必须是有效 JSON，不是 YAML object。
 - 工作流内置 package action 与 CLI 使用相同的当前打包覆盖范围。
-- 发布凭证应通过运行进程的环境变量传入。`fastforgedev/actions/publish` 只读取进程环境变量，不读取工作流中的 `env:`；`with` 的值会打印在运行日志中。
+- `fastforgedev/actions/publish`、`fastforgedev/actions/signing` 和 `fastforgedev/actions/store-release` 会将工作流、job、step 的 `env:` 与进程环境变量合并（进程环境变量优先），通过 `--secret-file` / `--secret` 注入的密钥会自动在运行日志中脱敏为 `***`。
 - 多个工作流并存时显式使用 `--file`，避免选择歧义。

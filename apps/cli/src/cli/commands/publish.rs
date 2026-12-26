@@ -422,21 +422,6 @@ fn progress_callback(target: &str) -> Option<PublishProgressCallback> {
     }))
 }
 
-/// Publishes with the process environment only (used by the local workflow
-/// runner).
-pub fn publish_artifact(
-    artifact_path: &str,
-    target: &str,
-    publish_arguments: HashMap<String, String>,
-) -> Result<String> {
-    publish_artifact_with_env(
-        artifact_path,
-        target,
-        publish_arguments,
-        std::env::vars().collect(),
-    )
-}
-
 /// Publishes `artifact_path` to `target` and prints
 /// `Successfully published <url>` like Dart. Returns the publisher's result
 /// message (the URL).

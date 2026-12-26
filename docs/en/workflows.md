@@ -78,14 +78,58 @@ When several workflows are found, select a file explicitly (the path is relative
 fastforge workflow run --file .fastforge/workflows/release.yml
 ```
 
-Pass `workflow_dispatch` inputs:
+Pass `workflow_dispatch` inputs and secrets:
 
 ```bash
 fastforge workflow run \
   --file .fastforge/workflows/release.yml \
   --input flavor=staging \
-  --input channel=beta
+  --input channel=beta \
+  --secret-file .fastforge/.secrets \
+  --secret GITHUB_TOKEN
 ```
+
+## Secrets and Log Masking
+
+Pass `--secret-file <PATH>` (`.env` / `.secrets` `KEY=VALUE` syntax, repeatable) and/or `-s, --secret KEY=VALUE` (or bare `--secret KEY` to read from the current shell environment, repeatable; CLI flags override file entries). Referenced `${{ secrets.<NAME> }}` expressions work across `env:`, `with:`, `run:`, and `if:` conditions, and every loaded secret value (including non-empty lines of multi-line keys such as `.p8` PEM files) is automatically masked as `***` in all run logs alongside runtime `::add-mask::` commands.
+
+## `fastforgedev/actions/signing` Action
+
+Declaratively configure Android keystores (`key.properties`) or Apple provisioning profiles and macOS temporary Keychains before packaging:
+
+```yaml
+- name: Prepare Android signing
+  uses: fastforgedev/actions/signing@main
+  with:
+    platform: android
+    keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    store-password: ${{ secrets.ANDROID_STORE_PASSWORD }}
+    key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+    key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+```
+
+For Apple targets, pass `platform: ios` (or `macos` / `apple`) with `certificate-base64`, `certificate-password`, `keychain-name`, `keychain-password`, and `provisioning-profile-base64` (or `provisioning-profile-path`). Set `action: clean` in a cleanup step (`if: always()`) to wipe generated signing files or delete the temporary macOS keychain.
+
+## `fastforgedev/actions/store-release` Action
+
+Declaratively upload and release artifacts to TestFlight, App Store Connect, Google Play, Huawei AppGallery, or Microsoft Store:
+
+```yaml
+- name: Distribute to TestFlight
+  uses: fastforgedev/actions/store-release@main
+  env:
+    APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+    APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+    APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+  with:
+    store: testflight
+    app: com.example.app
+    path: dist/app.ipa
+    groups: Internal, External QA
+    changelog: Weekly beta build
+```
+
+Supported `store` values: `testflight`, `appstore` (requires `version`, optional `path`/`build`/`wait`), `googleplay` (supports `path` for AAB upload or `track` + `version-code` + `edit-id` for track updates), `appgallery`, and `msstore`.
 
 Simulate an event or change the working directory:
 
@@ -184,11 +228,11 @@ For S3-backed artifact transfer across jobs or workflows, `fastforgedev/actions/
 
 ## Supported Syntax
 
-The engine follows GitHub Actions syntax. Besides the three Fastforge actions (`fastforgedev/actions/setup`, `fastforgedev/actions/package`, `fastforgedev/actions/publish`) — which match both bare names and `@ref` forms such as `fastforgedev/actions/package@main` so the same workflow runs locally and on GitHub Actions — it supports:
+The engine follows GitHub Actions syntax. Besides the five Fastforge actions (`fastforgedev/actions/setup`, `fastforgedev/actions/signing`, `fastforgedev/actions/package`, `fastforgedev/actions/publish`, `fastforgedev/actions/store-release`) — which match both bare names and `@ref` forms such as `fastforgedev/actions/package@main` so the same workflow runs locally and on GitHub Actions — it supports:
 
 - `run` steps (with `shell`, `working-directory`, `env`), plus `if`, `continue-on-error`, and `timeout-minutes` on steps
-- job `needs`, `if`, `outputs`, and `strategy.matrix`; `${{ }}` expressions over `inputs`, `env`, `steps`, `needs`, `matrix`, `strategy`, `job`, `runner`, and `github` (`secrets` and `vars` always evaluate to empty strings)
-- `uses:` resolves, in order, to a built-in action (`fastforgedev/actions/setup`, `fastforgedev/actions/package`, `fastforgedev/actions/publish`, `actions/checkout`, `actions/cache`, `actions/upload-artifact`, `actions/download-artifact`), a local `./path` action with an `action.yml`, a `docker://image`, or a remote `owner/repo@ref` action. Remote actions are fetched over the network and cached in `~/.minact/actions`.
+- job `needs`, `if`, `outputs`, and `strategy.matrix`; `${{ }}` expressions over `inputs`, `env`, `secrets` (injected via `--secret-file` / `--secret`), `steps`, `needs`, `matrix`, `strategy`, `job`, `runner`, and `github` (`vars` evaluates to empty strings)
+- `uses:` resolves, in order, to a built-in action (`fastforgedev/actions/setup`, `fastforgedev/actions/signing`, `fastforgedev/actions/package`, `fastforgedev/actions/publish`, `fastforgedev/actions/store-release`, `actions/checkout`, `actions/cache`, `actions/upload-artifact`, `actions/download-artifact`), a local `./path` action with an `action.yml`, a `docker://image`, or a remote `owner/repo@ref` action. Remote actions are fetched over the network and cached in `~/.minact/actions`.
 
 Jobs run on this machine. `runs-on` does not select a runner: a label that doesn't match this machine only prints a warning. A job with `container:` runs its steps in that Docker image, and `services:` are not started. The engine keeps its scratch files in `.minact/_work/` under the workspace.
 
@@ -202,5 +246,5 @@ The workflow engine creates execution layers from dependencies and reports job, 
 
 - `build-args` and `publish-args` must be valid JSON, not YAML objects.
 - The built-in package action has the same current packaging coverage as the CLI.
-- Pass publishing credentials through environment variables on the running process. `fastforgedev/actions/publish` reads only the process environment, not `env:` from the workflow, and `with` values are printed in the run log.
+- `fastforgedev/actions/publish`, `fastforgedev/actions/signing`, and `fastforgedev/actions/store-release` merge workflow, job, and step `env:` underneath the process environment (process variables take precedence), and secret values injected via `--secret-file` / `--secret` are automatically masked as `***` in logs.
 - When multiple workflows exist, use `--file` explicitly to avoid ambiguity.
