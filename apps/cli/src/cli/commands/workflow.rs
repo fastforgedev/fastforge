@@ -794,22 +794,7 @@ impl Action for FastforgePublishAction {
         let artifact_path = &ctx.inputs["path"];
         let target = &ctx.inputs["target"];
 
-        // Parse publish-args from JSON string (if provided)
-        let publish_arguments: HashMap<String, String> = if let Some(args_json) =
-            ctx.inputs.get("publish-args")
-        {
-            serde_json::from_str(args_json)
-                .map_err(|e| WorkflowError::Other(format!("Invalid publish-args JSON: {}", e)))?
-        } else {
-            // Fall back to treating all extra inputs as publish arguments
-            let mut args = HashMap::new();
-            for (key, value) in &ctx.inputs {
-                if key != "path" && key != "target" && key != "publish-args" {
-                    args.insert(key.clone(), value.clone());
-                }
-            }
-            args
-        };
+        let publish_arguments = resolve_publish_action_arguments(&ctx.inputs)?;
 
         tracing::info!(
             "[fastforgedev/actions/publish] Publishing '{}' to target '{}'...",
@@ -832,6 +817,23 @@ impl Action for FastforgePublishAction {
             artifacts: vec![],
         })
     }
+}
+
+fn resolve_publish_action_arguments(
+    inputs: &HashMap<String, String>,
+) -> Result<HashMap<String, String>, WorkflowError> {
+    let mut args = HashMap::new();
+    for (key, value) in inputs {
+        if key != "path" && key != "target" && key != "publish-args" {
+            args.insert(key.clone(), value.clone());
+        }
+    }
+    if let Some(args_json) = inputs.get("publish-args") {
+        let parsed: HashMap<String, String> = serde_json::from_str(args_json)
+            .map_err(|e| WorkflowError::Other(format!("Invalid publish-args JSON: {}", e)))?;
+        args.extend(parsed);
+    }
+    Ok(args)
 }
 
 #[cfg(test)]
@@ -862,5 +864,28 @@ mod tests {
 
         assert!(!registry.has_action(registry_name("fastforge/package")));
         assert!(!registry.has_action(registry_name("fastforge/publish")));
+    }
+
+    #[test]
+    fn publish_action_merges_top_level_inputs_with_publish_args_json() {
+        let inputs = HashMap::from([
+            ("path".to_string(), "dist/app.dmg".to_string()),
+            ("target".to_string(), "github".to_string()),
+            ("checksums".to_string(), "true".to_string()),
+            ("sign".to_string(), "cosign".to_string()),
+            ("repo".to_string(), "fallback/repo".to_string()),
+            (
+                "publish-args".to_string(),
+                r#"{"repo":"owner/app","release-title":"v1.0.0"}"#.to_string(),
+            ),
+        ]);
+        let args = resolve_publish_action_arguments(&inputs).unwrap();
+        assert_eq!(args["checksums"], "true");
+        assert_eq!(args["sign"], "cosign");
+        assert_eq!(args["repo"], "owner/app");
+        assert_eq!(args["release-title"], "v1.0.0");
+        assert!(!args.contains_key("path"));
+        assert!(!args.contains_key("target"));
+        assert!(!args.contains_key("publish-args"));
     }
 }
