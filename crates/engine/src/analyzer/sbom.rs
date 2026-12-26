@@ -334,33 +334,45 @@ pub fn extract_inventory(analysis: &Value, options: &SbomOptions) -> SbomInvento
         }
     }
 
-    // 8. Apple nested bundles (`components.frameworks` / `libraries` / `extensions` / `plugins`)
+    // 8. Apple nested bundles (iOS & macOS `components.*`)
     if let Some(components) = detail.get("components").and_then(Value::as_object) {
         for (key, kind, source) in [
             ("frameworks", "framework", "bundle-framework"),
             ("libraries", "library", "bundle-library"),
             ("plugins", "library", "bundle-plugin"),
+            ("appExtensions", "application", "bundle-app-extension"),
+            ("watchApps", "application", "bundle-watch-app"),
+            ("helperApps", "application", "bundle-helper-app"),
+            ("xpcServices", "application", "bundle-xpc-service"),
             ("extensions", "application", "bundle-extension"),
         ] {
             if let Some(arr) = components.get(key).and_then(Value::as_array) {
                 for item in arr {
-                    let Some(raw_name) = item.get("name").and_then(Value::as_str) else {
-                        continue;
+                    let (raw_name, version, group) = if let Some(name) = item.as_str() {
+                        (name, None, None)
+                    } else {
+                        let Some(name) = item.get("name").and_then(Value::as_str) else {
+                            continue;
+                        };
+                        let version = item
+                            .get("version")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string);
+                        let group = item
+                            .get("identifier")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string);
+                        (name, version, group)
                     };
+                    if raw_name.is_empty() {
+                        continue;
+                    }
                     let clean_name = raw_name
                         .strip_suffix(".framework")
                         .unwrap_or(raw_name)
                         .to_string();
-                    let version = item
-                        .get("version")
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string);
-                    let group = item
-                        .get("identifier")
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string);
                     let purl =
                         build_purl("generic", Some("apple"), &clean_name, version.as_deref());
                     insert_component(
@@ -387,7 +399,7 @@ pub fn extract_inventory(analysis: &Value, options: &SbomOptions) -> SbomInvento
         .and_then(Value::as_array)
     {
         for raw in deps.iter().filter_map(Value::as_str) {
-            let (pkg_name, ver) = split_linux_dep(raw);
+            let (pkg_name, ver) = split_deb_dep(raw);
             if !pkg_name.is_empty() {
                 let purl = build_purl("deb", Some("debian"), &pkg_name, ver.as_deref());
                 insert_component(
@@ -413,7 +425,7 @@ pub fn extract_inventory(analysis: &Value, options: &SbomOptions) -> SbomInvento
         .and_then(Value::as_array)
     {
         for raw in reqs.iter().filter_map(Value::as_str) {
-            let (pkg_name, ver) = split_linux_dep(raw);
+            let (pkg_name, ver) = split_rpm_dep(raw);
             if !pkg_name.is_empty() {
                 let purl = build_purl("rpm", Some("generic"), &pkg_name, ver.as_deref());
                 insert_component(
@@ -813,10 +825,12 @@ fn clean_npm_version(raw: &str) -> String {
         .to_string()
 }
 
-fn split_linux_dep(spec: &str) -> (String, Option<String>) {
+/// Parses a Debian dependency entry such as `"libgtk-3-0 (>= 3.20)"` or `"libc6"`.
+fn split_deb_dep(spec: &str) -> (String, Option<String>) {
     let trimmed = spec.trim();
-    if let Some((head, rest)) = trimmed.split_once('(')
+    if let Some((head, rest)) = trimmed.split_once(" (")
         && let Some(ver_expr) = rest.strip_suffix(')')
+        && !ver_expr.contains(['(', ')'])
     {
         let name = head.trim().to_string();
         let ver = ver_expr
@@ -824,7 +838,42 @@ fn split_linux_dep(spec: &str) -> (String, Option<String>) {
             .trim_start_matches(['>', '<', '=', ' '])
             .trim()
             .to_string();
-        return (name, (!ver.is_empty()).then_some(ver));
+        if !name.is_empty() {
+            return (name, (!ver.is_empty()).then_some(ver));
+        }
+    }
+    (trimmed.to_string(), None)
+}
+
+/// Parses an RPM `Requires` entry without corrupting capability parentheses
+/// like `libgtk-3.so.0()(64bit)` or `libc.so.6(GLIBC_2.34)(64bit)`.
+///
+/// Supports both standard operator constraints (`glibc >= 2.34`,
+/// `rpmlib(CompressedFileNames) <= 3.0.4-1`) and `name (ver)` formatting.
+fn split_rpm_dep(spec: &str) -> (String, Option<String>) {
+    let trimmed = spec.trim();
+    for op in [" >= ", " <= ", " = ", " > ", " < "] {
+        if let Some((name, ver)) = trimmed.split_once(op) {
+            let name = name.trim();
+            let ver = ver.trim();
+            if !name.is_empty() && !ver.is_empty() {
+                return (name.to_string(), Some(ver.to_string()));
+            }
+        }
+    }
+    if let Some((head, rest)) = trimmed.rsplit_once(" (")
+        && let Some(ver_expr) = rest.strip_suffix(')')
+        && !ver_expr.is_empty()
+        && !ver_expr.contains(['(', ')'])
+    {
+        let name = head.trim();
+        let ver = ver_expr
+            .trim()
+            .trim_start_matches(['>', '<', '=', ' '])
+            .trim();
+        if !name.is_empty() && !ver.is_empty() {
+            return (name.to_string(), Some(ver.to_string()));
+        }
     }
     (trimmed.to_string(), None)
 }
@@ -1094,5 +1143,105 @@ mod tests {
             .collect();
         assert!(purls.contains(&"pkg:deb/debian/libgtk-3-0@3.20"));
         assert!(purls.contains(&"pkg:deb/debian/libc6"));
+
+        let rpm = json!({
+            "platform": "linux",
+            "format": "rpm",
+            "identifier": "demo-rpm",
+            "version": "1.0.0",
+            "rpm": {
+                "requires": [
+                    "libgtk-3.so.0()(64bit)",
+                    "libc.so.6(GLIBC_2.34)(64bit)",
+                    "glibc >= 2.34",
+                    "rpmlib(CompressedFileNames) <= 3.0.4-1",
+                    "gtk3 (3.24)"
+                ]
+            }
+        });
+        let rpm_bom = generate_sbom(&rpm, SbomFormat::CycloneDx, &SbomOptions::default());
+        let rpm_comps = rpm_bom["components"].as_array().unwrap();
+        let find_comp = |name: &str| {
+            rpm_comps
+                .iter()
+                .find(|c| c["name"].as_str() == Some(name))
+                .unwrap_or_else(|| panic!("missing component {name} in {rpm_comps:?}"))
+        };
+
+        let gtk_cap = find_comp("libgtk-3.so.0()(64bit)");
+        assert!(gtk_cap.get("version").is_none());
+        assert!(!gtk_cap["purl"].as_str().unwrap().contains('@'));
+
+        let glibc_cap = find_comp("libc.so.6(GLIBC_2.34)(64bit)");
+        assert!(glibc_cap.get("version").is_none());
+
+        let glibc = find_comp("glibc");
+        assert_eq!(glibc["version"], "2.34");
+        assert_eq!(glibc["purl"], "pkg:rpm/generic/glibc@2.34");
+
+        let rpmlib = find_comp("rpmlib(CompressedFileNames)");
+        assert_eq!(rpmlib["version"], "3.0.4-1");
+
+        let gtk3 = find_comp("gtk3");
+        assert_eq!(gtk3["version"], "3.24");
+        assert_eq!(gtk3["purl"], "pkg:rpm/generic/gtk3@3.24");
+    }
+
+    #[test]
+    fn extracts_ios_and_macos_bundle_components_including_string_libraries() {
+        let ios = json!({
+            "platform": "ios",
+            "format": "ipa",
+            "identifier": "com.example.ios",
+            "name": "ExampleIOS",
+            "version": "1.0.0",
+            "components": {
+                "frameworks": [
+                    { "name": "Flutter.framework", "identifier": "io.flutter.flutter", "version": "1.0" }
+                ],
+                "libraries": ["libfoo.dylib", "libbar.dylib"],
+                "appExtensions": [
+                    { "name": "ShareExtension.appex", "identifier": "com.example.ios.share", "version": "1.0.0" }
+                ],
+                "watchApps": [
+                    { "name": "CompanionWatch.app", "identifier": "com.example.ios.watch", "version": "1.0.0" }
+                ]
+            }
+        });
+        let ios_bom = generate_sbom(&ios, SbomFormat::CycloneDx, &SbomOptions::default());
+        let ios_names: Vec<&str> = ios_bom["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["name"].as_str())
+            .collect();
+        assert!(ios_names.contains(&"Flutter"));
+        assert!(ios_names.contains(&"libfoo.dylib"));
+        assert!(ios_names.contains(&"libbar.dylib"));
+        assert!(ios_names.contains(&"ShareExtension.appex"));
+        assert!(ios_names.contains(&"CompanionWatch.app"));
+
+        let macos = json!({
+            "platform": "macos",
+            "format": "app",
+            "identifier": "com.example.mac",
+            "name": "ExampleMac",
+            "version": "1.0.0",
+            "components": {
+                "libraries": [{ "name": "libcrypto.dylib", "sizeBytes": 1234 }],
+                "helperApps": [{ "name": "Example Helper.app", "identifier": "com.example.mac.helper", "version": "1.0.0" }],
+                "xpcServices": [{ "name": "com.example.mac.xpc", "identifier": "com.example.mac.xpc", "version": "1.0.0" }]
+            }
+        });
+        let mac_bom = generate_sbom(&macos, SbomFormat::CycloneDx, &SbomOptions::default());
+        let mac_names: Vec<&str> = mac_bom["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["name"].as_str())
+            .collect();
+        assert!(mac_names.contains(&"libcrypto.dylib"));
+        assert!(mac_names.contains(&"Example Helper.app"));
+        assert!(mac_names.contains(&"com.example.mac.xpc"));
     }
 }
