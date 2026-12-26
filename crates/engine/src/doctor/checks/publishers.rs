@@ -82,6 +82,18 @@ pub fn check(
                 "Set GITHUB_TOKEN to publish releases to GitHub",
                 explicit,
             )),
+            "winget" => items.push(check_git_or_token_publisher(
+                "winget",
+                "WINGET_GITHUB_TOKEN",
+                "Set WINGET_GITHUB_TOKEN (or GITHUB_TOKEN) for GitHub WinGet PR/push, or install `git` to push via `git-url`",
+                explicit,
+            )),
+            "scoop" => items.push(check_git_or_token_publisher(
+                "scoop",
+                "SCOOP_BUCKET_GITHUB_TOKEN",
+                "Set SCOOP_BUCKET_GITHUB_TOKEN (or GITHUB_TOKEN) for GitHub Scoop bucket updates, or install `git` to push via `git-url`",
+                explicit,
+            )),
             "gitea" => items.push(check_env_publisher(
                 "gitea",
                 &[("GITEA_TOKEN", "Gitea Token")],
@@ -103,7 +115,7 @@ pub fn check(
             other => {
                 items.push(
                     CheckItem::error(other, format!("Unknown publisher `{}`", other)).with_hint(
-                        "Supported publishers: appstore, appgallery, msstore, playstore, firebase, firebase_hosting, vercel, github, gitea, aur, apt, pacman, pgyer, fir",
+                        "Supported publishers: appstore, appgallery, msstore, playstore, firebase, firebase_hosting, vercel, github, gitea, winget, scoop, aur, apt, pacman, pgyer, fir",
                     ),
                 );
             }
@@ -287,6 +299,50 @@ fn check_msstore(required: bool) -> CheckItem {
             ("MICROSOFT_STORE_CLIENT_SECRET", "Client Secret"),
         ],
         "Configure Microsoft Store Entra ID credentials via MICROSOFT_STORE_TENANT_ID, MICROSOFT_STORE_CLIENT_ID, and MICROSOFT_STORE_CLIENT_SECRET (or MICROSOFT_STORE_CREDENTIALS)",
+        required,
+    )
+}
+
+fn check_git_or_token_publisher(
+    name: &str,
+    primary_env: &str,
+    hint: &str,
+    required: bool,
+) -> CheckItem {
+    let mut details = Vec::new();
+    let has_primary = std::env::var(primary_env).is_ok_and(|v| !v.trim().is_empty());
+    let has_github = std::env::var("GITHUB_TOKEN").is_ok_and(|v| !v.trim().is_empty());
+    let git_path = find_executable("git");
+
+    if has_primary {
+        details.push(format!("{primary_env}: set"));
+    }
+    if has_github {
+        details.push("GITHUB_TOKEN: set".to_string());
+    }
+    if let Some(ref p) = git_path {
+        details.push(format!("git: {}", p.display()));
+    }
+
+    if has_primary {
+        return CheckItem::ok(name, format!("env configured ({primary_env})"))
+            .with_details(details);
+    }
+    if has_github {
+        return CheckItem::ok(name, "env configured (GITHUB_TOKEN)").with_details(details);
+    }
+    if git_path.is_some() {
+        return CheckItem::ok(
+            name,
+            format!("git available (use `git-url` or set {primary_env})"),
+        )
+        .with_details(details);
+    }
+
+    missing(
+        name,
+        &format!("missing {primary_env} / GITHUB_TOKEN and git not found"),
+        hint,
         required,
     )
 }
