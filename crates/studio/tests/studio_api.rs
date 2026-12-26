@@ -1537,6 +1537,20 @@ async fn store_catalog_editor_validation_translation_and_screenshots() {
     );
     mock_server.await.unwrap();
 
+    // Verify newly translated App Store locale YAML includes `locale: zh-Hans` for catalog push
+    let zh_info = std::fs::read_to_string(
+        project_dir
+            .path()
+            .join(".fastforge/stores/appstore/com.demo.catalog/info/zh-Hans.yaml"),
+    )
+    .unwrap();
+    assert!(zh_info.contains("locale: zh-Hans"));
+    let zh_vloc = std::fs::read_to_string(project_dir.path().join(
+        ".fastforge/stores/appstore/com.demo.catalog/versions/IOS/1.0.0/zh-Hans/localization.yaml",
+    ))
+    .unwrap();
+    assert!(zh_vloc.contains("locale: zh-Hans"));
+
     // 6. Upload, fetch bytes, reorder, and delete screenshots
     let mut png_bytes = Vec::new();
     png_bytes.extend_from_slice(b"\x89PNG\r\n\x1a\n");

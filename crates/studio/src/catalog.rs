@@ -194,21 +194,51 @@ fn store_root_dir(project_root: &Path, store: CatalogStore) -> PathBuf {
         .join(store.id())
 }
 
-fn ensure_within_store_root(store_root: &Path, candidate: &Path) -> ApiResult<()> {
-    let base = std::fs::canonicalize(store_root).unwrap_or_else(|_| store_root.to_path_buf());
-    let mut probe = candidate.to_path_buf();
+fn deepest_existing_canonical(path: &Path) -> ApiResult<PathBuf> {
+    let mut probe = path.to_path_buf();
     while !probe.exists() {
         let Some(parent) = probe.parent() else {
             break;
         };
         probe = parent.to_path_buf();
     }
-    let resolved = std::fs::canonicalize(&probe).unwrap_or(probe);
-    if !resolved.starts_with(&base) && !candidate.starts_with(store_root) {
+    std::fs::canonicalize(&probe).map_err(|err| {
+        ApiError::bad_request(format!(
+            "Unable to resolve catalog path `{}`: {err}",
+            path.display()
+        ))
+    })
+}
+
+fn ensure_within_store_root(store_root: &Path, candidate: &Path) -> ApiResult<()> {
+    if !candidate.starts_with(store_root) {
         return Err(ApiError::bad_request(
             "Requested path escapes store catalog directory",
         ));
     }
+
+    let resolved_candidate = deepest_existing_canonical(candidate)?;
+    if store_root.exists() {
+        let canonical_root = std::fs::canonicalize(store_root).map_err(|err| {
+            ApiError::bad_request(format!(
+                "Unable to resolve store catalog root `{}`: {err}",
+                store_root.display()
+            ))
+        })?;
+        if !resolved_candidate.starts_with(&canonical_root) {
+            return Err(ApiError::bad_request(
+                "Requested path escapes store catalog directory via symlink",
+            ));
+        }
+    } else {
+        let canonical_ancestor = deepest_existing_canonical(store_root)?;
+        if !resolved_candidate.starts_with(&canonical_ancestor) {
+            return Err(ApiError::bad_request(
+                "Requested path escapes store catalog directory via symlink",
+            ));
+        }
+    }
+
     Ok(())
 }
 
@@ -984,10 +1014,14 @@ pub fn save_store_catalog_locales(
         let locale = validate_path_segment("locale", raw_locale)?;
         match store {
             CatalogStore::AppStore => {
-                // Preserve unknown keys in info/<locale>.yaml
+                // Preserve unknown keys in info/<locale>.yaml and always ensure `locale` is set
+                // for `fastforge appstore catalog push` compatibility.
                 let info_path = app_dir.join("info").join(format!("{locale}.yaml"));
                 ensure_within_store_root(&store_root, &info_path)?;
                 let mut info_map = read_yaml_mapping(&info_path);
+                info_map
+                    .entry(YamlValue::String("locale".to_string()))
+                    .or_insert_with(|| YamlValue::String(locale.clone()));
                 for key in ["name", "subtitle"] {
                     if let Some(val) = fields.get(key) {
                         yaml_set_or_remove_string(&mut info_map, key, val);
@@ -996,6 +1030,7 @@ pub fn save_store_catalog_locales(
                 write_yaml_mapping(&info_path, &info_map)?;
 
                 // Preserve unknown keys in versions/<platform>/<version>/<locale>/localization.yaml
+                // and ensure `locale` is present for newly added locales.
                 let vloc_path = app_dir
                     .join("versions")
                     .join(platform.as_deref().unwrap_or("IOS"))
@@ -1004,6 +1039,9 @@ pub fn save_store_catalog_locales(
                     .join("localization.yaml");
                 ensure_within_store_root(&store_root, &vloc_path)?;
                 let mut vloc_map = read_yaml_mapping(&vloc_path);
+                vloc_map
+                    .entry(YamlValue::String("locale".to_string()))
+                    .or_insert_with(|| YamlValue::String(locale.clone()));
                 for key in ["promotionalText", "description", "keywords", "whatsNew"] {
                     if let Some(val) = fields.get(key) {
                         yaml_set_or_remove_string(&mut vloc_map, key, val);
@@ -2038,6 +2076,69 @@ mod tests {
         assert!(validate_path_segment("device_type", "..").is_err());
         assert!(validate_file_name("../secret.png").is_err());
         assert!(validate_file_name("script.sh").is_err());
+    }
+
+    #[test]
+    fn appstore_new_locale_writes_locale_key_for_catalog_push() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+
+        let mut locales = BTreeMap::new();
+        let mut ja = BTreeMap::new();
+        ja.insert("name".to_string(), "デモアプリ".to_string());
+        ja.insert("description".to_string(), "日本語の説明".to_string());
+        locales.insert("ja".to_string(), ja);
+
+        save_store_catalog_locales(
+            root,
+            "appstore",
+            &UpdateCatalogLocalesRequest {
+                app_id: "com.demo.newloc".to_string(),
+                platform: Some("IOS".to_string()),
+                version: Some("1.0.0".to_string()),
+                locales,
+            },
+        )
+        .unwrap();
+
+        let info_path = root.join(".fastforge/stores/appstore/com.demo.newloc/info/ja.yaml");
+        let vloc_path = root.join(
+            ".fastforge/stores/appstore/com.demo.newloc/versions/IOS/1.0.0/ja/localization.yaml",
+        );
+        let info_map = read_yaml_mapping(&info_path);
+        let vloc_map = read_yaml_mapping(&vloc_path);
+        assert_eq!(yaml_get_string(&info_map, "locale").as_deref(), Some("ja"));
+        assert_eq!(yaml_get_string(&vloc_map, "locale").as_deref(), Some("ja"));
+    }
+
+    #[test]
+    fn ensure_within_store_root_rejects_outside_and_symlink_escape() {
+        let project = TempDir::new().unwrap();
+        let outside = TempDir::new().unwrap();
+        let store_root = project.path().join(".fastforge/stores/appstore");
+        std::fs::create_dir_all(&store_root).unwrap();
+
+        // Direct outside path is rejected
+        assert!(ensure_within_store_root(&store_root, &outside.path().join("evil.yaml")).is_err());
+
+        // Inside non-existent child is allowed
+        let valid_child = store_root.join("com.demo.app/info/en-US.yaml");
+        assert!(ensure_within_store_root(&store_root, &valid_child).is_ok());
+
+        // Symlink inside store_root pointing outside must be rejected
+        let link_path = store_root.join("escaped_app");
+        #[cfg(unix)]
+        let symlink_res = std::os::unix::fs::symlink(outside.path(), &link_path);
+        #[cfg(windows)]
+        let symlink_res = std::os::windows::fs::symlink_dir(outside.path(), &link_path);
+
+        if symlink_res.is_ok() {
+            let escaped_target = link_path.join("info/en-US.yaml");
+            assert!(
+                ensure_within_store_root(&store_root, &escaped_target).is_err(),
+                "Symlink pointing outside store_root must be rejected"
+            );
+        }
     }
 
     #[test]
