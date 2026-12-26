@@ -1,12 +1,15 @@
 //! The staged Windows application and the raw files used to package it.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use fastforge_core::signing::windows::AzureTrustedSigningConfig;
 use fastforge_core::{
     PackageConfig, PackageError, ProjectSettings, Variables, environment_variables,
     render_variables,
 };
+use serde::Deserialize;
 
 use crate::packager::fs_util::copy_dir_contents_excluding;
 use crate::packager::raw::{copy_rendered_tree, single_file_with_suffix};
@@ -84,6 +87,24 @@ impl RawPackaging {
         cmd.envs(environment_variables(&self.variables));
     }
 
+    /// Merged environment map matching [`Self::apply_env`], used when invoking
+    /// shared Windows signing helpers.
+    pub fn signing_env(&self, config: &PackageConfig) -> HashMap<String, String> {
+        let mut merged = config.environment.clone();
+        merged.extend(
+            environment_variables(&self.variables).map(|(k, v)| (k.to_string(), v.to_string())),
+        );
+        merged
+    }
+
+    /// Looks up a variable from `raw.variables`, then `config.environment`,
+    /// then the current process environment.
+    pub fn lookup_env(&self, config: &PackageConfig, key: &str) -> Option<String> {
+        self.value(key)
+            .or_else(|| config.env_var(key))
+            .filter(|s| !s.trim().is_empty())
+    }
+
     /// Bundle first, then the shared overlay, then the format's own files.
     pub fn stage(&self, config: &PackageConfig, root: &Path) -> Result<(), PackageError> {
         copy_dir_contents_excluding(&config.build_output_dir, root, &is_debug_symbols)?;
@@ -108,6 +129,51 @@ impl RawPackaging {
     /// make_config values still take precedence for the actual metadata.
     pub fn value(&self, key: &str) -> Option<String> {
         self.variables.get(key).filter(|s| !s.is_empty()).cloned()
+    }
+}
+
+/// Shared YAML configuration block for Microsoft Azure Trusted Signing in
+/// `make_config.yaml` (`azure_trusted_signing:` or `azure-trusted-signing:`).
+#[derive(Debug, Default, Clone, Deserialize)]
+pub struct AzureTrustedSigningYaml {
+    #[serde(default)]
+    pub endpoint: Option<String>,
+    #[serde(default, alias = "account_name", alias = "account-name")]
+    pub code_signing_account_name: Option<String>,
+    #[serde(
+        default,
+        alias = "profile_name",
+        alias = "profile-name",
+        alias = "certificate-profile-name"
+    )]
+    pub certificate_profile_name: Option<String>,
+    #[serde(default, alias = "dlib-path")]
+    pub dlib_path: Option<String>,
+    #[serde(default, alias = "timestamp-url")]
+    pub timestamp_url: Option<String>,
+    #[serde(default, alias = "digest-algorithm")]
+    pub digest_algorithm: Option<String>,
+    #[serde(default, alias = "correlation-id")]
+    pub correlation_id: Option<String>,
+    #[serde(default, alias = "exclude-credentials")]
+    pub exclude_credentials: Option<Vec<String>>,
+}
+
+impl AzureTrustedSigningYaml {
+    pub fn into_config(self) -> AzureTrustedSigningConfig {
+        AzureTrustedSigningConfig {
+            endpoint: self.endpoint.unwrap_or_default(),
+            code_signing_account_name: self.code_signing_account_name.unwrap_or_default(),
+            certificate_profile_name: self.certificate_profile_name.unwrap_or_default(),
+            dlib_path: self
+                .dlib_path
+                .filter(|s| !s.trim().is_empty())
+                .map(PathBuf::from),
+            timestamp_url: self.timestamp_url.filter(|s| !s.trim().is_empty()),
+            digest_algorithm: self.digest_algorithm.filter(|s| !s.trim().is_empty()),
+            correlation_id: self.correlation_id.filter(|s| !s.trim().is_empty()),
+            exclude_credentials: self.exclude_credentials.filter(|v| !v.is_empty()),
+        }
     }
 }
 

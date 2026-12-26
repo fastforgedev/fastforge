@@ -3,6 +3,10 @@
 
 mod codesign;
 pub mod secret;
+pub mod windows;
 
 pub use codesign::codesign;
 pub use secret::{Redacted, SecretError, SecretInput, TempSecretFile};
+pub use windows::{
+    AzureTrustedSigningConfig, PfxSigningConfig, SignToolError, WindowsSignBackend, WindowsSigner,
+};
