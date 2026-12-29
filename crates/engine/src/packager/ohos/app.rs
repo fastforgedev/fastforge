@@ -46,6 +46,7 @@ mod tests {
             platform: Platform::Ohos,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "app".into(),
             is_installer: false,

@@ -113,6 +113,7 @@ mod tests {
             platform,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "tar.gz".into(),
             is_installer: false,

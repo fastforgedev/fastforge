@@ -79,6 +79,7 @@ mod tests {
             platform: Platform::Android,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "apk".into(),
             is_installer: false,

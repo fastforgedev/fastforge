@@ -71,6 +71,7 @@ impl Project {
                 platform: build.platform,
                 flavor: None,
                 channel: None,
+                layout: None,
                 artifact_name: None,
                 package_format: packager.package_format().into(),
                 is_installer: packager.name() == "pkg",

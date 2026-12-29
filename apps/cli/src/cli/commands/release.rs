@@ -142,6 +142,7 @@ fn run(args: &ReleaseArgs) -> Result<()> {
                 platform: &job.package.platform,
                 targets: &targets,
                 channel: job.package.channel.clone(),
+                layout: None,
                 artifact_name: opts.artifact_name.clone(),
                 clean_before_build,
                 skip_build: false,

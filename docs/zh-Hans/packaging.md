@@ -74,6 +74,7 @@ fastforge package --platform linux --targets deb --input-dir build/release \
 | 参数                                  | 说明                                                   |
 | ------------------------------------- | ------------------------------------------------------ |
 | `--channel <CHANNEL>`                 | 渠道名；在默认产物名中替代 flavor 段                   |
+| `--layout <LAYOUT>`                   | 所选目标的包内布局变体（例如 Linux `deb` 的 `uos`）    |
 | `--artifact-name <TEMPLATE>`          | Mustache 产物名模板（见下文）                          |
 | `--output <DIR>`                      | 输出目录（见下文）                                     |
 | `--skip-clean`                        | 构建前跳过 `flutter clean`                             |
@@ -99,7 +100,7 @@ fastforge package --platform linux --targets deb --input-dir build/release \
 {{name}}{{#flavor}}-{{flavor}}{{/flavor}}-{{build_name}}{{#has_build_number}}+{{build_number}}{{/has_build_number}}{{#is_profile}}-{{build_mode}}{{/is_profile}}-{{platform}}{{#is_installer}}-setup{{/is_installer}}{{#ext}}.{{ext}}{{/ext}}
 ```
 
-设置 channel 后，`{{channel}}` 会替代 flavor 段。`ext` 为格式名，但 AppImage 为 `AppImage`、Pacman 为 `pkg.tar.zst`、`custom` 为 `output_extension`；`direct` 没有扩展名，产物是一个目录。`--artifact-name` 可用的变量有 `name`、`version`、`build_name`、`build_number`、`build_mode`、`platform`、`flavor`、`channel`、`ext`，以及布尔值 `is_installer`（仅 `exe`）、`is_profile` 和 `has_build_number`。
+设置 channel 后，`{{channel}}` 会替代 flavor 段。`ext` 为格式名，但 AppImage 为 `AppImage`、Pacman 为 `pkg.tar.zst`、`custom` 为 `output_extension`；`direct` 没有扩展名，产物是一个目录。`--artifact-name` 可用的变量有 `name`、`version`、`build_name`、`build_number`、`build_mode`、`platform`、`flavor`、`channel`、`layout`、`ext`，以及布尔值 `is_installer`（仅 `exe`）、`is_profile` 和 `has_build_number`。
 
 ### 格式配置
 
@@ -119,11 +120,12 @@ Fastforge 在原始打包文件中以 `${NAME}` 的形式提供以下变量，�
 | `APP_DESCRIPTION`、`APP_HOMEPAGE`                         | `project.description` / `project.homepage`，其次取自 `pubspec.yaml` 或 `Cargo.toml`     |
 | `APP_ID`                                                  | `project.app_id`；Linux 其次取 `linux/CMakeLists.txt` 的 `APPLICATION_ID`，最后为可执行文件名；Windows EXE/MSIX 使用最终安装器或清单标识 |
 | `APP_LICENSE`、`APP_MAINTAINER`                           | `project.license`（SPDX 表达式）和 `project.maintainer`（`姓名 <邮箱>`），其次回退到 `Cargo.toml` 的 `license` 与首个 `authors` |
-| `BUILD_MODE`、`FLAVOR`、`CHANNEL`、`PLATFORM`、`PACKAGE_FORMAT` | 构建与打包选项                                                                    |
+| `BUILD_MODE`、`FLAVOR`、`CHANNEL`、`PLATFORM`、`PACKAGE_FORMAT`、`PACKAGE_LAYOUT` | 构建与打包选项（未传 `--layout` 时 `PACKAGE_LAYOUT` 为空） |
 | `BUILD_OUTPUT_DIRECTORY`、`OUTPUT_DIRECTORY`              | 构建输出目录和产物输出目录的绝对路径                                                   |
 | `PACKAGE_NAME`、`PACKAGE_VERSION`                         | Linux 的 `make_config.yaml` 的 `package_name`，其次 `project.package_name`，最后为格式默认值；版本采用该格式语法，Windows EXE 使用构建名称，MSIX 使用四段版本号 |
-| `PACKAGE_ARCH`、`ARCH`                                    | 该格式的架构名（DEB 为 `amd64`，Windows 为 `x64`/`arm64`，取自可执行文件的机器类型）以及 `x86_64` 或 `aarch64`                    |
-| `INSTALL_DIR`                                             | DEB、RPM 和 Pacman 为 `project.install_dir`（支持打包变量渲染）或默认 `/opt/<binary>`；Windows EXE 为 Inno 安装目录 |
+| `PACKAGE_ARCH`、`ARCH`                                    | 该格式的架构名（DEB 支持 `amd64`、`arm64`、`loong64`、`mips64el`、`sw_64`、`riscv64`；Windows 为 `x64`/`arm64`，取自可执行文件的机器类型）以及 `x86_64` 或 `aarch64` |
+| `INSTALL_DIR`                                             | DEB、RPM 和 Pacman 为 `project.install_dir`（支持打包变量渲染）或默认 `/opt/<binary>`（DEB `--layout uos` 下固定为 `/opt/apps/<appid>/files`）；Windows EXE 为 Inno 安装目录 |
+| `UOS_APP_DIR`                                             | 仅 Linux DEB `--layout uos`：`/opt/apps/<appid>`                                       |
 | `RPM_RELEASE`、`RPM_FILE_LIST`、`RPM_PRIVATE_LIBS`        | 仅 RPM。构建号的第一段（没有构建号时为 `1`）、`%files -f` 清单的路径，以及用于 `%__requires_exclude` 的 bundle 库清单 |
 | `PACKAGING_DIRECTORY`、`OUTPUT_ARTIFACT_PATH`             | Linux/Windows 原生包的暂存根目录（AppImage 为 AppDir）和产物路径           |
 
@@ -195,6 +197,6 @@ fastforge package --targets zip \
 
 ## 自动化
 
-需要组合多个打包目标、发布或其他命令时，使用[本地工作流](workflows.md)。`fastforgedev/actions/package` action 要求提供 `platform` 和单个 `target`，并接受 `output`（默认 `dist/`）、`artifact-name`、`channel`、`skip-clean`、`build-target`、`hook-pre`、`hook-post`、`notarize` 和 `build-args`（JSON object 字符串，承载其他所有构建参数，如 `{"flavor":"dev","dart-define":{"APP_ENV":"dev"}}`）。
+需要组合多个打包目标、发布或其他命令时，使用[本地工作流](workflows.md)。`fastforgedev/actions/package` action 要求提供 `platform` 和单个 `target`，并接受 `output`（默认 `dist/`）、`artifact-name`、`channel`、`layout`、`skip-clean`、`build-target`、`hook-pre`、`hook-post`、`notarize` 和 `build-args`（JSON object 字符串，承载其他所有构建参数，如 `{"flavor":"dev","dart-define":{"APP_ENV":"dev"}}`）。
 
-产物模板会拒绝未知变量、未闭合或不匹配的区块、partial 及分隔符修改；已知可选变量（`flavor`、`channel`、`build_number`、`ext`）允许缺失。仍支持注释、嵌套／反向区块和不转义变量。打包 JSON 使用统一的公共字段，反映最终公共配置。
+产物模板会拒绝未知变量、未闭合或不匹配的区块、partial 及分隔符修改；已知可选变量（`flavor`、`channel`、`layout`、`build_number`、`ext`）允许缺失。仍支持注释、嵌套／反向区块和不转义变量。打包 JSON 使用统一的公共字段，反映最终公共配置。

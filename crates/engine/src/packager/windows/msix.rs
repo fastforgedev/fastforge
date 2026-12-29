@@ -1781,6 +1781,7 @@ mod tests {
             platform: Platform::Windows,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "msix".into(),
             is_installer: false,

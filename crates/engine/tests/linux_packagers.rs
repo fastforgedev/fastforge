@@ -110,6 +110,7 @@ fn config(project: &Project, format: &str, version: &str) -> PackageConfig {
         platform: Platform::Linux,
         flavor: None,
         channel: None,
+        layout: None,
         artifact_name: None,
         package_format: format.into(),
         is_installer: false,
@@ -123,10 +124,18 @@ fn config(project: &Project, format: &str, version: &str) -> PackageConfig {
 
 /// Packages `project` in its directory and returns the artifact.
 fn package(project: &Project, packager: &dyn AppPackager, format: &str, version: &str) -> PathBuf {
+    package_with_config(project, packager, config(project, format, version))
+}
+
+fn package_with_config(
+    project: &Project,
+    packager: &dyn AppPackager,
+    cfg: PackageConfig,
+) -> PathBuf {
     let _guard = CWD.lock().unwrap_or_else(|e| e.into_inner());
     let previous = std::env::current_dir().unwrap();
     std::env::set_current_dir(&project.root).unwrap();
-    let result = packager.package(&config(project, format, version));
+    let result = packager.package(&cfg);
     std::env::set_current_dir(previous).unwrap();
     let artifact = result.unwrap().artifacts.remove(0);
     std::path::absolute(project.root.join(artifact)).unwrap()
@@ -898,4 +907,155 @@ fn pacman_follows_custom_install_dir() {
         &["-xOf", s(&artifact), "etc/dev.example.hola/install.conf"],
     );
     assert_eq!(conf, "dir=/opt/apps/com.example.hola\n");
+}
+
+#[test]
+#[ignore = "needs Linux with dpkg-deb (and dpkg, ldd + unshare for install checks)"]
+fn deb_uos_layout_follows_store_spec() {
+    if !has("dpkg-deb") {
+        return skip("dpkg-deb not found");
+    }
+    // Start from the project that has shared/files/etc/... AND custom
+    // project.install_dir + package_name to prove UOS ignores both and does
+    // not leak shared/ files or /usr/.
+    let project = project_with_custom_install_dir();
+    write(
+        &project.root.join("linux/packaging/deb/make_config.yaml"),
+        "postinstall_scripts:\n  - echo should-be-ignored\npostuninstall_scripts:\n  - echo should-be-ignored\n",
+    );
+
+    let mut cfg = config(&project, "deb", "1.2.3+4");
+    cfg.layout = Some("uos".into());
+    let v1 = package_with_config(&project, &LinuxDebPackager, cfg.clone());
+
+    let fields = run("dpkg-deb", &["-f", s(&v1)]);
+    assert!(fields.contains(&format!("Package: {APP_ID}\n")), "{fields}");
+    assert!(fields.contains("Version: 1.2.3.4\n"), "{fields}");
+    assert!(fields.contains("Installed-Size: "), "{fields}");
+    assert!(
+        fields.contains("Maintainer: Test <test@example.com>\n"),
+        "{fields}"
+    );
+
+    // Verify archive contents stay strictly under ./opt/apps/<appid>/ with no
+    // ./usr/ or ./etc/ entries.
+    let contents = run("dpkg-deb", &["-c", s(&v1)]);
+    for line in contents.lines() {
+        assert!(line.contains(" root/root "), "not owned by root: {line}");
+        let path = line.split_whitespace().last().unwrap_or_default();
+        assert!(
+            path == "./"
+                || path == "./opt/"
+                || path == "./opt/apps/"
+                || path.starts_with(&format!("./opt/apps/{APP_ID}")),
+            "unexpected path outside /opt/apps/{APP_ID}: {line}"
+        );
+    }
+    assert!(!contents.contains("./usr/"), "{contents}");
+    assert!(!contents.contains("./etc/"), "{contents}");
+    assert!(
+        contents.contains(&format!("./opt/apps/{APP_ID}/files/hola")),
+        "{contents}"
+    );
+    assert!(
+        contents.contains(&format!("./opt/apps/{APP_ID}/info")),
+        "{contents}"
+    );
+    assert!(
+        contents.contains(&format!(
+            "./opt/apps/{APP_ID}/entries/applications/{APP_ID}.desktop"
+        )),
+        "{contents}"
+    );
+    assert!(
+        contents.contains(&format!(
+            "./opt/apps/{APP_ID}/entries/icons/hicolor/256x256/apps/{APP_ID}.png"
+        )),
+        "{contents}"
+    );
+
+    // Control archive: has control & md5sums, NO postinst/postrm.
+    let control = tempfile::tempdir().unwrap();
+    run("dpkg-deb", &["-e", s(&v1), s(control.path())]);
+    let md5sums = std::fs::read_to_string(control.path().join("md5sums")).unwrap();
+    assert!(
+        md5sums.contains(&format!("  opt/apps/{APP_ID}/files/hola\n")),
+        "{md5sums}"
+    );
+    assert!(
+        md5sums.contains(&format!("  opt/apps/{APP_ID}/info\n")),
+        "{md5sums}"
+    );
+    assert!(!control.path().join("postinst").exists());
+    assert!(!control.path().join("postrm").exists());
+    assert!(!control.path().join("preinst").exists());
+    assert!(!control.path().join("prerm").exists());
+
+    // Extract payload and verify info JSON and .desktop entry.
+    let payload = tempfile::tempdir().unwrap();
+    run("dpkg-deb", &["-x", s(&v1), s(payload.path())]);
+    let info_raw =
+        std::fs::read_to_string(payload.path().join(format!("opt/apps/{APP_ID}/info"))).unwrap();
+    let info: serde_json::Value = serde_json::from_str(&info_raw).unwrap();
+    assert_eq!(info["appid"], APP_ID);
+    assert_eq!(info["name"], "Hola");
+    assert_eq!(info["version"], "1.2.3.4");
+    assert!(info["arch"].as_array().is_some_and(|a| !a.is_empty()));
+    assert_eq!(info["permissions"]["autostart"], false);
+
+    let desktop = std::fs::read_to_string(payload.path().join(format!(
+        "opt/apps/{APP_ID}/entries/applications/{APP_ID}.desktop"
+    )))
+    .unwrap();
+    assert!(
+        desktop.contains(&format!("Exec=/opt/apps/{APP_ID}/files/hola %U")),
+        "{desktop}"
+    );
+    assert!(desktop.contains(&format!("Icon={APP_ID}")), "{desktop}");
+
+    // Custom `.fastforge/packaging/linux/deb-uos/info` template rendering.
+    write(
+        &project.root.join(".fastforge/packaging/linux/deb-uos/info"),
+        r#"{
+  "appid": "${APP_ID}",
+  "name": "${APP_DISPLAY_NAME}",
+  "version": "${PACKAGE_VERSION}",
+  "arch": ["${PACKAGE_ARCH}"],
+  "permissions": {
+    "trayicon": true
+  }
+}
+"#,
+    );
+    let mut cfg_custom = cfg.clone();
+    cfg_custom.app_version = "1.2.3+5".into();
+    let v2 = package_with_config(&project, &LinuxDebPackager, cfg_custom);
+    let payload2 = tempfile::tempdir().unwrap();
+    run("dpkg-deb", &["-x", s(&v2), s(payload2.path())]);
+    let info2_raw =
+        std::fs::read_to_string(payload2.path().join(format!("opt/apps/{APP_ID}/info"))).unwrap();
+    let info2: serde_json::Value = serde_json::from_str(&info2_raw).unwrap();
+    assert_eq!(info2["appid"], APP_ID);
+    assert_eq!(info2["version"], "1.2.3.5");
+    assert_eq!(info2["permissions"]["trayicon"], true);
+
+    if !has("dpkg") || !has("ldd") || !userns() {
+        return skip("deb uos install checks (dpkg, ldd or unshare missing)");
+    }
+    let target = deb_root();
+    let root = target.path();
+    let dpkg = |args: &[&str]| -> (bool, String) {
+        let mut all = vec!["--root", s(root), "--log=/dev/null"];
+        all.extend_from_slice(args);
+        as_root("dpkg", &all)
+    };
+    let (ok, out) = dpkg(&["--force-depends", "-i", s(&v2)]);
+    assert!(ok, "{out}");
+    assert!(root.join(format!("opt/apps/{APP_ID}/files/hola")).is_file());
+    assert!(root.join(format!("opt/apps/{APP_ID}/info")).is_file());
+    assert!(!root.join("usr/share/applications").exists());
+
+    let (ok, out) = dpkg(&["-r", APP_ID]);
+    assert!(ok, "{out}");
+    assert!(!root.join(format!("opt/apps/{APP_ID}")).exists());
 }

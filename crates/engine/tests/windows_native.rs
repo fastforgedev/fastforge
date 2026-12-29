@@ -109,6 +109,7 @@ fn native_exe_install_uninstall_and_msix_unpack() {
             platform: Platform::Windows,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: Some(format!("{variant}.{{{{ext}}}}")),
             package_format: "exe".into(),
             is_installer: true,

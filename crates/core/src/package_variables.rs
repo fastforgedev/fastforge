@@ -34,11 +34,13 @@ pub const BUILTIN_VARIABLES: &[&str] = &[
     "CHANNEL",
     "PLATFORM",
     "PACKAGE_FORMAT",
+    "PACKAGE_LAYOUT",
     "PACKAGE_NAME",
     "PACKAGE_VERSION",
     "PACKAGE_ARCH",
     "ARCH",
     "INSTALL_DIR",
+    "UOS_APP_DIR",
     "RPM_RELEASE",
     "RPM_FILE_LIST",
     "RPM_PRIVATE_LIBS",
@@ -335,6 +337,7 @@ impl PackageConfig {
         set("CHANNEL", self.channel.clone().unwrap_or_default());
         set("PLATFORM", self.platform.as_str().to_string());
         set("PACKAGE_FORMAT", self.package_format.clone());
+        set("PACKAGE_LAYOUT", self.layout.clone().unwrap_or_default());
         set("BUILD_OUTPUT_DIRECTORY", absolute(&self.build_output_dir));
         set("OUTPUT_DIRECTORY", absolute(&self.output_dir));
         variables
@@ -925,6 +928,7 @@ stores: {}
             platform: Platform::Linux,
             flavor: None,
             channel: Some("beta".into()),
+            layout: None,
             artifact_name: None,
             package_format: "deb".into(),
             is_installer: false,
@@ -948,11 +952,27 @@ stores: {}
         assert_eq!(v["CHANNEL"], "beta");
         assert_eq!(v["PLATFORM"], "linux");
         assert_eq!(v["PACKAGE_FORMAT"], "deb");
+        assert_eq!(v["PACKAGE_LAYOUT"], "");
+        assert!(
+            environment_variables(&v).all(|(k, _)| k != "PACKAGE_LAYOUT"),
+            "empty PACKAGE_LAYOUT must not be exported to process environment"
+        );
         assert_eq!(
             Path::new(&v["BUILD_OUTPUT_DIRECTORY"]),
             config.build_output_dir
         );
         assert_eq!(v["SUPPORT"], "team@example.com");
+
+        let with_layout = PackageConfig {
+            layout: Some("uos".into()),
+            ..config.clone()
+        };
+        let vl = with_layout.package_variables(&settings);
+        assert_eq!(vl["PACKAGE_LAYOUT"], "uos");
+        assert!(
+            environment_variables(&vl).any(|(k, val)| k == "PACKAGE_LAYOUT" && val == "uos"),
+            "non-empty PACKAGE_LAYOUT must be exported to process environment"
+        );
 
         let unnumbered = PackageConfig {
             app_version: "1.2.3".into(),
@@ -978,6 +998,7 @@ stores: {}
             platform: Platform::Linux,
             flavor: None,
             channel: None,
+            layout: None,
             artifact_name: None,
             package_format: "deb".into(),
             is_installer: false,
