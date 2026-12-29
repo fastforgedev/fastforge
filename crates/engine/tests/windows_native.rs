@@ -121,7 +121,7 @@ fn native_exe_install_uninstall_and_msix_unpack() {
         if variant == "generated" {
             write(
                 &root.join("windows/packaging/exe/make_config.yaml"),
-                "privileges_required: lowest",
+                "privileges_required: lowest\nlocales: [en, pt_BR]\n",
             );
             let old = root.join("legacy");
             write(&old.join("legacy.dll"), "old");
@@ -145,9 +145,16 @@ fn native_exe_install_uninstall_and_msix_unpack() {
             let _installed = InstalledApp(install.clone());
             write(&install.join("legacy.dll"), "old");
             write(&install.join("personal.txt"), "mine");
+            let inf = root.join("setup.inf");
             run(Command::new(&exe)
                 .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"])
+                .arg("/LANG=brazilianportuguese")
+                .arg(format!("/SAVEINF={}", inf.display()))
                 .arg(format!("/DIR={}", install.display())));
+            // Check the active language, since Setup can fall back to English.
+            let settings = std::fs::read(inf).unwrap();
+            let settings = String::from_utf8_lossy(&settings).replace('\0', "");
+            assert!(settings.contains("Lang=brazilianportuguese"), "{settings}");
             assert_eq!(
                 std::fs::read(install.join("demo.exe")).unwrap(),
                 std::fs::read(&executable).unwrap()
