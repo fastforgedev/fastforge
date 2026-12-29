@@ -7,7 +7,8 @@ create_desktop_icon: true
 launch_at_startup: true
 # install_dir_name: "D:\\HELLO-WORLD"
 locales:
-  - zh
+  - zh_Hans
+  - zh_Hant
 # Space-separated list of architecture identifiers the installer is allowed to run on.
 # Defaults to `x64compatible` if not specified.
 # architectures_allowed: x64compatible

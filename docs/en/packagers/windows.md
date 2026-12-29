@@ -102,6 +102,27 @@ Inno constants such as `{app}` and preprocessor syntax remain unchanged. The ren
 
 Legacy `make_config.yaml` keys include `app_id`, `publisher_name`, `publisher_url`, `display_name`, `executable_name`, `install_dir_name`, `setup_icon_file`, `locales`, `create_desktop_icon`, `launch_at_startup`, `privileges_required`, `architectures_allowed`, `architectures_install_in_64bit_mode`, and `script_template`, a file name in `windows/packaging/exe/`. The legacy custom script still uses Liquid syntax.
 
+### Installer languages
+
+Set `locales` in `windows/packaging/exe/make_config.yaml` for the generated installer. This example offers English, Brazilian Portuguese, Simplified Chinese, and Traditional Chinese.
+
+```yaml
+locales: [en, pt_BR, zh_Hans, zh_Hant]
+```
+
+Use `zh_Hans` for Simplified Chinese and `zh_Hant` for Traditional Chinese. Existing configurations can still use `zh` or `zh_CN` for Simplified Chinese and `zh_TW` for Traditional Chinese.
+
+`pt` selects Portuguese (Portugal). `pt_BR` and `pt-BR` both select Brazilian Portuguese. Fastforge keeps the first occurrence of each language in the requested order.
+
+| [Inno Setup translations](https://jrsoftware.org/inno-setup/translations) | Locale codes |
+| --- | --- |
+| Official | `ar`, `bg`, `ca`, `co`, `cs`, `da`, `de`, `en`, `es`, `fi`, `fr`, `he`, `hu`, `hy`, `is`, `it`, `ja`, `ko`, `lt`, `nl`, `no`, `pl`, `pt`, `pt_BR`, `ru`, `sk`, `sl`, `sv`, `ta`, `th`, `tr`, `uk`, `uz`, `zh_Hans`, `zh_Hant` |
+| Community | `ab`, `af`, `el`, `en_GB`, `eo`, `eu`, `fa`, `gl`, `hr`, `id`, `sr_Cyrl`, `sr_Latn`, `vi` |
+
+Fastforge checks the compiler’s `Languages` and `Languages/Unofficial` directories first. For Inno Setup 6.5 or later, it downloads missing translations from a pinned revision of [jrsoftware/issrc](https://github.com/jrsoftware/issrc) and checks their SHA-256 hashes. English uses the compiler’s `Default.isl`. Custom Liquid templates and raw scripts manage their own translations.
+
+Downloads are cached under `~/.fastforge/tools/inno-setup/` or `$FASTFORGE_TOOLS_DIR/inno-setup/`. Set `INNO_SETUP_NO_DOWNLOAD=1` to use only installed and cached files. Fastforge warns and skips unknown or unavailable languages. If no languages remain, the installer uses English.
+
 ## MSIX
 
 Requires Windows SDK `makeappx` on `PATH`, plus `signtool` when signing. Fastforge always packages MSIX natively.
