@@ -14,10 +14,10 @@ use fastforge_engine::packager::{
     AndroidAabPackager, AndroidApkPackager, AppPackager, AppxManifest, CustomPackager,
     IOSIpaPackager, LinuxAppImagePackager, LinuxDebPackager, LinuxDirectPackager,
     LinuxFlatpakPackager, LinuxNixPackager, LinuxPacmanPackager, LinuxRpmPackager,
-    LinuxZipPackager, MacOSDmgPackager, MacOSPkgPackager, MacOSZipPackager, NOTARIZE_ENV,
-    OHOSAppPackager, OHOSHapPackager, PackageConfig, TarGzPackager, WebDirectPackager,
-    WebZipPackager, WindowsDirectPackager, WindowsExePackager, WindowsMsixPackager,
-    WindowsZipPackager,
+    LinuxSnapPackager, LinuxZipPackager, MacOSDmgPackager, MacOSPkgPackager, MacOSZipPackager,
+    NOTARIZE_ENV, OHOSAppPackager, OHOSHapPackager, PackageConfig, TarGzPackager,
+    WebDirectPackager, WebZipPackager, WindowsDirectPackager, WindowsExePackager,
+    WindowsMsixPackager, WindowsZipPackager,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -952,6 +952,7 @@ pub fn resolve_packager(
         (Platform::Linux, "flatpak") => Ok(Box::new(LinuxFlatpakPackager)),
         (Platform::Linux, "nix") => Ok(Box::new(LinuxNixPackager)),
         (Platform::Linux, "rpm") => Ok(Box::new(LinuxRpmPackager)),
+        (Platform::Linux, "snap") => Ok(Box::new(LinuxSnapPackager)),
         (Platform::Linux, "zip") => Ok(Box::new(LinuxZipPackager)),
         (Platform::Linux, "direct") => Ok(Box::new(LinuxDirectPackager)),
         (Platform::MacOS, "pkg") => Ok(Box::new(MacOSPkgPackager::from_yaml_file(

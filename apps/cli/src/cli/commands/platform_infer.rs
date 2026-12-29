@@ -19,7 +19,7 @@ fn target_candidates(target: &str) -> &'static [Platform] {
     match target {
         "aab" | "apk" => &[Platform::Android],
         "ipa" => &[Platform::IOS],
-        "appimage" | "deb" | "flatpak" | "nix" | "pacman" | "rpm" => &[Platform::Linux],
+        "appimage" | "deb" | "flatpak" | "nix" | "pacman" | "rpm" | "snap" => &[Platform::Linux],
         "dmg" | "pkg" => &[Platform::MacOS],
         "app" | "hap" => &[Platform::Ohos],
         "exe" | "msix" => &[Platform::Windows],
@@ -426,6 +426,15 @@ mod tests {
         assert_eq!(
             infer_platform_in(&[], dir.path(), Some(Platform::Linux)).unwrap(),
             Platform::Android
+        );
+    }
+
+    #[test]
+    fn snap_and_flatpak_targets_infer_linux() {
+        let dir = TempDir::new().unwrap();
+        assert_eq!(
+            infer_platform_in(&["snap", "flatpak"], dir.path(), Some(Platform::MacOS)).unwrap(),
+            Platform::Linux
         );
     }
 }

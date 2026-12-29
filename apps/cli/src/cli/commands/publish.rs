@@ -3,9 +3,9 @@ use clap::Args;
 use fastforge_engine::publisher::{
     AppGalleryPublisher, AppPublisher, AppStorePublisher, AptRepoPublisher, AurPublisher,
     CosPublisher, CustomPublisher, FirPublisher, FirebaseHostingPublisher, FirebasePublisher,
-    GitHubPublisher, GiteaPublisher, MicrosoftStorePublisher, MinioPublisher, OssPublisher,
-    PacmanRepoPublisher, PgyerPublisher, PlayStorePublisher, PublishConfig,
-    PublishProgressCallback, QiniuPublisher, S3Publisher, VercelPublisher,
+    FlathubPublisher, GitHubPublisher, GiteaPublisher, MicrosoftStorePublisher, MinioPublisher,
+    OssPublisher, PacmanRepoPublisher, PgyerPublisher, PlayStorePublisher, PublishConfig,
+    PublishProgressCallback, QiniuPublisher, S3Publisher, SnapcraftPublisher, VercelPublisher,
 };
 use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
@@ -28,7 +28,7 @@ pub struct PublishArgs {
         short,
         long = "targets",
         alias = "target",
-        value_name = "appgallery,appstore,fir,firebase,gitea,github,msstore,playstore,pgyer,qiniu,vercel"
+        value_name = "appgallery,appstore,aur,fir,firebase,flathub,gitea,github,msstore,playstore,pgyer,qiniu,snapcraft,vercel"
     )]
     pub targets: Option<String>,
     /// The version of the app
@@ -227,6 +227,23 @@ pub struct ProviderArgs {
     pub vercel_org_id: Option<String>,
     #[arg(long = "vercel-project-id", help_heading = "vercel")]
     pub vercel_project_id: Option<String>,
+
+    /// Snap Store release channel (e.g., stable, beta, latest/edge)
+    #[arg(long = "snapcraft-channel", help_heading = "snapcraft")]
+    pub snapcraft_channel: Option<String>,
+
+    /// Target Flathub GitHub repository (e.g., flathub/com.example.App)
+    #[arg(long = "flathub-repo", help_heading = "flathub")]
+    pub flathub_repo: Option<String>,
+    /// Public download URL written into the Flathub manifest
+    #[arg(long = "flathub-source-url", help_heading = "flathub")]
+    pub flathub_source_url: Option<String>,
+    /// Relative path to the Flatpak manifest inside the Flathub repository
+    #[arg(long = "flathub-manifest", help_heading = "flathub")]
+    pub flathub_manifest: Option<String>,
+    /// Optional fork repository (`owner/repo`) to push the PR branch to
+    #[arg(long = "flathub-fork-repo", help_heading = "flathub")]
+    pub flathub_fork_repo: Option<String>,
 }
 
 impl ProviderArgs {
@@ -315,6 +332,11 @@ impl ProviderArgs {
             ("qiniu-savekey-prefix", self.qiniu_savekey_prefix.as_ref()),
             ("vercel-org-id", self.vercel_org_id.as_ref()),
             ("vercel-project-id", self.vercel_project_id.as_ref()),
+            ("snapcraft-channel", self.snapcraft_channel.as_ref()),
+            ("flathub-repo", self.flathub_repo.as_ref()),
+            ("flathub-source-url", self.flathub_source_url.as_ref()),
+            ("flathub-manifest", self.flathub_manifest.as_ref()),
+            ("flathub-fork-repo", self.flathub_fork_repo.as_ref()),
         ];
         entries
             .into_iter()
@@ -481,9 +503,11 @@ pub fn publish_artifact_with_env(
         "apt-repo" => AptRepoPublisher::new().publish(publish_config, progress),
         "pacman-repo" => PacmanRepoPublisher::new().publish(publish_config, progress),
         "aur" => AurPublisher::new().publish(publish_config, progress),
+        "snapcraft" => SnapcraftPublisher::new().publish(publish_config, progress),
+        "flathub" => FlathubPublisher::new().publish(publish_config, progress),
         "custom" => CustomPublisher::new().publish(publish_config, progress),
         _ => Err(fastforge_engine::publisher::PublishError::General(format!(
-            "Unsupported publish target: `{}`. Currently supported: s3, minio, qiniu, oss, cos, fir, firebase, firebase-hosting, github, gitea, appstore, appgallery, msstore, playstore, pgyer, vercel, apt-repo, pacman-repo, aur, custom",
+            "Unsupported publish target: `{}`. Currently supported: s3, minio, qiniu, oss, cos, fir, firebase, firebase-hosting, github, gitea, appstore, appgallery, msstore, playstore, pgyer, vercel, apt-repo, pacman-repo, aur, snapcraft, flathub, custom",
             target
         ))),
     };
@@ -565,5 +589,26 @@ mod tests {
         assert_eq!(resolved["flight-id"], "flt-1");
         assert_eq!(resolved["commit"], "false");
         assert_eq!(resolved["replace-pending"], "true");
+    }
+
+    #[test]
+    fn snapcraft_and_flathub_provider_flags_resolve_to_unprefixed_arguments() {
+        let provider = ProviderArgs {
+            snapcraft_channel: Some("latest/beta".to_string()),
+            flathub_repo: Some("flathub/com.example.App".to_string()),
+            flathub_source_url: Some("https://example.com/app.tar.gz".to_string()),
+            flathub_manifest: Some("com.example.App.yml".to_string()),
+            flathub_fork_repo: Some("myuser/com.example.App".to_string()),
+            ..Default::default()
+        };
+        let raw = provider.to_arguments();
+        let snap = resolve_target_arguments("snapcraft", raw.clone());
+        assert_eq!(snap["channel"], "latest/beta");
+
+        let flat = resolve_target_arguments("flathub", raw);
+        assert_eq!(flat["repo"], "flathub/com.example.App");
+        assert_eq!(flat["source-url"], "https://example.com/app.tar.gz");
+        assert_eq!(flat["manifest"], "com.example.App.yml");
+        assert_eq!(flat["fork-repo"], "myuser/com.example.App");
     }
 }
