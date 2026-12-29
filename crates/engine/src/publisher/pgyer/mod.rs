@@ -155,7 +155,11 @@ impl AppPublisher for PgyerPublisher {
     ) -> Result<PublishResult, PublishError> {
         let artifact_path = artifact_path(config)?;
         let pgyer_config = PgyerConfig::parse(config)?;
-        println!("config:\n{}", pgyer_config.to_pretty_json());
+        if fastforge_core::is_json_output_enabled() {
+            eprintln!("config:\n{}", pgyer_config.to_pretty_json());
+        } else {
+            println!("config:\n{}", pgyer_config.to_pretty_json());
+        }
 
         // Dart: `filePath.split('.').last`
         let build_type = artifact_path.rsplit('.').next().unwrap_or_default();
@@ -276,11 +280,19 @@ fn get_build_info_with_retry(
             }
             BUILD_INFO_PROCESSING_CODE => {
                 try_count += 1;
-                println!("应用发布信息获取中，请稍等 {try_count}");
+                if fastforge_core::is_json_output_enabled() {
+                    eprintln!("应用发布信息获取中，请稍等 {try_count}");
+                } else {
+                    println!("应用发布信息获取中，请稍等 {try_count}");
+                }
             }
             BUILD_INFO_INVALID_REQUEST_CODE if try_count < MAX_INVALID_REQUEST_RETRIES => {
                 try_count += 1;
-                println!("应用发布信息获取中，请稍等 {try_count}");
+                if fastforge_core::is_json_output_enabled() {
+                    eprintln!("应用发布信息获取中，请稍等 {try_count}");
+                } else {
+                    println!("应用发布信息获取中，请稍等 {try_count}");
+                }
             }
             BUILD_INFO_FAILED_CODE => {
                 return Err(PublishError::General(format!(

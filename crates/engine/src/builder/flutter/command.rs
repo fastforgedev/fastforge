@@ -22,11 +22,24 @@ impl<'a> FlutterCommand<'a> {
         let mut cmd = self.base_command()?;
         cmd.arg("clean");
         echo_command("flutter clean");
-        let status = cmd
-            .stdout(Stdio::inherit())
-            .stderr(Stdio::inherit())
-            .status()
-            .map_err(|e| BuildError::Io(format!("Failed to execute flutter clean: {}", e)))?;
+        let status = if fastforge_core::is_json_output_enabled() {
+            cmd.stdout(Stdio::piped()).stderr(Stdio::inherit());
+            let mut child = cmd
+                .spawn()
+                .map_err(|e| BuildError::Io(format!("Failed to execute flutter clean: {}", e)))?;
+            if let Some(mut stdout) = child.stdout.take() {
+                let mut sink = std::io::stderr();
+                let _ = std::io::copy(&mut stdout, &mut sink);
+            }
+            child
+                .wait()
+                .map_err(|e| BuildError::Io(format!("Failed to execute flutter clean: {}", e)))?
+        } else {
+            cmd.stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .status()
+                .map_err(|e| BuildError::Io(format!("Failed to execute flutter clean: {}", e)))?
+        };
         if !status.success() {
             eprintln!(
                 "\x1b[33mWarning: flutter clean exited with code {}\x1b[0m",
@@ -46,10 +59,25 @@ impl<'a> FlutterCommand<'a> {
     ) -> Result<(i32, String), BuildError> {
         let mut cmd = self.base_command()?;
         cmd.arg("build").arg(subcommand).args(arguments);
-        cmd.stdout(Stdio::inherit()).stderr(Stdio::piped());
+        let redirect_stdout = fastforge_core::is_json_output_enabled();
+        if redirect_stdout {
+            cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        } else {
+            cmd.stdout(Stdio::inherit()).stderr(Stdio::piped());
+        }
         let mut child = cmd
             .spawn()
             .map_err(|e| BuildError::Io(format!("Failed to execute flutter build: {}", e)))?;
+        let stdout_handle = if redirect_stdout {
+            child.stdout.take().map(|mut stdout| {
+                std::thread::spawn(move || {
+                    let mut sink = std::io::stderr();
+                    let _ = std::io::copy(&mut stdout, &mut sink);
+                })
+            })
+        } else {
+            None
+        };
         let mut captured = String::new();
         if let Some(stderr) = child.stderr.take() {
             let mut reader = BufReader::new(stderr);
@@ -61,6 +89,9 @@ impl<'a> FlutterCommand<'a> {
                 captured.push_str(&String::from_utf8_lossy(&line));
                 line.clear();
             }
+        }
+        if let Some(handle) = stdout_handle {
+            let _ = handle.join();
         }
         let status = child
             .wait()

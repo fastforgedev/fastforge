@@ -8,12 +8,15 @@ fastforge [OPTIONS] <COMMAND>
 
 Global options:
 
-| Option               | Description                                                             |
-| -------------------- | ----------------------------------------------------------------------- |
-| `-h, --help`         | Show help                                                               |
-| `-V, --version`      | Show the version                                                        |
-| `--no-version-check` | Skip the update check that runs before every command (on by default)    |
-| `--version-check`    | Re-enable the update check (overrides an earlier `--no-version-check`) |
+| Option                    | Description                                                             |
+| ------------------------- | ----------------------------------------------------------------------- |
+| `-h, --help`              | Show help                                                               |
+| `-V, --version`           | Show the version                                                        |
+| `--no-version-check`      | Skip the update check that runs before every command (on by default)    |
+| `--version-check`         | Re-enable the update check (overrides an earlier `--no-version-check`)  |
+| `--output-format <FORMAT>` | Output format for structured commands: `text` (default) or `json`      |
+
+When `--output-format json` (or `--json` on `build`, `package`, `publish`, or `workflow`) is enabled, `stdout` emits only a single JSON document using the unified envelope (`ok`, `command`, `durationMs`, `artifacts`, `published`, `data`, `error`), while progress messages, build logs, and hook output are routed to `stderr`. Failed commands also emit a JSON error envelope (`ok: false`) before exiting with a non-zero status.
 
 Before running a command (other than `upgrade` and `version-check`, which run their own check), fastforge checks GitHub releases for a newer version via the `/releases/latest` redirect and prints an upgrade hint (or a "latest version" note) to stderr. The check times out after 5 seconds and never fails the command.
 
@@ -127,6 +130,7 @@ fastforge build [OPTIONS]
 | `--build-split-debug-info <PATH>`     | Debug-symbol output directory        |
 | `--build-tree-shake-icons`            | Enable icon tree shaking             |
 | `--build-profile`                     | Use profile mode                     |
+| `--json`                              | Emit structured JSON output to stdout (shorthand for `--output-format json`) |
 
 See [Building](building.md) for the current scope of the `build` command and builder status.
 
@@ -208,6 +212,7 @@ fastforge package [OPTIONS]
 | `--hook-pre <COMMAND>`                | Shell command to run before packaging                                       |
 | `--hook-post <COMMAND>`               | Shell command to run after packaging                                        |
 | `--notarize`                          | Notarize and staple macOS DMG, PKG, and ZIP artifacts                       |
+| `--json`                              | Emit structured JSON output to stdout (shorthand for `--output-format json`) |
 
 > [!WARNING]
 > `distribute_options.yaml` is deprecated. It is still read for backward compatibility, but it gets no new features. Use `--output` and environment variables with `package`, and [local workflows](workflows.md) instead of `release`.
@@ -230,6 +235,7 @@ fastforge publish [OPTIONS]
 | `-t, --targets <TARGET,...>`   | Comma-separated publishing targets (alias `--target`); required |
 | `--app-version <VERSION>`      | App version passed to publishers                           |
 | `--publish-arg <KEY=VALUE>`    | Publisher argument; repeatable                             |
+| `--json`                       | Emit structured JSON output to stdout (shorthand for `--output-format json`) |
 
 Provider-specific options are also accepted and forwarded to the matching publisher with their prefix stripped (`--github-repo` becomes `repo` for `github`): `--appgallery-app-id`, `--firebase-app`, `--firebase-release-notes[-file]`, `--firebase-testers[-file]`, `--firebase-groups[-file]`, `--firebase-hosting-project-id`, `--github-repo`, `--github-repo-owner`, `--github-repo-name`, `--github-release-title`, `--github-release-draft`, `--github-release-prerelease`, `--minio-endpoint`, `--minio-access-key`, `--minio-secret-key`, `--minio-region`, `--minio-bucket`, `--minio-savekey-prefix`, `--pgyer-*`, `--playstore-package-name`, `--playstore-track`, `--qiniu-bucket`, `--qiniu-bucket-domain`, `--qiniu-savekey-prefix`, `--vercel-org-id` and `--vercel-project-id`. `--firebase-app` is required for the `firebase` target. Publishers read credentials from the environment plus the `variables` in `distribute_options.yaml`.
 
@@ -272,6 +278,7 @@ fastforge workflow run [OPTIONS]
 | `-e, --event <EVENT>`         | Simulate an event; defaults to `workflow_dispatch`   |
 | `-w, --workspace <WORKSPACE>` | Working directory; defaults to the current directory |
 | `-i, --input <KEY=VALUE>`     | Input; repeatable                                    |
+| `--json`                      | Emit structured JSON output to stdout (shorthand for `--output-format json`) |
 
 Without `--file`, workflows are discovered in `.fastforge/workflows/`, `.minact/workflows/` and `.github/workflows/` under the workspace; the command runs only when exactly one is found. See [Local Workflows](workflows.md#discover-workflows).
 
@@ -285,14 +292,15 @@ fastforge workflow list [OPTIONS]
 | ----------------- | ---------------- |
 | `-d, --dir <DIR>` | Search directory |
 | `-v, --verbose`   | Show details     |
+| `--json`          | Emit structured JSON output to stdout (shorthand for `--output-format json`) |
 
 ### Validate
 
 ```text
-fastforge workflow validate <FILE>
+fastforge workflow validate [OPTIONS] <FILE>
 ```
 
-Checks the YAML and its structure (at least one job, every job has steps, each step has exactly one of `uses` or `run`) and exits nonzero when invalid. Action inputs are not checked until the workflow runs.
+Checks the YAML and its structure (at least one job, every job has steps, each step has exactly one of `uses` or `run`) and exits nonzero when invalid. Pass `--json` (or `--output-format json`) for structured JSON validation output. Action inputs are not checked until the workflow runs.
 
 ## `appstore`
 

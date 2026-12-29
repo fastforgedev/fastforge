@@ -1,7 +1,8 @@
 use anyhow::{Context, Result, anyhow};
 use clap::Args;
 use fastforge_core::{
-    ProjectSettings, default_packaging_root, environment_variables, resolve_packaging_root,
+    CliArtifact, CliJsonResponse, ProjectSettings, default_packaging_root, environment_variables,
+    resolve_packaging_root,
 };
 use fastforge_engine::builder::{
     AppBuilder, BuildConfig, BuildError, BuildResult, CargoAppBuilder, CrossXcodeAppBuilder,
@@ -28,7 +29,8 @@ use std::process::Command;
 use std::str::FromStr;
 
 use crate::config::DistributeOptions;
-use crate::utils::{bright_green, global_variables, run_streaming, yellow};
+use crate::utils::{bright_green, emit_human_line, global_variables, run_streaming, yellow};
+use std::time::Instant;
 
 #[derive(Args)]
 pub struct PackageArgs {
@@ -126,6 +128,10 @@ pub struct PackageArgs {
     /// notarytool`. Credentials come from the environment.
     #[arg(long = "notarize")]
     pub notarize: bool,
+
+    /// Emit structured JSON output to stdout (shorthand for `--output-format json`).
+    #[arg(long = "json", default_value_t = false)]
+    pub json: bool,
 }
 
 impl PackageArgs {
@@ -244,7 +250,52 @@ fn parse_dart_defines(items: &[String]) -> Map<String, Value> {
     defines
 }
 
-pub async fn execute(args: &PackageArgs) -> Result<()> {
+struct PackageExecutionSummary {
+    platform: String,
+    targets: Vec<String>,
+    output_dir: String,
+    artifacts: Vec<PathBuf>,
+}
+
+pub async fn execute(args: &PackageArgs, json_mode: bool) -> Result<()> {
+    let started = Instant::now();
+    match execute_inner(args) {
+        Ok(summary) => {
+            if json_mode {
+                let artifacts = summary
+                    .artifacts
+                    .iter()
+                    .map(CliArtifact::from_path_lossy)
+                    .collect();
+                let response =
+                    CliJsonResponse::success("package", started.elapsed().as_millis() as u64)
+                        .with_artifacts(artifacts)
+                        .with_data(serde_json::json!({
+                            "platform": summary.platform,
+                            "targets": summary.targets,
+                            "outputDir": summary.output_dir,
+                        }));
+                println!("{}", response.to_json_pretty()?);
+            }
+            Ok(())
+        }
+        Err(err) => {
+            if json_mode {
+                let response = CliJsonResponse::failure(
+                    "package",
+                    started.elapsed().as_millis() as u64,
+                    "package_failed",
+                    err.to_string(),
+                );
+                println!("{}", response.to_json_pretty()?);
+                std::process::exit(1);
+            }
+            Err(err)
+        }
+    }
+}
+
+fn execute_inner(args: &PackageArgs) -> Result<PackageExecutionSummary> {
     let targets: Vec<String> = args
         .targets
         .as_deref()
@@ -299,7 +350,7 @@ pub async fn execute(args: &PackageArgs) -> Result<()> {
                 "A prebuilt application requires its name, binary and version"
             ));
         };
-        package_prebuilt_directory(
+        let artifacts = package_prebuilt_directory(
             input_dir,
             name,
             binary,
@@ -312,9 +363,14 @@ pub async fn execute(args: &PackageArgs) -> Result<()> {
             variables,
             hooks.as_ref(),
         )?;
-        return Ok(());
+        return Ok(PackageExecutionSummary {
+            platform,
+            targets,
+            output_dir: output,
+            artifacts,
+        });
     }
-    package(PackageRequest {
+    let packaged = package(PackageRequest {
         platform: &platform,
         targets: &targets,
         channel: args.channel.clone(),
@@ -326,7 +382,16 @@ pub async fn execute(args: &PackageArgs) -> Result<()> {
         hooks: hooks.as_ref(),
         output: &output,
     })?;
-    Ok(())
+    let artifacts = packaged
+        .into_iter()
+        .flat_map(|item| item.artifacts)
+        .collect();
+    Ok(PackageExecutionSummary {
+        platform,
+        targets,
+        output_dir: output,
+        artifacts,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -486,7 +551,7 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
         }
         let mut cached_cross_xcode_build: Option<(BuildResult, CrossXcodeProjectMetadata)> = None;
         for target in request.targets {
-            println!("Packaging as {}:", target);
+            emit_human_line(&format!("Packaging as {}:", target));
             let artifacts = package_native_artifact_with_cache(
                 request.platform,
                 target,
@@ -516,12 +581,12 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
     let mut cached_build: Option<BuildResult> = None;
 
     for target in request.targets {
-        println!(
+        emit_human_line(&format!(
             "Packaging {} {} as {}:",
             pubspec.name,
             pubspec.effective_version(&request.build_arguments)?,
             target
-        );
+        ));
 
         // Reject unknown (platform, target) pairs before building. A builder
         // that can't run on this host is skipped with a warning (Dart
@@ -558,13 +623,10 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
                         Some(environment.clone()),
                     )
                     .map_err(|e| anyhow!("{} (--skip-build packages an earlier build)", e))?;
-                println!(
-                    "{}",
-                    bright_green(&format!(
-                        "Using existing build output {}",
-                        build.output_directory.display()
-                    ))
-                );
+                emit_human_line(&bright_green(&format!(
+                    "Using existing build output {}",
+                    build.output_directory.display()
+                )));
                 cached_build = Some(build);
             }
         } else if !build_only_once || cached_build.is_none() {
@@ -607,18 +669,12 @@ pub fn package(request: PackageRequest) -> Result<Vec<PackagedTarget>> {
 /// Prints a build result like Dart: the result JSON, then
 /// `Successfully built <dir> in <n>s`.
 fn print_build_result(build: &BuildResult) -> Result<()> {
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&build.to_json_compatible())?
-    );
-    println!(
-        "{}",
-        bright_green(&format!(
-            "Successfully built {} in {}s",
-            build.output_directory.display(),
-            build.duration_ms / 1000
-        ))
-    );
+    emit_human_line(&serde_json::to_string_pretty(&build.to_json_compatible())?);
+    emit_human_line(&bright_green(&format!(
+        "Successfully built {} in {}s",
+        build.output_directory.display(),
+        build.duration_ms / 1000
+    )));
     Ok(())
 }
 
@@ -790,15 +846,16 @@ fn package_with_hooks(
         .map_err(|e| anyhow!("{}", e))?;
     run_hooks(&post_hooks, &hook_env)?;
 
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&make_result_json(package_config, &package_format, &result))?
-    );
+    emit_human_line(&serde_json::to_string_pretty(&make_result_json(
+        package_config,
+        &package_format,
+        &result,
+    ))?);
     for artifact in &result.artifacts {
-        println!(
-            "{}",
-            bright_green(&format!("Successfully packaged {}", artifact.display()))
-        );
+        emit_human_line(&bright_green(&format!(
+            "Successfully packaged {}",
+            artifact.display()
+        )));
     }
     Ok(result.artifacts)
 }

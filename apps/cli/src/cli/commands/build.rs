@@ -1,9 +1,11 @@
 use anyhow::{Result, anyhow};
 use clap::Args;
-use fastforge_engine::builder::{FlutterAppBuilder, Platform};
+use fastforge_core::{CliArtifact, CliJsonResponse};
+use fastforge_engine::builder::{BuildResult, FlutterAppBuilder, Platform};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::str::FromStr;
+use std::time::Instant;
 
 #[derive(Args)]
 pub struct BuildArgs {
@@ -37,9 +39,47 @@ pub struct BuildArgs {
     pub build_tree_shake_icons: bool,
     #[arg(long = "build-profile", default_value_t = false)]
     pub build_profile: bool,
+    /// Emit structured JSON output to stdout (shorthand for `--output-format json`).
+    #[arg(long = "json", default_value_t = false)]
+    pub json: bool,
 }
 
-pub async fn execute(args: &BuildArgs) -> Result<()> {
+pub async fn execute(args: &BuildArgs, json_mode: bool) -> Result<()> {
+    let started = Instant::now();
+    match execute_inner(args) {
+        Ok(result) => {
+            if json_mode {
+                let artifacts = collect_build_artifacts(&result);
+                let response =
+                    CliJsonResponse::success("build", started.elapsed().as_millis() as u64)
+                        .with_artifacts(artifacts)
+                        .with_data(result.to_json_compatible());
+                println!("{}", response.to_json_pretty()?);
+            } else {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&result.to_json_compatible())?
+                );
+            }
+            Ok(())
+        }
+        Err(err) => {
+            if json_mode {
+                let response = CliJsonResponse::failure(
+                    "build",
+                    started.elapsed().as_millis() as u64,
+                    "build_failed",
+                    err.to_string(),
+                );
+                println!("{}", response.to_json_pretty()?);
+                std::process::exit(1);
+            }
+            Err(err)
+        }
+    }
+}
+
+fn execute_inner(args: &BuildArgs) -> Result<BuildResult> {
     log::info!("Executing build command");
     let platform: Platform = match args.platform.as_deref() {
         Some(platform_str) => Platform::from_str(platform_str)
@@ -60,20 +100,28 @@ pub async fn execute(args: &BuildArgs) -> Result<()> {
         builder.clean(Some(&env)).map_err(|e| anyhow!("{}", e))?;
     }
 
-    let result = builder
+    builder
         .build(
             &platform,
             args.target.as_deref(),
             build_arguments,
             Some(env),
         )
-        .map_err(|e| anyhow!("{}", e))?;
+        .map_err(|e| anyhow!("{}", e))
+}
 
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&result.to_json_compatible())?
-    );
-    Ok(())
+fn collect_build_artifacts(result: &BuildResult) -> Vec<CliArtifact> {
+    if !result.output_files.is_empty() {
+        result
+            .output_files
+            .iter()
+            .map(CliArtifact::from_path_lossy)
+            .collect()
+    } else if result.output_directory.exists() {
+        vec![CliArtifact::from_path_lossy(&result.output_directory)]
+    } else {
+        Vec::new()
+    }
 }
 
 fn generate_build_args(args: &BuildArgs) -> Map<String, Value> {

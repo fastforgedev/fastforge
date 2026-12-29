@@ -358,15 +358,21 @@ impl CustomAppBuilder {
             .output()
             .map_err(|e| BuildError::Io(format!("Failed to execute '{}': {}", command, e)))?;
 
-        std::io::stdout()
-            .write_all(&output.stdout)
-            .map_err(|e| BuildError::Io(format!("Failed to write stdout: {}", e)))?;
+        if fastforge_core::is_json_output_enabled() {
+            std::io::stderr()
+                .write_all(&output.stdout)
+                .map_err(|e| BuildError::Io(format!("Failed to write stdout to stderr: {}", e)))?;
+        } else {
+            std::io::stdout()
+                .write_all(&output.stdout)
+                .map_err(|e| BuildError::Io(format!("Failed to write stdout: {}", e)))?;
+            std::io::stdout()
+                .flush()
+                .map_err(|e| BuildError::Io(format!("Failed to flush stdout: {}", e)))?;
+        }
         std::io::stderr()
             .write_all(&output.stderr)
             .map_err(|e| BuildError::Io(format!("Failed to write stderr: {}", e)))?;
-        std::io::stdout()
-            .flush()
-            .map_err(|e| BuildError::Io(format!("Failed to flush stdout: {}", e)))?;
         std::io::stderr()
             .flush()
             .map_err(|e| BuildError::Io(format!("Failed to flush stderr: {}", e)))?;

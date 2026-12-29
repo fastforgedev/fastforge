@@ -8,12 +8,15 @@ fastforge [OPTIONS] <COMMAND>
 
 全局参数：
 
-| 参数                 | 说明                                                     |
-| -------------------- | -------------------------------------------------------- |
-| `-h, --help`         | 显示帮助                                                 |
-| `-V, --version`      | 显示版本                                                 |
-| `--no-version-check` | 跳过每次运行命令前的更新检查（默认开启）                 |
-| `--version-check`    | 重新开启更新检查（覆盖前面的 `--no-version-check`）      |
+| 参数                       | 说明                                                         |
+| -------------------------- | ------------------------------------------------------------ |
+| `-h, --help`               | 显示帮助                                                     |
+| `-V, --version`            | 显示版本                                                     |
+| `--no-version-check`       | 跳过每次运行命令前的更新检查（默认开启）                     |
+| `--version-check`          | 重新开启更新检查（覆盖前面的 `--no-version-check`）          |
+| `--output-format <FORMAT>` | 结构化输出格式：`text`（默认）或 `json`                      |
+
+启用 `--output-format json`（或在 `build`、`package`、`publish`、`workflow` 上传入 `--json`）时，`stdout` 仅输出单个统一格式的 JSON 对象（包含 `ok`、`command`、`durationMs`、`artifacts`、`published`、`data`、`error` 字段），所有进度日志、构建输出与 hook 输出均重定向至 `stderr`。命令执行失败时同样会在非零退出前输出结构化错误 JSON（`ok: false`）。
 
 运行命令前（`upgrade` 和 `version-check` 除外，它们自行检查），fastforge 会通过 GitHub `/releases/latest` 重定向检查是否有新版本，并在 stderr 打印升级提示（或“已是最新版本”）。检查 5 秒超时，失败不会影响命令执行。
 
@@ -127,6 +130,7 @@ fastforge build [OPTIONS]
 | `--build-split-debug-info <PATH>`     | 调试符号输出目录           |
 | `--build-tree-shake-icons`            | 开启 icon tree shaking     |
 | `--build-profile`                     | 使用 profile 模式          |
+| `--json`                              | 向 stdout 输出结构化 JSON（`--output-format json` 的快捷开关） |
 
 当前 `build` 命令的适用范围和构建器状态见[构建](building.md)。
 
@@ -208,6 +212,7 @@ fastforge package [OPTIONS]
 | `--hook-pre <COMMAND>`                | 打包前 shell 命令                                                |
 | `--hook-post <COMMAND>`               | 打包后 shell 命令                                                |
 | `--notarize`                          | 公证并装订 macOS DMG、PKG 和 ZIP 产物                            |
+| `--json`                              | 向 stdout 输出结构化 JSON（`--output-format json` 的快捷开关）   |
 
 > [!WARNING]
 > `distribute_options.yaml` 已废弃。仅为向后兼容继续读取，不再增加新功能。`package` 请改用 `--output` 和环境变量，`release` 请改用[本地工作流](workflows.md)。
@@ -230,6 +235,7 @@ fastforge publish [OPTIONS]
 | `-t, --targets <TARGET,...>` | 逗号分隔的发布 target（别名 `--target`）；必填 |
 | `--app-version <VERSION>`    | 传给发布器的应用版本                        |
 | `--publish-arg <KEY=VALUE>`  | 发布器参数；可重复                          |
+| `--json`                     | 向 stdout 输出结构化 JSON（`--output-format json` 的快捷开关） |
 
 同时支持各发布器的专属参数，会去掉前缀后传给对应发布器（例如 `github` 的 `--github-repo` 即 `repo`）：`--appgallery-app-id`、`--firebase-app`、`--firebase-release-notes[-file]`、`--firebase-testers[-file]`、`--firebase-groups[-file]`、`--firebase-hosting-project-id`、`--github-repo`、`--github-repo-owner`、`--github-repo-name`、`--github-release-title`、`--github-release-draft`、`--github-release-prerelease`、`--minio-endpoint`、`--minio-access-key`、`--minio-secret-key`、`--minio-region`、`--minio-bucket`、`--minio-savekey-prefix`、`--pgyer-*`、`--playstore-package-name`、`--playstore-track`、`--qiniu-bucket`、`--qiniu-bucket-domain`、`--qiniu-savekey-prefix`、`--vercel-org-id`、`--vercel-project-id`。发布到 `firebase` 时必须提供 `--firebase-app`。发布器从环境变量以及 `distribute_options.yaml` 的 `variables` 中读取凭证。
 
@@ -272,6 +278,7 @@ fastforge workflow run [OPTIONS]
 | `-e, --event <EVENT>`         | 模拟事件，默认 `workflow_dispatch` |
 | `-w, --workspace <WORKSPACE>` | 工作目录，默认当前目录             |
 | `-i, --input <KEY=VALUE>`     | input；可重复                      |
+| `--json`                      | 向 stdout 输出结构化 JSON（`--output-format json` 的快捷开关） |
 
 未指定 `--file` 时，会在工作目录的 `.fastforge/workflows/`、`.minact/workflows/` 和 `.github/workflows/` 中发现工作流，且只有恰好找到一个时才会运行。详见[本地工作流](workflows.md#发现工作流)。
 
@@ -285,14 +292,15 @@ fastforge workflow list [OPTIONS]
 | ----------------- | ------------ |
 | `-d, --dir <DIR>` | 搜索目录     |
 | `-v, --verbose`   | 显示详细信息 |
+| `--json`          | 向 stdout 输出结构化 JSON（`--output-format json` 的快捷开关） |
 
 ### Validate
 
 ```text
-fastforge workflow validate <FILE>
+fastforge workflow validate [OPTIONS] <FILE>
 ```
 
-检查 YAML 语法和结构（至少一个 job、每个 job 都有 step、每个 step 只能有 `uses` 或 `run` 之一），无效时以非零状态退出。action 的 input 要到运行时才会检查。
+检查 YAML 语法和结构（至少一个 job、每个 job 都有 step、每个 step 只能有 `uses` 或 `run` 之一），无效时以非零状态退出。传入 `--json`（或 `--output-format json`）可输出结构化校验结果 JSON。action 的 input 要到运行时才会检查。
 
 ## `appstore`
 
