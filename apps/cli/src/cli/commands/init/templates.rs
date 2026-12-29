@@ -7,6 +7,7 @@ use crate::config::Config;
 
 pub const SUPPORTED_PUBLISHERS: &[&str] = &[
     "github",
+    "homebrew-cask",
     "appstore",
     "playstore",
     "appgallery",
@@ -373,6 +374,7 @@ fn platform_title(platform: Platform) -> &'static str {
 fn publisher_applies_to_platform(publisher: &str, platform: Platform) -> bool {
     match publisher {
         "appstore" => matches!(platform, Platform::IOS | Platform::MacOS),
+        "homebrew-cask" => platform == Platform::MacOS,
         "playstore" => platform == Platform::Android,
         "appgallery" => matches!(platform, Platform::Android | Platform::Ohos),
         "msstore" => platform == Platform::Windows,
@@ -384,6 +386,9 @@ fn publisher_applies_to_platform(publisher: &str, platform: Platform) -> bool {
 fn publisher_args_comment(publisher: &str) -> Option<&'static str> {
     match publisher {
         "github" => Some("publish-args: '{\"repo-owner\":\"OWNER\",\"repo-name\":\"REPO\"}'"),
+        "homebrew-cask" => Some(
+            "publish-args: '{\"tap\":\"OWNER/homebrew-tap\",\"download-url\":\"https://github.com/OWNER/REPO/releases/download/v1.0.0/App.dmg\"}'",
+        ),
         "playstore" => {
             Some("publish-args: '{\"package-name\":\"com.example.app\",\"track\":\"internal\"}'")
         }

@@ -82,6 +82,7 @@ pub fn check(
                 "Set GITHUB_TOKEN to publish releases to GitHub",
                 explicit,
             )),
+            "homebrew-cask" | "homebrew" => items.push(check_homebrew_cask(explicit)),
             "gitea" => items.push(check_env_publisher(
                 "gitea",
                 &[("GITEA_TOKEN", "Gitea Token")],
@@ -103,7 +104,7 @@ pub fn check(
             other => {
                 items.push(
                     CheckItem::error(other, format!("Unknown publisher `{}`", other)).with_hint(
-                        "Supported publishers: appstore, appgallery, msstore, playstore, firebase, firebase_hosting, vercel, github, gitea, aur, apt, pacman, pgyer, fir",
+                        "Supported publishers: appstore, appgallery, msstore, playstore, firebase, firebase_hosting, vercel, github, gitea, homebrew-cask, aur, apt, pacman, pgyer, fir",
                     ),
                 );
             }
@@ -287,6 +288,50 @@ fn check_msstore(required: bool) -> CheckItem {
             ("MICROSOFT_STORE_CLIENT_SECRET", "Client Secret"),
         ],
         "Configure Microsoft Store Entra ID credentials via MICROSOFT_STORE_TENANT_ID, MICROSOFT_STORE_CLIENT_ID, and MICROSOFT_STORE_CLIENT_SECRET (or MICROSOFT_STORE_CREDENTIALS)",
+        required,
+    )
+}
+
+fn check_homebrew_cask(required: bool) -> CheckItem {
+    let mut details = Vec::new();
+    let has_tap_token =
+        std::env::var("HOMEBREW_TAP_GITHUB_TOKEN").is_ok_and(|v| !v.trim().is_empty());
+    let has_github_token = std::env::var("GITHUB_TOKEN").is_ok_and(|v| !v.trim().is_empty());
+    let git_path = find_executable("git");
+
+    if has_tap_token {
+        details.push("HOMEBREW_TAP_GITHUB_TOKEN: set".to_string());
+    }
+    if has_github_token {
+        details.push("GITHUB_TOKEN: set".to_string());
+    }
+    if let Some(ref p) = git_path {
+        details.push(format!("git: {}", p.display()));
+    }
+
+    if has_tap_token {
+        return CheckItem::ok(
+            "homebrew-cask",
+            "env configured (HOMEBREW_TAP_GITHUB_TOKEN)",
+        )
+        .with_details(details);
+    }
+    if has_github_token {
+        return CheckItem::ok("homebrew-cask", "env configured (GITHUB_TOKEN)")
+            .with_details(details);
+    }
+    if git_path.is_some() {
+        return CheckItem::ok(
+            "homebrew-cask",
+            "git available (use `git-url` or set HOMEBREW_TAP_GITHUB_TOKEN)",
+        )
+        .with_details(details);
+    }
+
+    missing(
+        "homebrew-cask",
+        "missing HOMEBREW_TAP_GITHUB_TOKEN / GITHUB_TOKEN and git not found",
+        "Set HOMEBREW_TAP_GITHUB_TOKEN (or GITHUB_TOKEN) for GitHub Tap API updates, or install `git` to push via `git-url`",
         required,
     )
 }

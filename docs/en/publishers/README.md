@@ -26,6 +26,7 @@ This section groups the currently connected targets by purpose. Object storage s
 | `apt-repo`         | APT repository in a directory  | [Repositories](repositories.md)   |
 | `pacman-repo`      | Pacman repository in a directory | [Repositories](repositories.md) |
 | `aur`              | Arch User Repository           | [AUR](aur.md)                     |
+| `homebrew-cask`    | Homebrew Cask Tap repository   | [Homebrew Cask](homebrew-cask.md) |
 | `custom`           | Custom shell command           | [Custom](custom.md)               |
 
 ## General Usage
