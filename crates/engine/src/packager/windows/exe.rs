@@ -686,10 +686,12 @@ mod tests {
     #[test]
     fn default_script_contains_all_sections() {
         let vars = test_variables();
-        let languages =
-            languages::render(&["en".into(), "zh".into()], "iscc", Path::new("s"), |_| {
-                None
-            });
+        let languages = languages::render(
+            &["en".into(), "zh_Hans".into()],
+            "iscc",
+            Path::new("s"),
+            |_| None,
+        );
         let iss = vars.render_default(languages).unwrap();
         assert!(iss.starts_with("[Setup]\nAppId=6BCF1E88-6912-4D77-8FE8-B10A2A1B5A0E\n"));
         assert!(iss.contains("AppVersion=1.2.3+4"));

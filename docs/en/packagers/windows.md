@@ -104,17 +104,19 @@ Legacy `make_config.yaml` keys include `app_id`, `publisher_name`, `publisher_ur
 
 ### Installer languages
 
-Set `locales` in `windows/packaging/exe/make_config.yaml` for the generated installer. This example offers English and Brazilian Portuguese.
+Set `locales` in `windows/packaging/exe/make_config.yaml` for the generated installer. This example offers English, Brazilian Portuguese, Simplified Chinese, and Traditional Chinese.
 
 ```yaml
-locales: [en, pt_BR]
+locales: [en, pt_BR, zh_Hans, zh_Hant]
 ```
+
+Use `zh_Hans` for Simplified Chinese and `zh_Hant` for Traditional Chinese. Existing configurations can still use `zh` or `zh_CN` for Simplified Chinese and `zh_TW` for Traditional Chinese.
 
 `pt` selects Portuguese (Portugal). `pt_BR` and `pt-BR` both select Brazilian Portuguese. Fastforge keeps the first occurrence of each language in the requested order.
 
 | [Inno Setup translations](https://jrsoftware.org/inno-setup/translations) | Locale codes |
 | --- | --- |
-| Official | `ar`, `bg`, `ca`, `co`, `cs`, `da`, `de`, `en`, `es`, `fi`, `fr`, `he`, `hu`, `hy`, `is`, `it`, `ja`, `ko`, `lt`, `nl`, `no`, `pl`, `pt`, `pt_BR`, `ru`, `sk`, `sl`, `sv`, `ta`, `th`, `tr`, `uk`, `uz`, `zh`, `zh_TW` |
+| Official | `ar`, `bg`, `ca`, `co`, `cs`, `da`, `de`, `en`, `es`, `fi`, `fr`, `he`, `hu`, `hy`, `is`, `it`, `ja`, `ko`, `lt`, `nl`, `no`, `pl`, `pt`, `pt_BR`, `ru`, `sk`, `sl`, `sv`, `ta`, `th`, `tr`, `uk`, `uz`, `zh_Hans`, `zh_Hant` |
 | Community | `ab`, `af`, `el`, `en_GB`, `eo`, `eu`, `fa`, `gl`, `hr`, `id`, `sr_Cyrl`, `sr_Latn`, `vi` |
 
 Fastforge checks the compiler’s `Languages` and `Languages/Unofficial` directories first. For Inno Setup 6.5 or later, it downloads missing translations from a pinned revision of [jrsoftware/issrc](https://github.com/jrsoftware/issrc) and checks their SHA-256 hashes. English uses the compiler’s `Default.isl`. Custom Liquid templates and raw scripts manage their own translations.

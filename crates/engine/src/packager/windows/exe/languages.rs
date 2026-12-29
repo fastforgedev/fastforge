@@ -37,7 +37,7 @@ const LEGACY: &[(&str, &str, &str)] = &[
     ("sl", "Slovenian.isl", "26c230a05fee4fa7eccc425757ed641c8fdb7ee5a202b426b36a75e6b5a53f42"),
     ("tr", "Turkish.isl", "5a27f42d9f9c2ced4b105e82e6bfd4a8e2dc08fdc12dc742fb7196be02c52a8f"),
     ("uk", "Ukrainian.isl", "c8ae082e671796bd399245e42fe3def7cb1c28d15270c6bd75c52f9fa62bcd1b"),
-    ("zh", "ChineseSimplified.isl", "e0b0b350e2245f3c5e65586dfe43d574f6e7f06f2261149aba284954b3fc9a8d"),
+    ("zh_Hans", "ChineseSimplified.isl", "e0b0b350e2245f3c5e65586dfe43d574f6e7f06f2261149aba284954b3fc9a8d"),
 ];
 
 #[rustfmt::skip]
@@ -64,7 +64,7 @@ const ADDITIONAL: &[(&str, &str, &str)] = &[
     ("th", "Thai.isl", "57ac6d49ac482c17edf1259b995077aa250f6c1b777e6f2b21e5d498c6584f66"),
     ("uz", "Uzbek.isl", "5ae6e4f008c70e4cb1af3dfc016ea1a5806b3d1494f3ca9839e7f3d5a28139a1"),
     ("vi", "Unofficial/Vietnamese.isl", "1ed7f5580df3a302a6955c72ddbfa8e3c3e24d5ed22ea85f55bad548859b3a19"),
-    ("zh_TW", "ChineseTraditional.isl", "031684fc769259291fd563338b5abe20b7753c88ab5a2976b83a80788deb8455"),
+    ("zh_Hant", "ChineseTraditional.isl", "031684fc769259291fd563338b5abe20b7753c88ab5a2976b83a80788deb8455"),
 ];
 
 pub(super) fn custom_locales(locales: &[String], iscc: &str) -> Vec<String> {
@@ -75,7 +75,11 @@ pub(super) fn custom_locales(locales: &[String], iscc: &str) -> Vec<String> {
             if locale == "en" && !dir.join("Default.isl").is_file() {
                 continue;
             }
-            if let Some((_, file, _)) = LEGACY.iter().find(|(code, _, _)| code == locale) {
+            if let Some((_, file, _)) = LEGACY.iter().find(|(code, _, _)| match *code {
+                // Only the original "zh" spelling was filtered for custom templates.
+                "zh_Hans" => locale == "zh",
+                _ => code == locale,
+            }) {
                 let file = dir.join("Languages").join(file);
                 if !file.is_file() {
                     eprintln!(
@@ -155,8 +159,8 @@ fn render_entries(
         let code = match normalized.as_str() {
             "en_us" => "en",
             "pt_pt" => "pt",
-            "zh_cn" | "zh_hans" => "zh",
-            "zh_hant" => "zh_tw",
+            "zh" | "zh_cn" => "zh_hans",
+            "zh_tw" => "zh_hant",
             code => code,
         };
         if !seen.insert(code.to_owned()) {
@@ -265,6 +269,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn chinese_script_codes_and_legacy_aliases_share_one_entry_per_script() {
+        let expected = r#"Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+Name: "chinesetraditional"; MessagesFile: "compiler:Languages\ChineseTraditional.isl""#;
+        for codes in [
+            &["zh_Hans", "zh_Hant"][..],
+            &["zh", "zh_TW"],
+            &["zh-CN", "zh-TW"],
+            &["zh", "zh_Hans", "zh-Hans", "zh_Hant", "zh_TW", "zh-Hant"],
+        ] {
+            let locales = codes
+                .iter()
+                .map(|&code| code.to_owned())
+                .collect::<Vec<_>>();
+            assert_eq!(
+                render_entries(&locales, None, |_, _, _| unreachable!()),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn custom_templates_receive_original_chinese_codes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let iscc = tmp.path().join("ISCC.exe");
+        let locales = ["zh", "zh_TW", "zh_Hans", "zh_Hant"].map(String::from);
+        assert_eq!(
+            custom_locales(&locales, iscc.to_str().unwrap()),
+            locales[1..]
+        );
+        std::fs::create_dir(tmp.path().join("Languages")).unwrap();
+        std::fs::write(tmp.path().join("Languages/ChineseSimplified.isl"), "").unwrap();
+        assert_eq!(custom_locales(&locales, iscc.to_str().unwrap()), locales);
+    }
+
+    #[test]
     fn only_missing_known_languages_are_staged_once_in_request_order() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
@@ -357,8 +396,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl""#
         let compiler = tmp.path().join("compiler/ISCC.exe");
         let stage = tmp.path().join("s");
         std::fs::create_dir(&stage).unwrap();
-        let locales = ["pt_BR", "zh", "vi"].map(String::from);
-        for offline in [false, true] {
+        for (offline, codes) in [
+            (false, ["pt_BR", "zh_Hans", "zh_Hant", "vi"]),
+            (true, ["pt_BR", "zh", "zh_TW", "vi"]),
+        ] {
+            let locales = codes.map(String::from);
             let lines = render(
                 &locales,
                 compiler.to_str().unwrap(),
@@ -372,6 +414,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl""#
             for file in [
                 "BrazilianPortuguese.isl",
                 "ChineseSimplified.isl",
+                "ChineseTraditional.isl",
                 "Vietnamese.isl",
             ] {
                 assert!(

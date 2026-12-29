@@ -104,17 +104,19 @@ Name: "{autoprograms}\${APP_DISPLAY_NAME}"; Filename: "{app}\${EXECUTABLE_NAME}"
 
 ### 安装程序语言
 
-使用默认脚本时，在 `windows/packaging/exe/make_config.yaml` 中设置 `locales`。例如，以下配置提供英语和巴西葡萄牙语。
+使用默认脚本时，在 `windows/packaging/exe/make_config.yaml` 中设置 `locales`。例如，以下配置提供英语、巴西葡萄牙语、简体中文和繁体中文。
 
 ```yaml
-locales: [en, pt_BR]
+locales: [en, pt_BR, zh_Hans, zh_Hant]
 ```
+
+简体中文使用 `zh_Hans`，繁体中文使用 `zh_Hant`。旧配置中的 `zh` 和 `zh_CN` 仍对应简体中文，`zh_TW` 仍对应繁体中文。
 
 `pt` 表示葡萄牙使用的葡萄牙语，`pt_BR` 和 `pt-BR` 都表示巴西葡萄牙语。Fastforge 按配置顺序保留每种语言第一次出现的位置。
 
 | [Inno Setup 翻译](https://jrsoftware.org/inno-setup/translations) | 语言代码 |
 | --- | --- |
-| 官方 | `ar`, `bg`, `ca`, `co`, `cs`, `da`, `de`, `en`, `es`, `fi`, `fr`, `he`, `hu`, `hy`, `is`, `it`, `ja`, `ko`, `lt`, `nl`, `no`, `pl`, `pt`, `pt_BR`, `ru`, `sk`, `sl`, `sv`, `ta`, `th`, `tr`, `uk`, `uz`, `zh`, `zh_TW` |
+| 官方 | `ar`, `bg`, `ca`, `co`, `cs`, `da`, `de`, `en`, `es`, `fi`, `fr`, `he`, `hu`, `hy`, `is`, `it`, `ja`, `ko`, `lt`, `nl`, `no`, `pl`, `pt`, `pt_BR`, `ru`, `sk`, `sl`, `sv`, `ta`, `th`, `tr`, `uk`, `uz`, `zh_Hans`, `zh_Hant` |
 | 社区 | `ab`, `af`, `el`, `en_GB`, `eo`, `eu`, `fa`, `gl`, `hr`, `id`, `sr_Cyrl`, `sr_Latn`, `vi` |
 
 Fastforge 优先查找编译器目录下的 `Languages` 和 `Languages/Unofficial`。使用 Inno Setup 6.5 及以上版本时，若缺少语言文件，Fastforge 会从 [jrsoftware/issrc](https://github.com/jrsoftware/issrc) 的固定版本自动下载，并校验 SHA-256。英语使用编译器自带的 `Default.isl`。自定义 Liquid 模板和原生脚本自行管理语言文件。
