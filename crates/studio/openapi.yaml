@@ -762,6 +762,440 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - bearer_auth: []
+  /projects/{project_id}/stores/{store_id}/catalog:
+    get:
+      tags:
+      - Stores
+      operationId: get_store_catalog
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: store_id
+        in: path
+        description: Store identifier (appstore, googleplay, appgallery, msstore)
+        required: true
+        schema:
+          type: string
+      - name: app
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: platform
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: version
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Store catalog metadata, validation status, and screenshots
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreCatalogResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or store not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/stores/{store_id}/catalog/locales:
+    put:
+      tags:
+      - Stores
+      operationId: put_store_catalog_locales
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: store_id
+        in: path
+        description: Store identifier
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCatalogLocalesRequest'
+        required: true
+      responses:
+        '200':
+          description: Updated store catalog with validation summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreCatalogResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or store not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/stores/{store_id}/catalog/screenshots:
+    post:
+      tags:
+      - Stores
+      operationId: upload_store_catalog_screenshot
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: store_id
+        in: path
+        description: Store identifier
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadCatalogScreenshotRequest'
+        required: true
+      responses:
+        '200':
+          description: Saved catalog screenshot metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogScreenshotItem'
+        '400':
+          description: Invalid image payload or path
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+    delete:
+      tags:
+      - Stores
+      operationId: delete_store_catalog_screenshot
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: store_id
+        in: path
+        description: Store identifier
+        required: true
+        schema:
+          type: string
+      - name: app
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: locale
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: deviceType
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: fileName
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: platform
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: version
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Screenshot removed
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Screenshot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/stores/{store_id}/catalog/screenshots/content:
+    get:
+      tags:
+      - Stores
+      operationId: get_store_catalog_screenshot_content
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: store_id
+        in: path
+        description: Store identifier
+        required: true
+        schema:
+          type: string
+      - name: app
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: locale
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: deviceType
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: fileName
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: platform
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: version
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Raw screenshot image bytes
+          content:
+            image/png: {}
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Screenshot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/stores/{store_id}/catalog/screenshots/order:
+    put:
+      tags:
+      - Stores
+      operationId: reorder_store_catalog_screenshots
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: store_id
+        in: path
+        description: Store identifier
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderCatalogScreenshotsRequest'
+        required: true
+      responses:
+        '200':
+          description: Reordered screenshots with updated numeric prefixes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReorderCatalogScreenshotsResponse'
+        '400':
+          description: Invalid reorder payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Screenshot directory not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/stores/{store_id}/catalog/sync:
+    post:
+      tags:
+      - Stores
+      operationId: sync_store_catalog_action
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: store_id
+        in: path
+        description: Store identifier
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogSyncRequest'
+        required: true
+      responses:
+        '200':
+          description: Store catalog CLI pull/push execution outcome
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogSyncResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project or store not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
+  /projects/{project_id}/stores/{store_id}/catalog/translate:
+    post:
+      tags:
+      - Stores
+      operationId: translate_store_catalog_locales
+      parameters:
+      - name: project_id
+        in: path
+        description: Project identifier
+        required: true
+        schema:
+          type: string
+      - name: store_id
+        in: path
+        description: Store identifier
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranslateCatalogRequest'
+        required: true
+      responses:
+        '200':
+          description: Batch translation result or character-limit-aware prompt export
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranslateCatalogResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Upstream translation API error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - bearer_auth: []
   /projects/{project_id}/stores/{store_id}/verifications:
     post:
       tags:
@@ -1144,6 +1578,212 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Artifact'
+    CatalogFieldRule:
+      type: object
+      required:
+      - key
+      - label
+      - maxChars
+      - required
+      - multiline
+      - scope
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        maxChars:
+          type: integer
+          minimum: 0
+        multiline:
+          type: boolean
+        required:
+          type: boolean
+        scope:
+          type: string
+    CatalogLocaleEntry:
+      type: object
+      required:
+      - locale
+      - fields
+      - filledFields
+      - totalFields
+      - errorCount
+      - warningCount
+      properties:
+        errorCount:
+          type: integer
+          minimum: 0
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        filledFields:
+          type: integer
+          minimum: 0
+        locale:
+          type: string
+        totalFields:
+          type: integer
+          minimum: 0
+        warningCount:
+          type: integer
+          minimum: 0
+    CatalogScreenshotItem:
+      type: object
+      required:
+      - locale
+      - deviceType
+      - fileName
+      - relativePath
+      - order
+      - sizeBytes
+      - mimeType
+      properties:
+        deviceType:
+          type: string
+        fileName:
+          type: string
+        height:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          minimum: 0
+        locale:
+          type: string
+        mimeType:
+          type: string
+        order:
+          type: integer
+          minimum: 0
+        relativePath:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        width:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          minimum: 0
+    CatalogSyncAction:
+      type: string
+      enum:
+      - pull
+      - push
+      - push_dry_run
+    CatalogSyncRequest:
+      type: object
+      required:
+      - appId
+      - action
+      properties:
+        action:
+          $ref: '#/components/schemas/CatalogSyncAction'
+        appId:
+          type: string
+    CatalogSyncResponse:
+      type: object
+      required:
+      - storeId
+      - appId
+      - action
+      - success
+      - command
+      - stdout
+      - stderr
+      - message
+      properties:
+        action:
+          $ref: '#/components/schemas/CatalogSyncAction'
+        appId:
+          type: string
+        command:
+          type: string
+        exitCode:
+          type:
+          - integer
+          - 'null'
+          format: int32
+        message:
+          type: string
+        stderr:
+          type: string
+        stdout:
+          type: string
+        storeId:
+          type: string
+        success:
+          type: boolean
+    CatalogTranslateMode:
+      type: string
+      enum:
+      - llm
+      - prompt_only
+    CatalogValidationIssue:
+      type: object
+      required:
+      - locale
+      - field
+      - severity
+      - currentChars
+      - maxChars
+      - message
+      properties:
+        currentChars:
+          type: integer
+          minimum: 0
+        field:
+          type: string
+        locale:
+          type: string
+        maxChars:
+          type: integer
+          minimum: 0
+        message:
+          type: string
+        severity:
+          $ref: '#/components/schemas/CatalogValidationSeverity'
+    CatalogValidationSeverity:
+      type: string
+      enum:
+      - error
+      - warning
+    CatalogValidationSummary:
+      type: object
+      required:
+      - errorCount
+      - warningCount
+      - valid
+      - issues
+      properties:
+        errorCount:
+          type: integer
+          minimum: 0
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogValidationIssue'
+        valid:
+          type: boolean
+        warningCount:
+          type: integer
+          minimum: 0
+    CatalogVersionOption:
+      type: object
+      required:
+      - platform
+      - version
+      properties:
+        platform:
+          type: string
+        version:
+          type: string
     CreateProjectRequest:
       type: object
       required:
@@ -1487,6 +2127,47 @@ components:
             $ref: '#/components/schemas/SigningPlatformGroup'
         projectId:
           type: string
+    ReorderCatalogScreenshotsRequest:
+      type: object
+      required:
+      - appId
+      - locale
+      - deviceType
+      - orderedFileNames
+      properties:
+        appId:
+          type: string
+        deviceType:
+          type: string
+        locale:
+          type: string
+        orderedFileNames:
+          type: array
+          items:
+            type: string
+        platform:
+          type:
+          - string
+          - 'null'
+        version:
+          type:
+          - string
+          - 'null'
+    ReorderCatalogScreenshotsResponse:
+      type: object
+      required:
+      - locale
+      - deviceType
+      - items
+      properties:
+        deviceType:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogScreenshotItem'
+        locale:
+          type: string
     RunDetail:
       type: object
       required:
@@ -1785,6 +2466,58 @@ components:
       - configured
       - missing
       - invalid
+    StoreCatalogResponse:
+      type: object
+      required:
+      - storeId
+      - appId
+      - availableApps
+      - availableVersions
+      - catalogRoot
+      - exists
+      - fieldRules
+      - locales
+      - screenshots
+      - validation
+      properties:
+        appId:
+          type: string
+        availableApps:
+          type: array
+          items:
+            type: string
+        availableVersions:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogVersionOption'
+        catalogRoot:
+          type: string
+        exists:
+          type: boolean
+        fieldRules:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogFieldRule'
+        locales:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogLocaleEntry'
+        platform:
+          type:
+          - string
+          - 'null'
+        screenshots:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogScreenshotItem'
+        storeId:
+          type: string
+        validation:
+          $ref: '#/components/schemas/CatalogValidationSummary'
+        version:
+          type:
+          - string
+          - 'null'
     StoreCredentialStatus:
       type: string
       enum:
@@ -1898,6 +2631,127 @@ components:
       - ok
       - failed
       - unconfigured
+    TranslateCatalogRequest:
+      type: object
+      required:
+      - appId
+      - sourceLocale
+      - targetLocales
+      properties:
+        apiBaseUrl:
+          type:
+          - string
+          - 'null'
+        apiKey:
+          type:
+          - string
+          - 'null'
+        appId:
+          type: string
+        apply:
+          type: boolean
+        fields:
+          type: array
+          items:
+            type: string
+        model:
+          type:
+          - string
+          - 'null'
+        overwriteExisting:
+          type: boolean
+        platform:
+          type:
+          - string
+          - 'null'
+        sourceFields:
+          type:
+          - object
+          - 'null'
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        sourceLocale:
+          type: string
+        targetLocales:
+          type: array
+          items:
+            type: string
+        version:
+          type:
+          - string
+          - 'null'
+    TranslateCatalogResponse:
+      type: object
+      required:
+      - mode
+      - sourceLocale
+      - targetLocales
+      - applied
+      - prompt
+      - translations
+      - warnings
+      - message
+      properties:
+        applied:
+          type: boolean
+        message:
+          type: string
+        mode:
+          $ref: '#/components/schemas/CatalogTranslateMode'
+        model:
+          type:
+          - string
+          - 'null'
+        prompt:
+          type: string
+        sourceLocale:
+          type: string
+        targetLocales:
+          type: array
+          items:
+            type: string
+        translations:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: string
+            propertyNames:
+              type: string
+          propertyNames:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+    UpdateCatalogLocalesRequest:
+      type: object
+      required:
+      - appId
+      - locales
+      properties:
+        appId:
+          type: string
+        locales:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: string
+            propertyNames:
+              type: string
+          propertyNames:
+            type: string
+        platform:
+          type:
+          - string
+          - 'null'
+        version:
+          type:
+          - string
+          - 'null'
     UpdatePackagingConfigRequest:
       type: object
       required:
@@ -1938,6 +2792,35 @@ components:
       properties:
         status:
           $ref: '#/components/schemas/RunStatus'
+    UploadCatalogScreenshotRequest:
+      type: object
+      required:
+      - appId
+      - locale
+      - deviceType
+      - imageBase64
+      properties:
+        appId:
+          type: string
+        deviceType:
+          type: string
+        fileName:
+          type:
+          - string
+          - 'null'
+        imageBase64:
+          type: string
+          description: Base64-encoded PNG or JPEG bytes (optionally prefixed with `data:image/...;base64,`).
+        locale:
+          type: string
+        platform:
+          type:
+          - string
+          - 'null'
+        version:
+          type:
+          - string
+          - 'null'
     WorkflowDetail:
       type: object
       required:

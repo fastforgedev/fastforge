@@ -2,20 +2,27 @@ use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use crate::dto::{
-    Artifact, ArtifactListResponse, CreateProjectRequest, CreateRunRequest, DiagnosticGroup,
-    DiagnosticItem, DiagnosticStatus, DiagnosticSummary, HealthResponse, MetaResponse,
-    PackagingConfigItem, PackagingConfigListResponse, Project, ProjectAnalysisResponse,
-    ProjectConfigResponse, ProjectDiagnosticsResponse, ProjectListResponse, ProjectSigningResponse,
-    RunDetail, RunKind, RunListResponse, RunLogEntry, RunLogsResponse, RunStatus, RunStep,
-    RunSummary, SigningCheckItem, SigningPlatformGroup, SigningStatus, StepStatus,
-    StoreAppListResponse, StoreAppSummary, StoreAuthField, StoreAuthFieldStatus,
+    Artifact, ArtifactListResponse, CatalogFieldRule, CatalogLocaleEntry, CatalogScreenshotItem,
+    CatalogSyncAction, CatalogSyncRequest, CatalogSyncResponse, CatalogTranslateMode,
+    CatalogValidationIssue, CatalogValidationSeverity, CatalogValidationSummary,
+    CatalogVersionOption, CreateProjectRequest, CreateRunRequest, DiagnosticGroup, DiagnosticItem,
+    DiagnosticStatus, DiagnosticSummary, HealthResponse, MetaResponse, PackagingConfigItem,
+    PackagingConfigListResponse, Project, ProjectAnalysisResponse, ProjectConfigResponse,
+    ProjectDiagnosticsResponse, ProjectListResponse, ProjectSigningResponse,
+    ReorderCatalogScreenshotsRequest, ReorderCatalogScreenshotsResponse, RunDetail, RunKind,
+    RunListResponse, RunLogEntry, RunLogsResponse, RunStatus, RunStep, RunSummary,
+    SigningCheckItem, SigningPlatformGroup, SigningStatus, StepStatus, StoreAppListResponse,
+    StoreAppSummary, StoreAuthField, StoreAuthFieldStatus, StoreCatalogResponse,
     StoreCredentialStatus, StoreDetail, StoreListResponse, StoreSummary, StoreVerificationResponse,
-    StoreVerificationStatus, UpdatePackagingConfigRequest, UpdateProjectConfigRequest,
-    UpdateProjectRequest, UpdateRunRequest, WorkflowDetail, WorkflowInput, WorkflowJobSpec,
-    WorkflowListResponse, WorkflowStepSpec, WorkflowSummary,
+    StoreVerificationStatus, TranslateCatalogRequest, TranslateCatalogResponse,
+    UpdateCatalogLocalesRequest, UpdatePackagingConfigRequest, UpdateProjectConfigRequest,
+    UpdateProjectRequest, UpdateRunRequest, UploadCatalogScreenshotRequest, WorkflowDetail,
+    WorkflowInput, WorkflowJobSpec, WorkflowListResponse, WorkflowStepSpec, WorkflowSummary,
 };
 use crate::error::ErrorResponse;
-use crate::http::handlers::{artifacts, projects, runs, settings, stores, system, workflows};
+use crate::http::handlers::{
+    artifacts, catalog, projects, runs, settings, stores, system, workflows,
+};
 
 struct SecurityAddon;
 
@@ -70,6 +77,14 @@ impl Modify for SecurityAddon {
         stores::get_project_store,
         stores::list_project_store_apps,
         stores::create_project_store_verification,
+        catalog::get_store_catalog,
+        catalog::put_store_catalog_locales,
+        catalog::translate_store_catalog_locales,
+        catalog::upload_store_catalog_screenshot,
+        catalog::reorder_store_catalog_screenshots,
+        catalog::delete_store_catalog_screenshot,
+        catalog::get_store_catalog_screenshot_content,
+        catalog::sync_store_catalog_action,
         workflows::list_workflows,
         workflows::get_workflow,
         runs::list_project_runs,
@@ -136,6 +151,24 @@ impl Modify for SecurityAddon {
             StoreAppListResponse,
             StoreVerificationStatus,
             StoreVerificationResponse,
+            CatalogFieldRule,
+            CatalogValidationSeverity,
+            CatalogValidationIssue,
+            CatalogValidationSummary,
+            CatalogLocaleEntry,
+            CatalogScreenshotItem,
+            CatalogVersionOption,
+            StoreCatalogResponse,
+            UpdateCatalogLocalesRequest,
+            TranslateCatalogRequest,
+            CatalogTranslateMode,
+            TranslateCatalogResponse,
+            UploadCatalogScreenshotRequest,
+            ReorderCatalogScreenshotsRequest,
+            ReorderCatalogScreenshotsResponse,
+            CatalogSyncAction,
+            CatalogSyncRequest,
+            CatalogSyncResponse,
         )
     )
 )]

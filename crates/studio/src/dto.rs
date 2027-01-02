@@ -558,3 +558,218 @@ pub struct StoreVerificationResponse {
     pub message: String,
     pub details: Vec<String>,
 }
+
+// ---------------------------------------------------------------------------
+// Store Catalog Editor DTOs
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogFieldRule {
+    pub key: String,
+    pub label: String,
+    pub max_chars: usize,
+    pub required: bool,
+    pub multiline: bool,
+    pub scope: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum CatalogValidationSeverity {
+    Error,
+    Warning,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogValidationIssue {
+    pub locale: String,
+    pub field: String,
+    pub severity: CatalogValidationSeverity,
+    pub current_chars: usize,
+    pub max_chars: usize,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogValidationSummary {
+    pub error_count: usize,
+    pub warning_count: usize,
+    pub valid: bool,
+    pub issues: Vec<CatalogValidationIssue>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogLocaleEntry {
+    pub locale: String,
+    pub fields: BTreeMap<String, String>,
+    pub filled_fields: usize,
+    pub total_fields: usize,
+    pub error_count: usize,
+    pub warning_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogScreenshotItem {
+    pub locale: String,
+    pub device_type: String,
+    pub file_name: String,
+    pub relative_path: String,
+    pub order: usize,
+    pub size_bytes: u64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub mime_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogVersionOption {
+    pub platform: String,
+    pub version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StoreCatalogResponse {
+    pub store_id: String,
+    pub app_id: String,
+    pub available_apps: Vec<String>,
+    pub platform: Option<String>,
+    pub version: Option<String>,
+    pub available_versions: Vec<CatalogVersionOption>,
+    pub catalog_root: String,
+    pub exists: bool,
+    pub field_rules: Vec<CatalogFieldRule>,
+    pub locales: Vec<CatalogLocaleEntry>,
+    pub screenshots: Vec<CatalogScreenshotItem>,
+    pub validation: CatalogValidationSummary,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCatalogLocalesRequest {
+    pub app_id: String,
+    #[serde(default)]
+    pub platform: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    pub locales: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslateCatalogRequest {
+    pub app_id: String,
+    #[serde(default)]
+    pub platform: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    pub source_locale: String,
+    pub target_locales: Vec<String>,
+    #[serde(default)]
+    pub fields: Vec<String>,
+    #[serde(default)]
+    pub source_fields: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    pub overwrite_existing: bool,
+    #[serde(default)]
+    pub apply: bool,
+    #[serde(default)]
+    pub api_base_url: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub api_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CatalogTranslateMode {
+    Llm,
+    PromptOnly,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslateCatalogResponse {
+    pub mode: CatalogTranslateMode,
+    pub source_locale: String,
+    pub target_locales: Vec<String>,
+    pub applied: bool,
+    pub model: Option<String>,
+    pub prompt: String,
+    pub translations: BTreeMap<String, BTreeMap<String, String>>,
+    pub warnings: Vec<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadCatalogScreenshotRequest {
+    pub app_id: String,
+    #[serde(default)]
+    pub platform: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    pub locale: String,
+    pub device_type: String,
+    #[serde(default)]
+    pub file_name: Option<String>,
+    /// Base64-encoded PNG or JPEG bytes (optionally prefixed with `data:image/...;base64,`).
+    pub image_base64: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReorderCatalogScreenshotsRequest {
+    pub app_id: String,
+    #[serde(default)]
+    pub platform: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    pub locale: String,
+    pub device_type: String,
+    pub ordered_file_names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReorderCatalogScreenshotsResponse {
+    pub locale: String,
+    pub device_type: String,
+    pub items: Vec<CatalogScreenshotItem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CatalogSyncAction {
+    Pull,
+    Push,
+    PushDryRun,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogSyncRequest {
+    pub app_id: String,
+    pub action: CatalogSyncAction,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogSyncResponse {
+    pub store_id: String,
+    pub app_id: String,
+    pub action: CatalogSyncAction,
+    pub success: bool,
+    pub exit_code: Option<i32>,
+    pub command: String,
+    pub stdout: String,
+    pub stderr: String,
+    pub message: String,
+}
